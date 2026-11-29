@@ -31,8 +31,8 @@ data class BrowseResponse(
     ) {
         @Serializable
         data class AppendContinuationItemsAction(
-            val continuationItems: List<ContinuationItem>,
-            val targetId: String,
+            val continuationItems: List<ContinuationItem> = emptyList(),
+            val targetId: String? = null,
         ) {
             @Serializable
             data class ContinuationItem(

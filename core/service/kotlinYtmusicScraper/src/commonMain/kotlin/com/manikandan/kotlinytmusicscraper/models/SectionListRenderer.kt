@@ -47,7 +47,22 @@ data class SectionListRenderer(
         val musicResponsiveHeaderRenderer: MusicResponsiveHeaderRenderer?,
         val musicEditablePlaylistDetailHeaderRenderer: BrowseResponse.Header.MusicEditablePlaylistDetailHeaderRenderer?,
         val gridRenderer: GridRenderer?,
+        val itemSectionRenderer: SectionItemSectionRenderer? = null,
     ) {
+        @Serializable
+        data class SectionItemSectionRenderer(
+            val contents: List<SectionItemContent>? = null,
+        ) {
+            @Serializable
+            data class SectionItemContent(
+                val gridRenderer: GridRenderer? = null,
+                val musicShelfRenderer: MusicShelfRenderer? = null,
+                val musicCarouselShelfRenderer: MusicCarouselShelfRenderer? = null,
+                val musicPlaylistShelfRenderer: MusicPlaylistShelfRenderer? = null,
+                val musicResponsiveListItemRenderer: MusicResponsiveListItemRenderer? = null,
+                val musicTwoRowItemRenderer: MusicTwoRowItemRenderer? = null,
+            )
+        }
         @Serializable
         data class MusicResponsiveHeaderRenderer(
             val description: Description?,

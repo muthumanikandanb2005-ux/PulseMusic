@@ -109,7 +109,7 @@ fun MixForYouScreen(
         }
     var topHeaderColor by remember { mutableStateOf(backgroundColor) }
     val animatedColor by animateColorAsState(topHeaderColor, tween(500))
-    val networkLoader = rememberNetworkLoader(HttpClient(CIO))
+    val networkLoader = rememberNetworkLoader(com.pulse.music.ui.component.SharedPaletteHttpClient.client)
     val dominantColorState =
         rememberDominantColorState(
             defaultColor = backgroundColor,

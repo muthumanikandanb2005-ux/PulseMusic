@@ -155,12 +155,21 @@ class LibraryViewModel(
                 }
             val cookieJob =
                 launch {
-                    dataStoreManager.cookie.distinctUntilChanged().collect { cookie ->
+                    combine(
+                        dataStoreManager.cookie,
+                        dataStoreManager.pageId,
+                        dataStoreManager.authUser,
+                    ) { cookie, pageId, authUser ->
+                        Triple(cookie, pageId, authUser)
+                    }.distinctUntilChanged().collect { (cookie, _, _) ->
                         _accountThumbnail.value = dataStoreManager.getString("AccountThumbUrl").first().takeIf { !it.isNullOrEmpty() }
+                        getRecentlyAdded()
                         if (cookie.isNotEmpty()) {
-                            getRecentlyAdded()
                             getYouTubePlaylist()
                             getYouTubeMixedForYou()
+                        } else {
+                            _youTubePlaylist.value = LocalResource.Success(emptyList())
+                            _youTubeMixForYou.value = LocalResource.Success(emptyList())
                         }
                     }
                 }

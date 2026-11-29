@@ -53,6 +53,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -434,18 +435,60 @@ fun MiniPlayer(
                             },
                     ),
         ) {
-            Box(modifier = Modifier.fillMaxHeight()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isUltraCompact = maxWidth < 252.dp
+                val isCompact = maxWidth < 292.dp
+                val outerPad = if (isCompact) 6.dp else 8.dp
+                val midGap = if (isCompact) 8.dp else 10.dp
+                val btnGap = if (isCompact) 6.dp else 15.dp
+                val heartSize = if (isCompact) 26 else 30
+                val playSize = if (isCompact) 42.dp else 48.dp
+
+                val resolvedTitle =
+                    nowPlayingScreenData.nowPlayingTitle.takeIf { it.isNotBlank() }
+                        ?: songEntity?.title.orEmpty()
+                val resolvedArtist =
+                    nowPlayingScreenData.artistName.takeIf { it.isNotBlank() }
+                        ?: songEntity?.artistName?.connectArtists().orEmpty()
+                val resolvedExplicit = nowPlayingScreenData.isExplicit || (songEntity?.isExplicit == true)
+                val metaKey =
+                    songEntity?.videoId?.takeIf { it.isNotBlank() }
+                        ?: "$resolvedTitle|$resolvedArtist"
+
+                val titleStyle =
+                    typo().labelSmall.copy(
+                        fontSize = if (isCompact) 13.sp else 14.sp,
+                        lineHeight = if (isCompact) 16.sp else 18.sp,
+                        lineHeightStyle =
+                            LineHeightStyle(
+                                alignment = LineHeightStyle.Alignment.Center,
+                                trim = LineHeightStyle.Trim.Both,
+                            ),
+                    )
+                val subtitleStyle =
+                    typo().bodySmall.copy(
+                        fontSize = if (isCompact) 10.5.sp else 11.sp,
+                        lineHeight = 14.sp,
+                        lineHeightStyle =
+                            LineHeightStyle(
+                                alignment = LineHeightStyle.Alignment.Center,
+                                trim = LineHeightStyle.Trim.Both,
+                            ),
+                    )
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier =
                         Modifier
                             .fillMaxSize(),
                 ) {
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Box(modifier = Modifier.weight(1F)) {
+                    Spacer(modifier = Modifier.width(outerPad))
+                    Box(modifier = Modifier.weight(1F).fillMaxHeight()) {
                         Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier =
                                 Modifier
+                                    .fillMaxSize()
                                     .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                                     .pointerInput(Unit) {
                                         detectHorizontalDragGestures(
@@ -490,18 +533,22 @@ fun MiniPlayer(
                                         )
                                     },
                         ) {
+                            val platformContext = LocalPlatformContext.current
                             val miniThumb =
                                 upgradeArtworkUrl(
                                     nowPlayingScreenData.thumbnailURL?.takeIf { it.isNotBlank() }
                                         ?: songEntity?.thumbnails,
                                 )
-                            AsyncImage(
-                                model =
+                            val miniThumbRequest =
+                                remember(miniThumb, platformContext) {
                                     ImageRequest
-                                        .Builder(LocalPlatformContext.current)
+                                        .Builder(platformContext)
                                         .data(miniThumb)
                                         .crossfade(false)
-                                        .build(),
+                                        .build()
+                                }
+                            AsyncImage(
+                                model = miniThumbRequest,
                                 placeholder = rememberHolderPainter(),
                                 error = rememberHolderPainter(),
                                 contentDescription = null,
@@ -512,123 +559,120 @@ fun MiniPlayer(
                                 },
                                 modifier =
                                     Modifier
-                                        .size(40.dp)
+                                        .size(if (isUltraCompact) 36.dp else 40.dp)
                                         .align(Alignment.CenterVertically)
                                         .clip(
                                             RoundedCornerShape(6.dp),
                                         ),
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(midGap))
                             AnimatedContent(
-                                targetState = songEntity,
+                                targetState =
+                                    Triple(resolvedTitle, resolvedArtist, resolvedExplicit) to metaKey,
+                                contentKey = { it.second },
                                 modifier = Modifier.weight(1F).fillMaxHeight(),
                                 contentAlignment = Alignment.CenterStart,
                                 transitionSpec = {
                                     PixelMotion.trackChangeTransition(forward = true)
                                 },
                                 label = "miniPlayerTrackMeta",
-                            ) { target ->
-                                if (target != null) {
-                                    Column(
-                                        Modifier
-                                            .wrapContentHeight()
-                                            .align(Alignment.CenterVertically),
+                            ) { (meta, _) ->
+                                val (titleText, artistText, isExplicitTrack) = meta
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Text(
-                                                text = target.title,
-                                                style = typo().labelSmall,
-                                                color = textColor,
-                                                maxLines = 1,
+                                        Text(
+                                            text = titleText,
+                                            style = titleStyle,
+                                            color = textColor,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier =
+                                                Modifier
+                                                    .weight(1f)
+                                                    .basicMarquee(
+                                                        iterations = Int.MAX_VALUE,
+                                                        animationMode = MarqueeAnimationMode.Immediately,
+                                                    ),
+                                        )
+                                        if (!isUltraCompact) {
+                                            Spacer(Modifier.width(4.dp))
+                                            MiniLiveEqualizer(isPlaying = isPlaying, tint = textColor)
+                                        }
+                                        if (!isCompact && audioQualityLabel != null) {
+                                            Spacer(Modifier.width(4.dp))
+                                            QualityBadge(label = audioQualityLabel, tint = textColor)
+                                        }
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                if (!currentLyricText.isNullOrBlank()) {
+                                                    showLyricsTicker = !showLyricsTicker
+                                                }
+                                            },
+                                    ) {
+                                        androidx.compose.animation.AnimatedVisibility(visible = isExplicitTrack) {
+                                            ExplicitBadge(
                                                 modifier =
                                                     Modifier
-                                                        .weight(1f, fill = false)
-                                                        .wrapContentHeight(
-                                                            align = Alignment.CenterVertically,
-                                                        ).basicMarquee(
+                                                        .size(14.dp)
+                                                        .padding(end = 3.dp),
+                                            )
+                                        }
+                                        if (showLyricsTicker && !currentLyricText.isNullOrBlank()) {
+                                            Text(
+                                                text = "♫ ${currentLyricText?.stripRichSyncTimestamps() ?: ""}",
+                                                style = subtitleStyle.copy(fontWeight = FontWeight.Medium),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                color = if (isDarkTheme) Color(0xFF64B5F6) else MaterialTheme.colorScheme.primary,
+                                                modifier =
+                                                    Modifier
+                                                        .weight(1f)
+                                                        .basicMarquee(
                                                             iterations = Int.MAX_VALUE,
                                                             animationMode = MarqueeAnimationMode.Immediately,
-                                                        ).focusable(),
+                                                        ),
                                             )
-                                            Spacer(Modifier.width(6.dp))
-                                            MiniLiveEqualizer(isPlaying = isPlaying, tint = textColor)
-                                            if (audioQualityLabel != null) {
-                                                Spacer(Modifier.width(6.dp))
-                                                QualityBadge(label = audioQualityLabel, tint = textColor)
-                                            }
-                                        }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    if (!currentLyricText.isNullOrBlank()) {
-                                                        showLyricsTicker = !showLyricsTicker
-                                                    }
-                                                },
-                                        ) {
-                                            androidx.compose.animation.AnimatedVisibility(visible = songEntity?.isExplicit == true) {
-                                                ExplicitBadge(
-                                                    modifier =
-                                                        Modifier
-                                                            .size(16.dp)
-                                                            .padding(end = 4.dp),
-                                                )
-                                            }
-                                            if (showLyricsTicker && !currentLyricText.isNullOrBlank()) {
-                                                Text(
-                                                    text = "♫ ${currentLyricText?.stripRichSyncTimestamps() ?: ""}",
-                                                    style = typo().bodySmall.copy(fontWeight = FontWeight.Medium),
-                                                    maxLines = 1,
-                                                    color = if (isDarkTheme) Color(0xFF64B5F6) else MaterialTheme.colorScheme.primary,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier =
-                                                        Modifier
-                                                            .weight(1f)
-                                                            .wrapContentHeight(
-                                                                align = Alignment.CenterVertically,
-                                                            ).basicMarquee(
-                                                                iterations = Int.MAX_VALUE,
-                                                                animationMode = MarqueeAnimationMode.Immediately,
-                                                            ).focusable(),
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = (songEntity?.artistName?.connectArtists() ?: ""),
-                                                    style = typo().bodySmall,
-                                                    maxLines = 1,
-                                                    color = textColor.copy(alpha = 0.75f),
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier =
-                                                        Modifier
-                                                            .weight(1f)
-                                                            .wrapContentHeight(
-                                                                align = Alignment.CenterVertically,
-                                                            ).basicMarquee(
-                                                                iterations = Int.MAX_VALUE,
-                                                                animationMode = MarqueeAnimationMode.Immediately,
-                                                            ).focusable(),
-                                                )
-                                            }
+                                        } else {
+                                            Text(
+                                                text = artistText,
+                                                style = subtitleStyle,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                color = textColor.copy(alpha = 0.78f),
+                                                modifier =
+                                                    Modifier
+                                                        .weight(1f)
+                                                        .basicMarquee(
+                                                            iterations = Int.MAX_VALUE,
+                                                            animationMode = MarqueeAnimationMode.Immediately,
+                                                        ),
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.width(15.dp))
-                    HeartCheckBox(checked = liked, size = 30, tint = textColor) {
+                    Spacer(modifier = Modifier.width(btnGap))
+                    HeartCheckBox(checked = liked, size = heartSize, tint = textColor) {
                         sharedViewModel.onUIEvent(UIEvent.ToggleLike)
                     }
-                    Spacer(modifier = Modifier.width(15.dp))
-                    PlayPauseButton(isPlaying = isPlaying, modifier = Modifier.size(48.dp), tint = textColor) {
+                    Spacer(modifier = Modifier.width(btnGap))
+                    PlayPauseButton(isPlaying = isPlaying, modifier = Modifier.size(playSize), tint = textColor) {
                         sharedViewModel.onUIEvent(UIEvent.PlayPause)
                     }
 
-                    Spacer(modifier = Modifier.width(15.dp))
+                    Spacer(modifier = Modifier.width(outerPad))
                 }
                 Box(
                     modifier =
@@ -827,18 +871,22 @@ fun MiniPlayer(
                                 .graphicsLayer { alpha = infoAlpha },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val desktopPlatformContext = LocalPlatformContext.current
                         val desktopThumb =
                             upgradeArtworkUrl(
                                 nowPlayingScreenData.thumbnailURL?.takeIf { it.isNotBlank() }
                                     ?: songEntity?.thumbnails,
                             )
-                        AsyncImage(
-                            model =
+                        val desktopThumbRequest =
+                            remember(desktopThumb, desktopPlatformContext) {
                                 ImageRequest
-                                    .Builder(LocalPlatformContext.current)
+                                    .Builder(desktopPlatformContext)
                                     .data(desktopThumb)
                                     .crossfade(false)
-                                    .build(),
+                                    .build()
+                            }
+                        AsyncImage(
+                            model = desktopThumbRequest,
                             placeholder = rememberHolderPainter(),
                             error = rememberHolderPainter(),
                             contentDescription = null,
@@ -860,27 +908,38 @@ fun MiniPlayer(
                                     ),
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+                            modifier = Modifier.weight(1f),
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
                                     text =
-                                        (songEntity?.title?.takeIf { it.isNotBlank() }
-                                            ?: nowPlayingScreenData.nowPlayingTitle),
-                                    style = typo().labelSmall.copy(fontSize = 12.sp),
+                                        nowPlayingScreenData.nowPlayingTitle.takeIf { it.isNotBlank() }
+                                            ?: songEntity?.title.orEmpty(),
+                                    style =
+                                        typo().labelSmall.copy(
+                                            fontSize = 12.sp,
+                                            lineHeight = 15.sp,
+                                            lineHeightStyle =
+                                                LineHeightStyle(
+                                                    alignment = LineHeightStyle.Alignment.Center,
+                                                    trim = LineHeightStyle.Trim.Both,
+                                                ),
+                                        ),
                                     color = textColor,
                                     maxLines = 1,
+                                    softWrap = false,
                                     modifier =
                                         Modifier
-                                            .weight(1f, fill = false)
-                                            .wrapContentHeight(
-                                                align = Alignment.CenterVertically,
-                                            ).basicMarquee(
+                                            .weight(1f)
+                                            .basicMarquee(
                                                 iterations = Int.MAX_VALUE,
                                                 animationMode = MarqueeAnimationMode.Immediately,
-                                            ).focusable(),
+                                            ),
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 MiniLiveEqualizer(isPlaying = controllerState.isPlaying, tint = textColor)
@@ -903,35 +962,52 @@ fun MiniPlayer(
                                     ExplicitBadge(
                                         modifier =
                                             Modifier
-                                                .size(16.dp)
-                                                .padding(end = 4.dp),
+                                                .size(14.dp)
+                                                .padding(end = 3.dp),
                                     )
                                 }
+                                val desktopSubStyle =
+                                    typo().bodySmall.copy(
+                                        lineHeight = 14.sp,
+                                        lineHeightStyle =
+                                            LineHeightStyle(
+                                                alignment = LineHeightStyle.Alignment.Center,
+                                                trim = LineHeightStyle.Trim.Both,
+                                            ),
+                                    )
                                 if (showLyricsTicker && !currentLyricText.isNullOrBlank()) {
                                     Text(
                                         text = "♫ ${currentLyricText?.stripRichSyncTimestamps() ?: ""}",
-                                        style = typo().bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        style = desktopSubStyle.copy(fontWeight = FontWeight.Medium),
                                         maxLines = 1,
+                                        softWrap = false,
                                         color = if (isDarkTheme) Color(0xFF64B5F6) else MaterialTheme.colorScheme.primary,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
+                                        modifier =
+                                            Modifier
+                                                .weight(1f)
+                                                .basicMarquee(
+                                                    iterations = Int.MAX_VALUE,
+                                                    animationMode = MarqueeAnimationMode.Immediately,
+                                                ),
                                     )
                                 } else {
                                     Text(
                                         text =
-                                            (songEntity?.artistName?.connectArtists()?.takeIf { it.isNotBlank() }
-                                                ?: nowPlayingScreenData.artistName),
-                                        style = typo().bodySmall,
-                                        color = textColor.copy(alpha = 0.7f),
+                                            nowPlayingScreenData.artistName.takeIf { it.isNotBlank() }
+                                                ?: songEntity?.artistName?.connectArtists().orEmpty(),
+                                        style = desktopSubStyle,
+                                        color = textColor.copy(alpha = 0.78f),
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
+                                        softWrap = false,
+                                        modifier =
+                                            Modifier
+                                                .weight(1f)
+                                                .basicMarquee(
+                                                    iterations = Int.MAX_VALUE,
+                                                    animationMode = MarqueeAnimationMode.Immediately,
+                                                ),
                                     )
                                 }
-                                // On the artist line rather than with the timestamps: that row
-                                // rides `alpha = 1f - infoAlpha`, so it only exists while the
-                                // pointer is over the capsule — a crossfade cue nobody sees
-                                // unless they happen to be hovering is no cue at all.
                                 AnimatedVisibility(
                                     visible = timelineState.isCrossfading,
                                     enter = fadeIn(),

@@ -1,64 +1,64 @@
 {
-  "version": "4.2.8",
-  "versionCode": 128,
-  "downloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.8/PulseMusic-Universal.apk",
-  "download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.8/PulseMusic-Universal.apk",
-  "mirrorDownloadUrl": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.8/PulseMusic-Universal.apk",
-  "mirror_download_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.8/PulseMusic-Universal.apk",
-  "url": "https://api.github.com/repos/muthumanikandanb2005-ux/PulseMusic/releases/tags/v4.2.8",
-  "mirror_url": "https://api.github.com/repos/muthumanikandanb2005-ux/Pulse-Music/releases/tags/v4.2.8",
-  "html_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/tag/v4.2.8",
-  "mirror_html_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/tag/v4.2.8",
-  "tag_name": "v4.2.8",
-  "name": "Pulse Music v4.2.8 - Instant Windows Startup, Glitch-Free Switching, Trust Seal & Device-Gated Dolby",
+  "version": "4.2.9",
+  "versionCode": 129,
+  "downloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.9/PulseMusic-Universal.apk",
+  "download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.9/PulseMusic-Universal.apk",
+  "mirrorDownloadUrl": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.9/PulseMusic-Universal.apk",
+  "mirror_download_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.9/PulseMusic-Universal.apk",
+  "url": "https://api.github.com/repos/muthumanikandanb2005-ux/PulseMusic/releases/tags/v4.2.9",
+  "mirror_url": "https://api.github.com/repos/muthumanikandanb2005-ux/Pulse-Music/releases/tags/v4.2.9",
+  "html_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/tag/v4.2.9",
+  "mirror_html_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/tag/v4.2.9",
+  "tag_name": "v4.2.9",
+  "name": "Pulse Music v4.2.9 - YouTube Music Playlist Fix, MiniPlayer Polish, Pop-Free Lock/Unlock Audio & Optimization",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-11-28T10:49:44Z",
-  "body": "# Pulse Music v4.2.8 - Instant Windows Startup, Glitch-Free Switching, Trust Seal & Device-Gated Dolby\n\nOfficial multi-platform release and global OTA update for **Android**, **Windows**, **Orion Store**, **F-Droid**, **Obtainium**, and **Web**.\n\n---\n\n### Audio Switching & Playback Stability (Android & Windows)\n- **Glitch-Free Multitasking & Notifications**: Expanded Android `DefaultAudioTrackBufferSizeProvider` headroom, smoothed focus ducking and transient hold (`AUDIOFOCUS_LOSS_TRANSIENT`), and added clean gain fade-in/fade-out ramps around pause/resume so app switching never pops or crackles.\n- **Shared WASAPI Desktop Stability**: Configured Windows `libmpv` with shared WASAPI mode (`audio-exclusive=no`), larger audio buffer and stream-silence keepalive, demuxer readahead, and elevated pump-thread priority to eliminate buffer underruns when switching desktop windows.\n\n### Windows Desktop Upgrades\n- **Instant Window Startup**: Opens the main window on frame 0 while Koin, Room/DataStore, `libmpv`, protocol registration, and update checks initialize asynchronously off the UI thread.\n- **8D Cinematic Audio & Live Artwork**: Wired `CinematicAudioEffect` (`apulsator` orbital panning) into `libmpv` and desktop handler, repaired thumbnail resolution fallbacks and track transition sync across Now Playing and Mini Player.\n- **Spotify Cookie Login (`sp_dc`)**: Rebuilt desktop Spotify authentication with multi-format cookie/cURL extraction for instant web session handoff.\n\n### Windows Trust Seal & Clean Runtime Hygiene\n- **In-App Publisher & Binary Trust Seal**: Added live Authenticode signature, publisher certificate thumbprint, and SHA-256 inspection in the desktop title bar, Settings, and About screens, with one-click access to Windows' native Certificate viewer and GitHub checksums.\n- **Comprehensive Binary Signing & Zero Startup Shell Spawns**: Signed `Pulse.exe` and bundled unsigned DLLs (`libmpv-2.dll`, etc.), replaced runtime `powershell.exe` / `cmd.exe reg` subprocesses with in-process JNA Win32 Registry APIs and Inno Setup native shortcuts, and added an optional user-consented Trusted Publishers installer task.\n\n### Supported-Device Gating for Dolby Audio\n- **Hardware & Driver Enforcement**: Enforced authentic Dolby Atmos / Spatial Audio hardware detection on Android and Windows (APO/service/driver registry checks) across UI toggles, `SettingsViewModel`, and both audio engines (`MediaServiceHandlerImpl` and `JvmMediaPlayerHandlerImpl`), keeping 8D Cinematic Audio available on all devices.\n",
+  "published_at": "2026-11-29T05:06:53Z",
+  "body": "# Pulse Music v4.2.9 - YouTube Music Playlist Fix, MiniPlayer Polish, Pop-Free Lock/Unlock Audio & Optimization\n\nOfficial multi-platform release and global OTA update for **Android**, **Windows**, **Orion Store**, **F-Droid**, **Obtainium**, and **Web**.\n\n---\n\n### YouTube Music Playlists & Library Loading\n- **All Playlists & Continuations**: Hardened Innertube model deserialization (`MusicTwoRowItemRenderer`, `MusicResponsiveListItemRenderer`, `GridRenderer`, `MusicPlaylistShelfRenderer`, `SectionListRenderer`, `BrowseResponse`, `Runs`, `ThumbnailRenderer`) with safe defaults so missing JSON fields never drop responses.\n- **Full Shelf & Pagination Coverage**: Added multi-container shelf resolution (`singleColumnBrowseResultsRenderer`, `twoColumnBrowseResultsRenderer`, `musicShelfRenderer`, `musicCarouselShelfRenderer`, `itemSectionRenderer`), `\"VL\"` browse ID normalization, auth hydration before library browse, and continuation fallbacks across `PlaylistRepositoryImpl`, `PlaylistParser`, `LibraryViewModel`, and `PlaylistViewModel`.\n\n### MiniPlayer Display & Sync Polish\n- **Responsive Layout & Clean Typography**: Added adaptive compact breakpoints (`BoxWithConstraints`), trimmed vertical line-height padding (`LineHeightStyle.Trim.Both`), removed marquee focus/ellipsis conflicts, and added lyric marquee scrolling on Desktop.\n- **Zero-Flicker Track Metadata & Memoized Artwork**: Synchronized display title/artist resolution with `nowPlayingScreenData`, stabilized transition keys, and memoized `ImageRequest` objects to eliminate per-tick recomposition churn.\n\n### Pop-Free Lock/Unlock Audio & Master DSP Consolidation\n- **Unified Single-Pass DSP Pipeline (`MasterDspAudioProcessor`)**: Consolidated all 7 PCM16 effects into a single audio-thread stage with native bulk-copy bypass when effects are inactive, automatic stage state flushing on effect bypass transitions, and clean end-of-stream flushing.\n- **Smooth Volume S-Curves & Instant Wake Locks**: Replaced stepped linear/zipper ramps with raised-cosine S-curves, removed 1-sample inter-channel phase lag in `CinematicKernel`, and attached immediate `PARTIAL_WAKE_LOCK` + low-latency `WifiLock` listeners on playback/buffering start.\n\n### App Performance Optimization\n- **Reduced Main-Thread & IPC Overhead**: Cut progress polling from 40 Hz to 10 Hz, removed `runBlocking` DataStore reads from `MergingMediaSourceFactory`, cached active home-screen widget presence (`distinctUntilChanged` + 30s widget scan TTL), managed `LoudnessEnhancer` cleanly per session, and reused a singleton `HttpClient` for ambient palette extraction.\n",
   "changelog": [
-    "Glitch-Free App Switching & Notifications: Larger Android/WASAPI audio buffers, smooth pause/resume/ducking gain ramps, and eliminated background playback pops",
-    "Instant Windows Startup & Desktop Fixes: Frame-0 desktop window open, restored 8D Cinematic Audio on libmpv, live album art transitions, and reliable desktop Spotify cookie login",
-    "Windows Trust Seal & Clean Signing: Live in-app Authenticode and SHA-256 verification seal, signed native binaries, zero runtime PowerShell/reg subprocesses, and optional installer certificate setup",
-    "Device-Gated Dolby Audio: Enforced Android and Windows hardware/APO support checks in UI and audio engines so Dolby Audio runs strictly on supported devices"
+    "YouTube Music Playlists Fixed: Resilient Innertube parsing, VL browse ID normalization, auth hydration, and full library/playlist continuation support",
+    "MiniPlayer Polish: Responsive compact sizing, clean trimmed typography, smooth marquee scrolling, and synced track metadata with memoized artwork requests",
+    "Pop-Free Lock/Unlock & Playback Audio: Unified MasterDspAudioProcessor single-copy bypass with clean stage flushes, raised-cosine volume ramps, and instant wake/Wi-Fi locks",
+    "App Performance Optimization: Reduced polling from 40Hz to 10Hz, eliminated DataStore main/binder stalls and unnecessary widget IPC, and shared palette HttpClient"
   ],
   "assets": [
     {
       "name": "PulseMusic-Universal.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.8/PulseMusic-Universal.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.9/PulseMusic-Universal.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 58172885
+      "size": 58195340
     },
     {
       "name": "PulseMusic-arm64-v8a.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.8/PulseMusic-arm64-v8a.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.9/PulseMusic-arm64-v8a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 30303770
+      "size": 30326224
     },
     {
       "name": "PulseMusic-armeabi-v7a.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.8/PulseMusic-armeabi-v7a.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.9/PulseMusic-armeabi-v7a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 30267906
+      "size": 30290361
     },
     {
       "name": "PulseMusic-x86_64.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.8/PulseMusic-x86_64.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.9/PulseMusic-x86_64.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 31769250
+      "size": 31791702
     },
     {
       "name": "PulseMusic-Windows-x64-Setup.exe",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.8/PulseMusic-Windows-x64-Setup.exe",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.9/PulseMusic-Windows-x64-Setup.exe",
       "content_type": "application/vnd.microsoft.portable-executable",
-      "size": 216263672
+      "size": 216310720
     },
     {
       "name": "PulseMusic-Windows-x64-Setup.zip",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.8/PulseMusic-Windows-x64-Setup.zip",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.9/PulseMusic-Windows-x64-Setup.zip",
       "content_type": "application/zip",
-      "size": 215811809
+      "size": 215859174
     }
   ],
-  "windowsDownloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.8/PulseMusic-Windows-x64-Setup.exe",
-  "windows_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.8/PulseMusic-Windows-x64-Setup.exe"
+  "windowsDownloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.9/PulseMusic-Windows-x64-Setup.exe",
+  "windows_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.9/PulseMusic-Windows-x64-Setup.exe"
 }

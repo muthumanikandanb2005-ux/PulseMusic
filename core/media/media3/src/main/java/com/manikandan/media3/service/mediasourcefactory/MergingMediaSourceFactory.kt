@@ -10,15 +10,31 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.manikandan.common.MERGING_DATA_TYPE
 import com.manikandan.domain.manager.DataStoreManager
 import com.manikandan.logger.Logger
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 @UnstableApi
 internal class MergingMediaSourceFactory(
     private val defaultMediaSourceFactory: DefaultMediaSourceFactory,
     private val dataStoreManager: DataStoreManager,
+    coroutineScope: CoroutineScope,
 ) : MediaSource.Factory {
+    @Volatile
+    private var watchVideoCached: Boolean? = null
+
+    init {
+        coroutineScope.launch {
+            dataStoreManager.watchVideoInsteadOfPlayingAudio
+                .distinctUntilChanged()
+                .collect { value ->
+                    watchVideoCached = (value == DataStoreManager.Values.TRUE)
+                }
+        }
+    }
+
     override fun setDrmSessionManagerProvider(drmSessionManagerProvider: DrmSessionManagerProvider): MediaSource.Factory {
         defaultMediaSourceFactory.setDrmSessionManagerProvider(drmSessionManagerProvider)
         return this
@@ -33,7 +49,10 @@ internal class MergingMediaSourceFactory(
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         Logger.w("Merging Media Source", mediaItem.mediaMetadata.description.toString())
-        val getVideo = runBlocking(Dispatchers.IO) { dataStoreManager.watchVideoInsteadOfPlayingAudio.first() } == DataStoreManager.Values.TRUE
+        val getVideo =
+            watchVideoCached
+                ?: (runCatching { runBlocking { dataStoreManager.watchVideoInsteadOfPlayingAudio.first() } == DataStoreManager.Values.TRUE }
+                    .getOrDefault(false))
         Logger.w("Merging Media Source", getVideo.toString())
         if (mediaItem.mediaMetadata.description == MERGING_DATA_TYPE.VIDEO && getVideo) {
             val videoItem =

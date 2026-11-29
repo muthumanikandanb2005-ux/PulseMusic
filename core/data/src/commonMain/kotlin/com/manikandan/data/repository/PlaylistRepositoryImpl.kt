@@ -15,6 +15,12 @@ import com.manikandan.data.mapping.toYouTubeWatchEndpoint
 import com.manikandan.data.parser.parseLibraryPlaylist
 import com.manikandan.data.parser.parseNextLibraryPlaylist
 import com.manikandan.data.parser.parsePlaylistData
+import com.manikandan.data.parser.parseShelfLibraryPlaylist
+import com.manikandan.kotlinytmusicscraper.models.SectionListRenderer
+import com.manikandan.kotlinytmusicscraper.models.getContinuation
+import com.manikandan.kotlinytmusicscraper.models.response.BrowseResponse
+import com.manikandan.kotlinytmusicscraper.parser.fromPlaylistContinuationToTracks
+import com.manikandan.kotlinytmusicscraper.parser.getContinuePlaylistContinuation
 import com.manikandan.domain.data.entities.ArtistEntity
 import com.manikandan.domain.data.entities.LocalPlaylistEntity
 import com.manikandan.domain.data.entities.PlaylistEntity
@@ -366,12 +372,151 @@ internal class PlaylistRepositoryImpl(
             }.flowOn(Dispatchers.IO)
         }
 
+    private suspend fun ensureYouTubeAuthHydrated() {
+        if (!youTube.cookie.isNullOrBlank()) return
+        val storedCookie = runCatching { dataStoreManager.cookie.first() }.getOrDefault("")
+        if (storedCookie.isNotBlank()) {
+            youTube.cookie = storedCookie
+            runCatching { dataStoreManager.pageId.first() }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                youTube.pageId = it
+            }
+            runCatching { dataStoreManager.authUser.first() }.getOrNull()?.let {
+                youTube.authUser = it
+            }
+        } else {
+            runCatching { localDataSource.getUsedGoogleAccount() }.getOrNull()?.let { acc ->
+                val cache = acc.cache
+                if (!cache.isNullOrBlank()) {
+                    youTube.cookie = cache
+                    youTube.pageId = acc.pageId
+                    youTube.authUser = acc.authUser
+                }
+            }
+        }
+    }
+
+    private fun extractPlaylistShelfContents(result: BrowseResponse): List<MusicShelfRenderer.Content>? {
+        val secondaryContents =
+            result.contents
+                ?.twoColumnBrowseResultsRenderer
+                ?.secondaryContents
+                ?.sectionListRenderer
+                ?.contents
+        val singleTabContents =
+            result.contents
+                ?.singleColumnBrowseResultsRenderer
+                ?.tabs
+                ?.firstOrNull()
+                ?.tabRenderer
+                ?.content
+                ?.sectionListRenderer
+                ?.contents
+        val twoColTabContents =
+            result.contents
+                ?.twoColumnBrowseResultsRenderer
+                ?.tabs
+                ?.firstOrNull()
+                ?.tabRenderer
+                ?.content
+                ?.sectionListRenderer
+                ?.contents
+        val rootContents = result.contents?.sectionListRenderer?.contents
+
+        for (sections in listOfNotNull(secondaryContents, singleTabContents, twoColTabContents, rootContents)) {
+            for (section in sections) {
+                section.musicPlaylistShelfRenderer?.contents?.takeIf { it.isNotEmpty() }?.let { return it }
+                section.musicShelfRenderer?.contents?.takeIf { it.isNotEmpty() }?.let { return it }
+                section.itemSectionRenderer?.contents?.forEach { sub ->
+                    sub.musicPlaylistShelfRenderer?.contents?.takeIf { it.isNotEmpty() }?.let { return it }
+                    sub.musicShelfRenderer?.contents?.takeIf { it.isNotEmpty() }?.let { return it }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun extractPlaylistHeader(result: BrowseResponse): Any? =
+        result.header?.musicDetailHeaderRenderer
+            ?: result.header?.musicEditablePlaylistDetailHeaderRenderer
+            ?: result.contents
+                ?.twoColumnBrowseResultsRenderer
+                ?.tabs
+                ?.firstOrNull()
+                ?.tabRenderer
+                ?.content
+                ?.sectionListRenderer
+                ?.contents
+                ?.firstNotNullOfOrNull {
+                    it.musicResponsiveHeaderRenderer
+                        ?: it.musicEditablePlaylistDetailHeaderRenderer
+                }
+            ?: result.contents
+                ?.singleColumnBrowseResultsRenderer
+                ?.tabs
+                ?.firstOrNull()
+                ?.tabRenderer
+                ?.content
+                ?.sectionListRenderer
+                ?.contents
+                ?.firstNotNullOfOrNull {
+                    it.musicResponsiveHeaderRenderer
+                        ?: it.musicEditablePlaylistDetailHeaderRenderer
+                }
+            ?: result.header?.musicImmersiveHeaderRenderer
+            ?: result.header?.musicHeaderRenderer
+
+    private fun extractSectionListPlaylists(
+        sections: List<SectionListRenderer.Content>?,
+        out: MutableList<PlaylistsResult>,
+    ): String? {
+        if (sections.isNullOrEmpty()) return null
+        var continuation: String? = null
+        for (section in sections) {
+            section.gridRenderer?.let { grid ->
+                out.addAll(parseLibraryPlaylist(grid.items))
+                if (continuation == null) continuation = grid.continuations?.getContinuation()
+            }
+            section.musicCarouselShelfRenderer?.let { carousel ->
+                out.addAll(parseNextLibraryPlaylist(carousel.contents.mapNotNull { it.musicTwoRowItemRenderer }))
+            }
+            section.musicShelfRenderer?.let { shelf ->
+                shelf.contents?.mapNotNull { it.musicResponsiveListItemRenderer }?.takeIf { it.isNotEmpty() }?.let {
+                    out.addAll(parseShelfLibraryPlaylist(it))
+                }
+                if (continuation == null) continuation = shelf.continuations?.getContinuation()
+            }
+            section.itemSectionRenderer?.contents?.forEach { sub ->
+                sub.gridRenderer?.let { grid ->
+                    out.addAll(parseLibraryPlaylist(grid.items))
+                    if (continuation == null) continuation = grid.continuations?.getContinuation()
+                }
+                sub.musicCarouselShelfRenderer?.let { carousel ->
+                    out.addAll(parseNextLibraryPlaylist(carousel.contents.mapNotNull { it.musicTwoRowItemRenderer }))
+                }
+                sub.musicShelfRenderer?.let { shelf ->
+                    shelf.contents?.mapNotNull { it.musicResponsiveListItemRenderer }?.takeIf { it.isNotEmpty() }?.let {
+                        out.addAll(parseShelfLibraryPlaylist(it))
+                    }
+                    if (continuation == null) continuation = shelf.continuations?.getContinuation()
+                }
+                sub.musicTwoRowItemRenderer?.let { item ->
+                    out.addAll(parseNextLibraryPlaylist(listOf(item)))
+                }
+                sub.musicResponsiveListItemRenderer?.let { item ->
+                    out.addAll(parseShelfLibraryPlaylist(listOf(item)))
+                }
+            }
+        }
+        return continuation
+    }
+
     override fun getRDATRadioData(
         radioId: String,
         viewString: String,
     ): Flow<Resource<Pair<PlaylistBrowse, String?>>> =
         flow<Resource<Pair<PlaylistBrowse, String?>>> {
             runCatching {
+                ensureYouTubeAuthHydrated()
                 val id =
                     if (radioId.startsWith("VL")) {
                         radioId
@@ -382,67 +527,20 @@ internal class PlaylistRepositoryImpl(
                     .customQuery(browseId = id, setLogin = true)
                     .onSuccess { result ->
                         val listContent: ArrayList<MusicShelfRenderer.Content> = arrayListOf()
-                        val data: List<MusicShelfRenderer.Content>? =
-                            result.contents
-                                ?.singleColumnBrowseResultsRenderer
-                                ?.tabs
-                                ?.get(
-                                    0,
-                                )?.tabRenderer
-                                ?.content
-                                ?.sectionListRenderer
-                                ?.contents
-                                ?.get(
-                                    0,
-                                )?.musicPlaylistShelfRenderer
-                                ?.contents
-                                ?: result.contents
-                                    ?.twoColumnBrowseResultsRenderer
-                                    ?.secondaryContents
-                                    ?.sectionListRenderer
-                                    ?.contents
-                                    ?.get(0)
-                                    ?.musicPlaylistShelfRenderer
-                                    ?.contents
+                        val data: List<MusicShelfRenderer.Content>? = extractPlaylistShelfContents(result)
                         if (data != null) {
                             Logger.d("Data", "data: $data")
                             Logger.d("Data", "data size: ${data.size}")
                             listContent.addAll(data)
                         }
-                        val header =
-                            result.header?.musicDetailHeaderRenderer
-                                ?: result.header?.musicEditablePlaylistDetailHeaderRenderer
-                                ?: result.contents
-                                    ?.twoColumnBrowseResultsRenderer
-                                    ?.tabs
-                                    ?.get(0)
-                                    ?.tabRenderer
-                                    ?.content
-                                    ?.sectionListRenderer
-                                    ?.contents
-                                    ?.get(0)
-                                    ?.musicResponsiveHeaderRenderer
-                                ?: result.contents
-                                    ?.twoColumnBrowseResultsRenderer
-                                    ?.tabs
-                                    ?.get(0)
-                                    ?.tabRenderer
-                                    ?.content
-                                    ?.sectionListRenderer
-                                    ?.contents
-                                    ?.get(0)
-                                    ?.musicEditablePlaylistDetailHeaderRenderer
-                                    ?.header
-                                    ?.musicResponsiveHeaderRenderer
+                        val header = extractPlaylistHeader(result)
                         Logger.d("Header", "header: $header")
                         val finalContinueParam =
                             result.getPlaylistContinuation()
                         Logger.d("Repository", "playlist data: ${listContent.size}")
                         Logger.d("Repository", "continueParam: $finalContinueParam")
-//                        else {
-//                            var listTrack = playlistBrowse.tracks.toMutableList()
                         Logger.d("Repository", "playlist final data: ${listContent.size}")
-                        if (finalContinueParam != null) {
+                        if (finalContinueParam != null || listContent.isNotEmpty()) {
                             parsePlaylistData(header, listContent, radioId, viewString)?.let { playlist ->
                                 emit(
                                     Resource.Success(
@@ -462,6 +560,9 @@ internal class PlaylistRepositoryImpl(
                         Logger.e("Playlist Data", e.message ?: "Error")
                         emit(Resource.Error(e.message.toString()))
                     }
+            }.onFailure { e ->
+                Logger.e("Playlist Data", e.message ?: "Error")
+                emit(Resource.Error(e.message ?: "Error"))
             }
         }.flowOn(Dispatchers.IO)
 
@@ -487,9 +588,9 @@ internal class PlaylistRepositoryImpl(
                 return@flow
             }
             runCatching {
-                var id = ""
-                id +=
-                    if (!playlistId.startsWith("VL")) {
+                ensureYouTubeAuthHydrated()
+                val id =
+                    if (!playlistId.startsWith("VL") && !playlistId.startsWith("FEmusic") && !playlistId.startsWith("MPRE")) {
                         "VL$playlistId"
                     } else {
                         playlistId
@@ -499,65 +600,14 @@ internal class PlaylistRepositoryImpl(
                     .customQuery(browseId = id, setLogin = true)
                     .onSuccess { result ->
                         val listContent: ArrayList<Track> = arrayListOf()
-                        val data: List<MusicShelfRenderer.Content>? =
-                            result.contents
-                                ?.singleColumnBrowseResultsRenderer
-                                ?.tabs
-                                ?.get(
-                                    0,
-                                )?.tabRenderer
-                                ?.content
-                                ?.sectionListRenderer
-                                ?.contents
-                                ?.get(
-                                    0,
-                                )?.musicPlaylistShelfRenderer
-                                ?.contents
-                                ?: result.contents
-                                    ?.twoColumnBrowseResultsRenderer
-                                    ?.secondaryContents
-                                    ?.sectionListRenderer
-                                    ?.contents
-                                    ?.get(0)
-                                    ?.musicPlaylistShelfRenderer
-                                    ?.contents
+                        val data: List<MusicShelfRenderer.Content>? = extractPlaylistShelfContents(result)
                         if (data != null) {
-                            Logger.d("getPlaylistData", "data: $data")
                             Logger.d("getPlaylistData", "data size: ${data.size}")
                         }
-                        val header =
-                            result.header?.musicDetailHeaderRenderer
-                                ?: result.header?.musicEditablePlaylistDetailHeaderRenderer
-                                ?: result.contents
-                                    ?.twoColumnBrowseResultsRenderer
-                                    ?.tabs
-                                    ?.get(0)
-                                    ?.tabRenderer
-                                    ?.content
-                                    ?.sectionListRenderer
-                                    ?.contents
-                                    ?.get(0)
-                                    ?.musicResponsiveHeaderRenderer
-                                ?: result.contents
-                                    ?.twoColumnBrowseResultsRenderer
-                                    ?.tabs
-                                    ?.get(0)
-                                    ?.tabRenderer
-                                    ?.content
-                                    ?.sectionListRenderer
-                                    ?.contents
-                                    ?.get(0)
-                                    ?.musicEditablePlaylistDetailHeaderRenderer
-                                    ?.header
-                                    ?.musicResponsiveHeaderRenderer
+                        val header = extractPlaylistHeader(result)
                         Logger.d("getPlaylistData", "header: $header")
-                        var continueParam =
-                            result.getPlaylistContinuation()
-                        var count = 0
-                        Logger.d("getPlaylistData", "playlist data: ${listContent.size}")
+                        var continueParam = result.getPlaylistContinuation()
                         Logger.d("getPlaylistData", "continueParam: $continueParam")
-//                        else {
-//                            var listTrack = playlistBrowse.tracks.toMutableList()
                         while (continueParam != null) {
                             youTube
                                 .customQuery(
@@ -566,30 +616,26 @@ internal class PlaylistRepositoryImpl(
                                     setLogin = true,
                                 ).onSuccess { values ->
                                     Logger.d("getPlaylistData", "continue: $continueParam")
-                                    Logger.d(
-                                        "getPlaylistData",
-                                        "values: ${values.onResponseReceivedActions}",
-                                    )
-                                    val dataMore: List<SongItem> =
+                                    val actionMore: List<SongItem> =
                                         values.onResponseReceivedActions
                                             ?.firstOrNull()
                                             ?.appendContinuationItemsAction
                                             ?.continuationItems
-                                            ?.apply {
-                                                Logger.w("getPlaylistData", "dataMore: ${this.size}")
-                                            }?.mapNotNull {
+                                            ?.mapNotNull {
                                                 NextPage.fromMusicResponsiveListItemRenderer(
                                                     it.musicResponsiveListItemRenderer ?: return@mapNotNull null,
                                                 )
                                             } ?: emptyList()
+                                    val dataMore: List<SongItem> =
+                                        actionMore.ifEmpty {
+                                            values.fromPlaylistContinuationToTracks()
+                                        }
                                     listContent.addAll(dataMore.map { it.toTrack() })
                                     continueParam =
-                                        values.getPlaylistContinuation()
-                                    count++
+                                        values.getContinuePlaylistContinuation() ?: values.getPlaylistContinuation()
                                 }.onFailure {
                                     Logger.e("getPlaylistData", "Error: ${it.message}")
                                     continueParam = null
-                                    count++
                                 }
                         }
                         Logger.d("getPlaylistData", "playlist final data: ${listContent.size}")
@@ -601,7 +647,7 @@ internal class PlaylistRepositoryImpl(
                                             playlist.tracks.toMutableList().apply {
                                                 addAll(listContent)
                                             },
-                                        trackCount = (playlist.trackCount + listContent.size),
+                                        trackCount = maxOf(playlist.trackCount, playlist.tracks.size + listContent.size),
                                     ),
                                 ),
                             )
@@ -610,6 +656,9 @@ internal class PlaylistRepositoryImpl(
                         Logger.e("getPlaylistData", e.message ?: "Error")
                         emit(Resource.Error<PlaylistBrowse>(e.message.toString()))
                     }
+            }.onFailure { e ->
+                Logger.e("getPlaylistData", e.message ?: "Error")
+                emit(Resource.Error<PlaylistBrowse>(e.message ?: "Error"))
             }
         }.flowOn(Dispatchers.IO)
 
@@ -635,9 +684,9 @@ internal class PlaylistRepositoryImpl(
                 return@flow
             }
             runCatching {
-                var id = ""
-                id +=
-                    if (!playlistId.startsWith("VL")) {
+                ensureYouTubeAuthHydrated()
+                val id =
+                    if (!playlistId.startsWith("VL") && !playlistId.startsWith("FEmusic") && !playlistId.startsWith("MPRE")) {
                         "VL$playlistId"
                     } else {
                         playlistId
@@ -647,64 +696,15 @@ internal class PlaylistRepositoryImpl(
                     .customQuery(browseId = id, setLogin = true)
                     .onSuccess { result ->
                         val listContent: ArrayList<Track> = arrayListOf()
-                        val data: List<MusicShelfRenderer.Content>? =
-                            result.contents
-                                ?.singleColumnBrowseResultsRenderer
-                                ?.tabs
-                                ?.get(
-                                    0,
-                                )?.tabRenderer
-                                ?.content
-                                ?.sectionListRenderer
-                                ?.contents
-                                ?.get(
-                                    0,
-                                )?.musicPlaylistShelfRenderer
-                                ?.contents
-                                ?: result.contents
-                                    ?.twoColumnBrowseResultsRenderer
-                                    ?.secondaryContents
-                                    ?.sectionListRenderer
-                                    ?.contents
-                                    ?.get(0)
-                                    ?.musicPlaylistShelfRenderer
-                                    ?.contents
+                        val data: List<MusicShelfRenderer.Content>? = extractPlaylistShelfContents(result)
                         if (data != null) {
-                            Logger.d("getPlaylistData", "data: $data")
                             Logger.d("getPlaylistData", "data size: ${data.size}")
                         }
-                        val header =
-                            result.header?.musicDetailHeaderRenderer
-                                ?: result.header?.musicEditablePlaylistDetailHeaderRenderer
-                                ?: result.contents
-                                    ?.twoColumnBrowseResultsRenderer
-                                    ?.tabs
-                                    ?.get(0)
-                                    ?.tabRenderer
-                                    ?.content
-                                    ?.sectionListRenderer
-                                    ?.contents
-                                    ?.get(0)
-                                    ?.musicResponsiveHeaderRenderer
-                                ?: result.contents
-                                    ?.twoColumnBrowseResultsRenderer
-                                    ?.tabs
-                                    ?.get(0)
-                                    ?.tabRenderer
-                                    ?.content
-                                    ?.sectionListRenderer
-                                    ?.contents
-                                    ?.get(0)
-                                    ?.musicEditablePlaylistDetailHeaderRenderer
-                                    ?.header
-                                    ?.musicResponsiveHeaderRenderer
+                        val header = extractPlaylistHeader(result)
                         Logger.d("getPlaylistData", "header: $header")
-                        val continueParam =
-                            result.getPlaylistContinuation()
-                        val radioEndpoint =
-                            result.getPlaylistRadioEndpoint()
-                        val shuffleEndpoint =
-                            result.getPlaylistShuffleEndpoint()
+                        val continueParam = result.getPlaylistContinuation()
+                        val radioEndpoint = result.getPlaylistRadioEndpoint()
+                        val shuffleEndpoint = result.getPlaylistShuffleEndpoint()
                         Logger.d("getPlaylistData", "Endpoint: $radioEndpoint $shuffleEndpoint")
                         try {
                             parsePlaylistData(header, data ?: emptyList(), playlistId, viewString)?.let { playlist ->
@@ -716,7 +716,7 @@ internal class PlaylistRepositoryImpl(
                                                     playlist.tracks.toMutableList().apply {
                                                         addAll(listContent)
                                                     },
-                                                trackCount = (playlist.trackCount + listContent.size),
+                                                trackCount = maxOf(playlist.trackCount, playlist.tracks.size + listContent.size),
                                                 shuffleEndpoint = shuffleEndpoint?.toYouTubeWatchEndpoint(),
                                                 radioEndpoint = radioEndpoint?.toYouTubeWatchEndpoint(),
                                             ),
@@ -745,6 +745,13 @@ internal class PlaylistRepositoryImpl(
                             >(e.message.toString()),
                         )
                     }
+            }.onFailure { e ->
+                Logger.e("getPlaylistData", e.message ?: "Error")
+                emit(
+                    Resource.Error<
+                        Pair<PlaylistBrowse, String?>,
+                    >(e.message ?: "Error"),
+                )
             }
         }.flowOn(Dispatchers.IO)
 
@@ -754,33 +761,11 @@ internal class PlaylistRepositoryImpl(
             if (!cached.isNullOrEmpty()) {
                 emit(cached)
             }
+            ensureYouTubeAuthHydrated()
             youTube
                 .getLibraryPlaylists()
                 .onSuccess { data ->
-                    val input =
-                        data.contents
-                            ?.singleColumnBrowseResultsRenderer
-                            ?.tabs
-                            ?.get(
-                                0,
-                            )?.tabRenderer
-                            ?.content
-                            ?.sectionListRenderer
-                            ?.contents
-                            ?.get(
-                                0,
-                            )?.gridRenderer
-                            ?.items
-                    val listItem = mutableListOf<PlaylistsResult>()
-                    if (input.isNullOrEmpty()) {
-                        Logger.w("Library", "No playlists found")
-                        if (cached.isNullOrEmpty()) emit(null)
-                        return@onSuccess
-                    }
-                    listItem.addAll(
-                        parseLibraryPlaylist(input),
-                    )
-                    var continuation =
+                    val sectionList =
                         data.contents
                             ?.singleColumnBrowseResultsRenderer
                             ?.tabs
@@ -788,13 +773,28 @@ internal class PlaylistRepositoryImpl(
                             ?.tabRenderer
                             ?.content
                             ?.sectionListRenderer
-                            ?.contents
-                            ?.firstOrNull()
-                            ?.gridRenderer
-                            ?.continuations
-                            ?.firstOrNull()
-                            ?.nextContinuationData
-                            ?.continuation
+                            ?: data.contents
+                                ?.twoColumnBrowseResultsRenderer
+                                ?.secondaryContents
+                                ?.sectionListRenderer
+                            ?: data.contents
+                                ?.twoColumnBrowseResultsRenderer
+                                ?.tabs
+                                ?.firstOrNull()
+                                ?.tabRenderer
+                                ?.content
+                                ?.sectionListRenderer
+                            ?: data.contents?.sectionListRenderer
+                    val listItem = mutableListOf<PlaylistsResult>()
+                    val itemContinuation = extractSectionListPlaylists(sectionList?.contents, listItem)
+                    var continuation =
+                        itemContinuation
+                            ?: sectionList?.continuations?.getContinuation()
+                    if (listItem.isEmpty() && continuation == null) {
+                        Logger.w("Library", "No playlists found")
+                        if (cached.isNullOrEmpty()) emit(emptyList())
+                        return@onSuccess
+                    }
                     while (continuation != null) {
                         youTube
                             .nextYouTubePlaylists(continuation)
@@ -811,9 +811,10 @@ internal class PlaylistRepositoryImpl(
                                 continuation = null
                             }
                     }
-                    if (listItem.isNotEmpty()) {
-                        saveCachedPlaylists(CACHE_YT_LIBRARY_PLAYLISTS, listItem)
-                        if (listItem != cached) emit(listItem)
+                    val deduped = listItem.distinctBy { it.browseId }
+                    if (deduped.isNotEmpty()) {
+                        saveCachedPlaylists(CACHE_YT_LIBRARY_PLAYLISTS, deduped)
+                        if (deduped != cached) emit(deduped)
                         val account = localDataSource.getUsedGoogleAccount()
                         val isNeeded =
                             dataStoreManager.keepYouTubePlaylistOffline.first() == DataStoreManager.TRUE &&
@@ -822,12 +823,12 @@ internal class PlaylistRepositoryImpl(
                             insertYourYouTubePlaylist(
                                 YourYouTubePlaylistList(
                                     emailPageId = "${account.email}_${account.pageId ?: ""}",
-                                    listBrowseIds = listItem.map { it.browseId },
+                                    listBrowseIds = deduped.map { it.browseId },
                                 ),
                             )
                         }
                     } else if (cached.isNullOrEmpty()) {
-                        emit(null)
+                        emit(emptyList())
                     }
                 }.onFailure { e ->
                     Logger.e("Library", "Error: ${e.message}")
@@ -865,10 +866,10 @@ internal class PlaylistRepositoryImpl(
                                     },
                                 )
                             } else {
-                                emit(null)
+                                emit(emptyList())
                             }
                         } else {
-                            emit(null)
+                            emit(emptyList())
                         }
                     }
                 }
@@ -880,33 +881,11 @@ internal class PlaylistRepositoryImpl(
             if (!cached.isNullOrEmpty()) {
                 emit(cached)
             }
+            ensureYouTubeAuthHydrated()
             youTube
                 .getMixedForYou()
                 .onSuccess { data ->
-                    val input =
-                        data.contents
-                            ?.singleColumnBrowseResultsRenderer
-                            ?.tabs
-                            ?.get(
-                                0,
-                            )?.tabRenderer
-                            ?.content
-                            ?.sectionListRenderer
-                            ?.contents
-                            ?.get(
-                                0,
-                            )?.gridRenderer
-                            ?.items
-                    val listItem = mutableListOf<PlaylistsResult>()
-                    if (input.isNullOrEmpty()) {
-                        Logger.w("Mixed For You", "No playlists found")
-                        if (cached.isNullOrEmpty()) emit(null)
-                        return@onSuccess
-                    }
-                    listItem.addAll(
-                        parseLibraryPlaylist(input),
-                    )
-                    var continuation =
+                    val sectionList =
                         data.contents
                             ?.singleColumnBrowseResultsRenderer
                             ?.tabs
@@ -914,13 +893,28 @@ internal class PlaylistRepositoryImpl(
                             ?.tabRenderer
                             ?.content
                             ?.sectionListRenderer
-                            ?.contents
-                            ?.firstOrNull()
-                            ?.gridRenderer
-                            ?.continuations
-                            ?.firstOrNull()
-                            ?.nextContinuationData
-                            ?.continuation
+                            ?: data.contents
+                                ?.twoColumnBrowseResultsRenderer
+                                ?.secondaryContents
+                                ?.sectionListRenderer
+                            ?: data.contents
+                                ?.twoColumnBrowseResultsRenderer
+                                ?.tabs
+                                ?.firstOrNull()
+                                ?.tabRenderer
+                                ?.content
+                                ?.sectionListRenderer
+                            ?: data.contents?.sectionListRenderer
+                    val listItem = mutableListOf<PlaylistsResult>()
+                    val itemContinuation = extractSectionListPlaylists(sectionList?.contents, listItem)
+                    var continuation =
+                        itemContinuation
+                            ?: sectionList?.continuations?.getContinuation()
+                    if (listItem.isEmpty() && continuation == null) {
+                        Logger.w("Mixed For You", "No playlists found")
+                        if (cached.isNullOrEmpty()) emit(emptyList())
+                        return@onSuccess
+                    }
                     while (continuation != null) {
                         youTube
                             .nextYouTubePlaylists(continuation)
@@ -937,12 +931,16 @@ internal class PlaylistRepositoryImpl(
                                 continuation = null
                             }
                     }
-                    if (listItem.isNotEmpty()) {
-                        saveCachedPlaylists(CACHE_YT_MIXED_PLAYLISTS, listItem)
-                        if (listItem != cached) emit(listItem)
+                    val deduped = listItem.distinctBy { it.browseId }
+                    if (deduped.isNotEmpty()) {
+                        saveCachedPlaylists(CACHE_YT_MIXED_PLAYLISTS, deduped)
+                        if (deduped != cached) emit(deduped)
                     } else if (cached.isNullOrEmpty()) {
-                        emit(null)
+                        emit(emptyList())
                     }
+                }.onFailure { e ->
+                    Logger.e("Mixed For You", "Error: ${e.message}")
+                    if (cached.isNullOrEmpty()) emit(emptyList())
                 }
         }.flowOn(Dispatchers.IO)
 

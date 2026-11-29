@@ -306,6 +306,9 @@ class PlaylistViewModel(
                             }
                         }
                     }
+                    if (!showedCachedPlaylist && _uiState.value is Loading) {
+                        getPlaylistEntity(id)
+                    }
             }
         }
     }
@@ -421,7 +424,7 @@ class PlaylistViewModel(
                     playlistEntity.tracks?.let {
                         songRepository
                             .getSongsByListVideoId(it)
-                            .singleOrNull()
+                            .firstOrNull()
                             ?.let { song ->
                                 _tracks.value = song.map { it.toTrack() }
                             }

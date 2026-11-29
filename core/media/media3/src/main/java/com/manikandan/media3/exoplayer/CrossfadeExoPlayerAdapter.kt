@@ -35,14 +35,9 @@ import com.manikandan.domain.mediaservice.player.MediaPlayerListener
 import com.manikandan.domain.repository.StreamRepository
 import com.manikandan.logger.Logger
 import com.manikandan.media3.audio.BiquadFilter
-import com.manikandan.media3.audio.CinematicAudioProcessor
-import com.manikandan.media3.audio.ConvolutionReverbAudioProcessor
 import com.manikandan.media3.audio.CrossfadeFilterAudioProcessor
-import com.manikandan.media3.audio.DolbyAtmosAudioProcessor
-import com.manikandan.media3.audio.EchoAudioProcessor
-import com.manikandan.media3.audio.EqualizerAudioProcessor
 import com.manikandan.media3.audio.EqualizerCurve
-import com.manikandan.media3.audio.SleepFadeAudioProcessor
+import com.manikandan.media3.audio.MasterDspAudioProcessor
 import com.manikandan.media3.exoplayer.CrossfadeExoPlayerAdapter.Companion.SPEED_PITCH_STEP
 import com.manikandan.media3.service.mediasourcefactory.MergingMediaSourceFactory
 import kotlinx.coroutines.CancellationException
@@ -255,17 +250,19 @@ internal class CrossfadeExoPlayerAdapter(
         val player = currentPlayer ?: return
         if (isCrossfading) return
         val startVol = player.volume
-        if (abs(startVol - targetVolume) < 0.02f) {
+        if (abs(startVol - targetVolume) < 0.015f) {
             player.volume = targetVolume
             return
         }
-        val steps = 6
-        val stepMs = (durationMs / steps).coerceAtLeast(15L)
+        val steps = 12
+        val stepMs = (durationMs / steps).coerceAtLeast(10L)
         duckRampJob = coroutineScope.launch {
             for (step in 1..steps) {
                 if (!isActive || isCrossfading) break
-                val fraction = step.toFloat() / steps.toFloat()
-                currentPlayer?.volume = startVol + (targetVolume - startVol) * fraction
+                val t = step.toFloat() / steps.toFloat()
+                // Raised-cosine S-curve eliminates slope discontinuities that cause audible clicks
+                val eased = (0.5 * (1.0 - cos(PI * t))).toFloat()
+                currentPlayer?.volume = startVol + (targetVolume - startVol) * eased
                 delay(stepMs)
             }
             if (isActive && !isCrossfading) {
@@ -673,13 +670,13 @@ internal class CrossfadeExoPlayerAdapter(
      * (see the Audio Focus section) so it survives every player swap (#2155).
      */
     private fun createExoPlayerInstance(): PlayerWithFilter {
-        val crossfadeFilter = CrossfadeFilterAudioProcessor()
-        val sleepFade = SleepFadeAudioProcessor { internalSleepFadeFactor }
-        val equalizer = EqualizerAudioProcessor { internalEqualizerCurve }
-        val echo = EchoAudioProcessor { if (isCurrentTrackVideo()) AudioEffects.NONE else internalAudioEffects }
-        val reverb = ConvolutionReverbAudioProcessor { if (isCurrentTrackVideo()) AudioEffects.NONE else internalAudioEffects }
-        val cinematic = CinematicAudioProcessor { if (isCurrentTrackVideo()) AudioEffects.NONE else internalAudioEffects }
-        val dolbyAtmos = DolbyAtmosAudioProcessor { if (isCurrentTrackVideo()) AudioEffects.NONE else internalAudioEffects }
+        val masterDsp =
+            MasterDspAudioProcessor(
+                curve = { internalEqualizerCurve },
+                effects = { if (isCurrentTrackVideo()) AudioEffects.NONE else internalAudioEffects },
+                sleepFadeGain = { internalSleepFadeFactor },
+            )
+        val crossfadeFilter = masterDsp.crossfadeFilter
 
         val perPlayerRenderers =
             object : DefaultRenderersFactory(context) {
@@ -701,16 +698,7 @@ internal class CrossfadeExoPlayerAdapter(
                         )
                         .setAudioProcessorChain(
                             DefaultAudioSink.DefaultAudioProcessorChain(
-                                // Equalizer first, matching the desktop graph, where the ten
-                                // `equalizer` entries sit ahead of everything else in mpv's `af`
-                                // list — it decides which stage a boost can clip in, and the
-                                // preamp that makes room for the boost belongs with it. Then the
-                                // audio effects, and only then the crossfade filter: an echo tail
-                                // and a reverb tail belong to the track that caused them, so the
-                                // crossfade has to be able to sweep them out along with it rather
-                                // than the other way round. The sleep fade stays last, because it
-                                // is the master attenuation and has to survive everything above.
-                                arrayOf(equalizer, echo, reverb, cinematic, dolbyAtmos, crossfadeFilter, sleepFade),
+                                arrayOf(masterDsp),
                                 SilenceSkippingAudioProcessor(),
                                 SonicAudioProcessor(),
                             ),
@@ -916,10 +904,13 @@ internal class CrossfadeExoPlayerAdapter(
         if (activePlayer != null && activePlayer.isPlaying && !isCrossfading && activePlayer.volume > 0.02f) {
             pauseFadeJob = coroutineScope.launch {
                 val startVol = activePlayer.volume
-                for (step in 1..3) {
+                val fadeSteps = 6
+                for (step in 1..fadeSteps) {
                     if (!isActive || internalPlayWhenReady) return@launch
-                    activePlayer.volume = startVol * (1f - step / 3f)
-                    delay(12L)
+                    val t = step.toFloat() / fadeSteps.toFloat()
+                    val gain = (0.5 * (1.0 + cos(PI * t))).toFloat()
+                    activePlayer.volume = startVol * gain
+                    delay(10L)
                 }
                 if (!internalPlayWhenReady) {
                     activePlayer.volume = 0f
@@ -3232,6 +3223,7 @@ internal class CrossfadeExoPlayerAdapter(
         positionUpdateJob =
             coroutineScope.launch {
                 while (isActive && currentPlayer != null) {
+                    var pollDelayMs = 100L
                     try {
                         currentPlayer?.let { player ->
                             if (internalState == InternalState.PLAYING ||
@@ -3248,13 +3240,10 @@ internal class CrossfadeExoPlayerAdapter(
                                 if (dur > 0) cachedDuration = dur
                                 if (buf >= 0) cachedBufferedPosition = buf
 
-                                // Check if should trigger crossfade.
-                                // Add a preparation buffer (3s) so that if the next track
-                                // is NOT precached, URL resolution + buffering time doesn't
-                                // eat into the audible crossfade window.
-                                if (crossfadeEnabled &&
+                                if (isCrossfading) {
+                                    pollDelayMs = 50L
+                                } else if (crossfadeEnabled &&
                                     !crossfadeSuppressed &&
-                                    !isCrossfading &&
                                     player.isPlaying &&
                                     dur > 0 &&
                                     pos > 0 &&
@@ -3281,6 +3270,9 @@ internal class CrossfadeExoPlayerAdapter(
                                             crossfadeDurationMs
                                         }
                                     val triggerThreshold = resolvedDurationMs.toLong() + preparationBufferMs
+                                    if (timeRemaining <= triggerThreshold + 4000L) {
+                                        pollDelayMs = 50L
+                                    }
                                     if (timeRemaining in 1..triggerThreshold) {
                                         if (hasNextMediaItem()) {
                                             val nextIndex = getNextMediaItemIndex()
@@ -3294,7 +3286,7 @@ internal class CrossfadeExoPlayerAdapter(
                         // Ignore query errors - don't log to avoid spam
                     }
 
-                    delay(50) // Update every 50ms
+                    delay(pollDelayMs)
                 }
             }
     }

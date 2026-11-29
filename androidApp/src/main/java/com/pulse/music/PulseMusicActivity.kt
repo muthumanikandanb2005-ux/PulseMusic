@@ -48,6 +48,8 @@ import com.pulse.music.utils.ComposeResUtils
 import com.pulse.music.utils.VersionManager
 import com.pulse.music.viewModel.SharedViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.koin.android.ext.android.inject
@@ -257,17 +259,27 @@ class PulseMusicActivity : AppCompatActivity(), EasyPermissions.PermissionCallba
                 ),
         )
         enableHighestRefreshRate()
-        // Update all home screen widgets safely with throttling when playback or song changes
+        // Update home screen widgets only when widget-visible metadata or transport state actually changes
         lifecycleScope.launch(Dispatchers.Default) {
             launch {
-                viewModel.nowPlayingScreenData.collect {
-                    com.pulse.music.ui.widget.PulseWidgetUpdater.updateAll(this@PulseMusicActivity)
-                }
+                viewModel.nowPlayingScreenData
+                    .map { data ->
+                        listOf(data.nowPlayingTitle, data.artistName, data.thumbnailURL, data.isVideo.toString())
+                    }
+                    .distinctUntilChanged()
+                    .collect {
+                        com.pulse.music.ui.widget.PulseWidgetUpdater.updateAll(this@PulseMusicActivity)
+                    }
             }
             launch {
-                viewModel.controllerState.collect {
-                    com.pulse.music.ui.widget.PulseWidgetUpdater.updateAll(this@PulseMusicActivity)
-                }
+                viewModel.controllerState
+                    .map { cs ->
+                        listOf(cs.isPlaying, cs.isLiked, cs.isShuffle, cs.repeatState)
+                    }
+                    .distinctUntilChanged()
+                    .collect {
+                        com.pulse.music.ui.widget.PulseWidgetUpdater.updateAll(this@PulseMusicActivity)
+                    }
             }
         }
 

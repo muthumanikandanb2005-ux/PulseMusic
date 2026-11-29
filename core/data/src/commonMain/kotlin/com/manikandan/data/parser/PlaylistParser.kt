@@ -24,337 +24,235 @@ internal fun parsePlaylistData(
     playlistId: String,
     viewString: String,
 ): PlaylistBrowse? {
-    if (header != null) {
-        var title = ""
-        val listAuthor: ArrayList<Author> = arrayListOf()
-        var duration = ""
-        var description = ""
-        val listThumbnails: ArrayList<Thumbnail> = arrayListOf()
-        var year = now().year.toString()
-        var trackCount = 0
-        when (header) {
-            is BrowseResponse.Header.MusicDetailHeaderRenderer -> {
-                title +=
-                    header.title.runs
-                        ?.get(0)
-                        ?.text
-                Logger.d("PlaylistParser", "title: $title")
-                if (!header.subtitle.runs.isNullOrEmpty() && header.subtitle.runs?.size!! > 2) {
-                    val author =
-                        Author(
-                            id =
-                                header.subtitle.runs
-                                    ?.get(2)
-                                    ?.navigationEndpoint
-                                    ?.browseEndpoint
-                                    ?.browseId ?: "",
-                            name =
-                                header.subtitle.runs
-                                    ?.get(2)
-                                    ?.text ?: "",
-                        )
-                    listAuthor.add(author)
-                    Logger.d("PlaylistParser", "author: $author")
-                }
-                val secondSubtitle = header.secondSubtitle.runs
-                Logger.w("PlaylistParser", "secondSubtitle: $secondSubtitle")
-                if (!secondSubtitle.isNullOrEmpty() && secondSubtitle.size > 2) {
-                    duration += secondSubtitle.getOrNull(2)?.text
-                }
-                Logger.d("PlaylistParser", "duration: $duration")
-                if (!header.description?.runs.isNullOrEmpty()) {
-                    for (run in header.description?.runs!!) {
-                        description += (run.text)
-                    }
-                }
-                if (!header.subtitle.runs.isNullOrEmpty() && header.subtitle.runs?.size!! > 4) {
-                    year =
-                        header.subtitle.runs
-                            ?.get(4)
-                            ?.text ?: now().year.toString()
-                }
-                header.thumbnail.croppedSquareThumbnailRenderer
-                    ?.thumbnail
-                    ?.thumbnails
-                    ?.toListThumbnail()
-                    ?.let { listThumbnails.addAll(it) }
-            }
+    val cleanId = playlistId.removePrefix("VL")
+    var title = ""
+    val listAuthor: ArrayList<Author> = arrayListOf()
+    var duration = ""
+    var description = ""
+    val listThumbnails: ArrayList<Thumbnail> = arrayListOf()
+    var year = now().year.toString()
+    var trackCount = 0
 
-            is BrowseResponse.Header.MusicEditablePlaylistDetailHeaderRenderer? -> {
-                title +=
-                    header.header.musicDetailHeaderRenderer
-                        ?.title
-                        ?.runs
-                        ?.get(0)
-                        ?.text
-                Logger.d("PlaylistParser", "title: $title")
-                val author =
-                    Author(
-                        id =
-                            header.header.musicDetailHeaderRenderer
-                                ?.subtitle
-                                ?.runs
-                                ?.get(2)
-                                ?.navigationEndpoint
-                                ?.browseEndpoint
-                                ?.browseId
-                                ?: "",
-                        name =
-                            header.header.musicDetailHeaderRenderer
-                                ?.subtitle
-                                ?.runs
-                                ?.get(2)
-                                ?.text ?: "",
-                    )
-                listAuthor.add(author)
-                Logger.d("PlaylistParser", "author: $author")
-                if (header.header.musicDetailHeaderRenderer
-                        ?.secondSubtitle
-                        ?.runs
-                        ?.size!! > 4
-                ) {
-                    duration +=
-                        header.header.musicDetailHeaderRenderer
-                            ?.secondSubtitle
-                            ?.runs
-                            ?.get(4)
-                            ?.text
-                } else if (header.header.musicDetailHeaderRenderer
-                        ?.secondSubtitle
-                        ?.runs
-                        ?.size!! == 3
-                ) {
-                    duration +=
-                        header.header.musicDetailHeaderRenderer
-                            ?.secondSubtitle
-                            ?.runs
-                            ?.get(2)
-                            ?.text
-                }
-                Logger.d("PlaylistParser", "duration: $duration")
-                if (!header.header.musicDetailHeaderRenderer
-                        ?.description
-                        ?.runs
-                        .isNullOrEmpty()
-                ) {
-                    for (run in header.header.musicDetailHeaderRenderer
-                        ?.description
-                        ?.runs!!) {
-                        description += (run.text)
-                    }
-                }
-                header.header.musicDetailHeaderRenderer
-                    ?.thumbnail
-                    ?.croppedSquareThumbnailRenderer
-                    ?.thumbnail
-                    ?.thumbnails
-                    ?.toListThumbnail()
-                    ?.let { listThumbnails.addAll(it) }
-            }
+    fun parseTrackCountInt(raw: String?): Int {
+        val token = raw
+            ?.split("\\s+".toRegex())
+            ?.firstOrNull()
+            ?.replace(",", "")
+            ?.replace(".", "")
+            ?.filter { it.isDigit() }
+        return token?.toIntOrNull() ?: 0
+    }
 
-            is SectionListRenderer.Content.MusicResponsiveHeaderRenderer? -> {
-                title +=
-                    header.title
+    fun parseResponsiveHeader(r: SectionListRenderer.Content.MusicResponsiveHeaderRenderer) {
+        title = r.title?.runs?.firstOrNull()?.text.orEmpty()
+        Logger.d("PlaylistParser", "title: $title")
+        val secondSubtitle = r.secondSubtitle?.runs
+        if (!secondSubtitle.isNullOrEmpty()) {
+            trackCount =
+                if (secondSubtitle.size >= 5) {
+                    parseTrackCountInt(secondSubtitle.getOrNull(2)?.text)
+                } else {
+                    parseTrackCountInt(secondSubtitle.firstOrNull()?.text)
+                }
+        }
+        year = r.subtitle?.runs?.lastOrNull()?.text ?: now().year.toString()
+        val firstStrapRun = r.straplineTextOne?.runs?.firstOrNull()
+        val author =
+            Author(
+                id =
+                    firstStrapRun?.navigationEndpoint?.browseEndpoint?.browseId
+                        ?: r.facepile
+                            ?.avatarStackViewModel
+                            ?.rendererContext
+                            ?.commandContext
+                            ?.onTap
+                            ?.innertubeCommand
+                            ?.browseEndpoint
+                            ?.browseId
+                        ?: "",
+                name =
+                    firstStrapRun?.text
+                        ?: r.facepile?.avatarStackViewModel?.text?.content
+                        ?: "YouTube Music",
+            )
+        listAuthor.add(author)
+        Logger.d("PlaylistParser", "author: $author")
+        Logger.w("PlaylistParser", "secondSubtitle: $secondSubtitle")
+        if (!secondSubtitle.isNullOrEmpty() && secondSubtitle.size > 4) {
+            duration += secondSubtitle.getOrNull(4)?.text.orEmpty()
+        } else if (!secondSubtitle.isNullOrEmpty() && secondSubtitle.size == 3) {
+            duration += secondSubtitle.getOrNull(2)?.text.orEmpty()
+        }
+        Logger.d("PlaylistParser", "duration: $duration")
+        r.description
+            ?.musicDescriptionShelfRenderer
+            ?.description
+            ?.runs
+            ?.forEach { run -> description += run.text }
+        r.thumbnail
+            ?.musicThumbnailRenderer
+            ?.thumbnail
+            ?.thumbnails
+            ?.toListThumbnail()
+            ?.let { listThumbnails.addAll(it) }
+    }
+
+    fun parseDetailHeader(d: BrowseResponse.Header.MusicDetailHeaderRenderer) {
+        title = d.title.runs?.firstOrNull()?.text.orEmpty()
+        Logger.d("PlaylistParser", "title: $title")
+        val subtitleRuns = d.subtitle.runs
+        if (!subtitleRuns.isNullOrEmpty() && subtitleRuns.size > 2) {
+            val authorRun = subtitleRuns.getOrNull(2)
+            val author =
+                Author(
+                    id = authorRun?.navigationEndpoint?.browseEndpoint?.browseId.orEmpty(),
+                    name = authorRun?.text.orEmpty(),
+                )
+            listAuthor.add(author)
+            Logger.d("PlaylistParser", "author: $author")
+        }
+        val secondSubtitle = d.secondSubtitle.runs
+        Logger.w("PlaylistParser", "secondSubtitle: $secondSubtitle")
+        if (!secondSubtitle.isNullOrEmpty()) {
+            trackCount = parseTrackCountInt(secondSubtitle.firstOrNull()?.text)
+            if (secondSubtitle.size > 4) {
+                duration += secondSubtitle.getOrNull(4)?.text.orEmpty()
+            } else if (secondSubtitle.size > 2) {
+                duration += secondSubtitle.getOrNull(2)?.text.orEmpty()
+            }
+        }
+        Logger.d("PlaylistParser", "duration: $duration")
+        d.description?.runs?.forEach { run -> description += run.text }
+        if (!subtitleRuns.isNullOrEmpty() && subtitleRuns.size > 4) {
+            year = subtitleRuns.getOrNull(4)?.text ?: now().year.toString()
+        }
+        d.thumbnail.croppedSquareThumbnailRenderer
+            ?.thumbnail
+            ?.thumbnails
+            ?.toListThumbnail()
+            ?.let { listThumbnails.addAll(it) }
+    }
+
+    when (header) {
+        is BrowseResponse.Header.MusicDetailHeaderRenderer -> {
+            parseDetailHeader(header)
+        }
+
+        is BrowseResponse.Header.MusicEditablePlaylistDetailHeaderRenderer -> {
+            val responsive = header.header.musicResponsiveHeaderRenderer
+            val detail = header.header.musicDetailHeaderRenderer
+            when {
+                responsive != null -> parseResponsiveHeader(responsive)
+                detail != null -> parseDetailHeader(detail)
+            }
+        }
+
+        is SectionListRenderer.Content.MusicResponsiveHeaderRenderer -> {
+            parseResponsiveHeader(header)
+        }
+
+        is BrowseResponse.Header.MusicImmersiveHeaderRenderer -> {
+            title = header.title.runs?.firstOrNull()?.text.orEmpty()
+            header.description?.runs?.forEach { description += it.text }
+            header.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.toListThumbnail()?.let { listThumbnails.addAll(it) }
+        }
+
+        is BrowseResponse.Header.MusicHeaderRenderer -> {
+            title = header.title.runs?.firstOrNull()?.text.orEmpty()
+        }
+    }
+    Logger.d("PlaylistParser", "description: $description")
+    val listTrack: MutableList<Track> = arrayListOf()
+    for (content in listContent) {
+        val renderer = content.musicResponsiveListItemRenderer
+        val columns = renderer?.let { findSongColumns(it) }
+        val durationText =
+            renderer
+                ?.fixedColumns
+                ?.firstOrNull()
+                ?.musicResponsiveListItemFlexColumnRenderer
+                ?.text
+                ?.runs
+                ?.firstOrNull()
+                ?.text
+        val track =
+            Track(
+                album =
+                    renderer?.let { parseSongAlbumAt(it, columns?.albumIndex) }
+                        ?: renderer
+                            ?.menu
+                            ?.menuRenderer
+                            ?.items
+                            ?.find { it.menuNavigationItemRenderer?.icon?.iconType == "ALBUM" }
+                            ?.menuNavigationItemRenderer
+                            ?.navigationEndpoint
+                            ?.browseEndpoint
+                            ?.browseId
+                            ?.let { Album(id = it, name = "") },
+                artists =
+                    renderer?.let { parseSongArtistsAt(it, columns?.artistIndex) }
+                        ?: listOf(),
+                duration = durationText.orEmpty(),
+                durationSeconds = parseDurationSeconds(durationText),
+                isAvailable = false,
+                isExplicit =
+                    renderer?.badges?.any {
+                        it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
+                    } == true,
+                likeStatus = "INDIFFERENT",
+                thumbnails =
+                    content.musicResponsiveListItemRenderer
+                        ?.thumbnail
+                        ?.musicThumbnailRenderer
+                        ?.thumbnail
+                        ?.thumbnails
+                        ?.toListThumbnail()
+                        ?: listOf(),
+                title =
+                    renderer
+                        ?.flexColumns
+                        ?.getOrNull(columns?.titleIndex ?: 0)
+                        ?.musicResponsiveListItemFlexColumnRenderer
+                        ?.text
                         ?.runs
                         ?.firstOrNull()
-                        ?.text
-                Logger.d("PlaylistParser", "title: $title")
-                val secondSubtitle = header.secondSubtitle?.runs
-                if (!secondSubtitle.isNullOrEmpty()) {
-                    /**
-                     * Fuck Kotlin
-                     * Ref: https://stackoverflow.com/q/48379981/20605098
-                     */
-                    trackCount =
-                        try {
-                            if (secondSubtitle.size >= 5) {
-                                secondSubtitle
-                                    .getOrNull(2)
-                                    ?.text
-                                    ?.split("\\s".toRegex())
-                                    ?.firstOrNull()
-                                    ?.toInt() ?: 0
-                            } else {
-                                secondSubtitle
-                                    .firstOrNull()
-                                    ?.text
-                                    ?.split("\\s".toRegex())
-                                    ?.firstOrNull()
-                                    ?.toInt() ?: 0
-                            }
-                        } catch (e: Exception) {
-                            Logger.e("PlaylistParser", "Error parsing track count: ${e.message}")
-                            e.printStackTrace()
-                            0
-                        }
-                }
-                year =
-                    header.subtitle
-                        ?.runs
-                        ?.lastOrNull()
-                        ?.text
-                        ?: now().year.toString()
-                val author =
-                    Author(
-                        id =
-                            header.straplineTextOne
-                                ?.runs
-                                ?.get(0)
-                                ?.navigationEndpoint
-                                ?.browseEndpoint
-                                ?.browseId
-                                ?: header.facepile
-                                    ?.avatarStackViewModel
-                                    ?.rendererContext
-                                    ?.commandContext
-                                    ?.onTap
-                                    ?.innertubeCommand
-                                    ?.browseEndpoint
-                                    ?.browseId
-                                ?: "",
-                        name =
-                            header.straplineTextOne
-                                ?.runs
-                                ?.get(0)
-                                ?.text
-                                ?: header.facepile
-                                    ?.avatarStackViewModel
-                                    ?.text
-                                    ?.content
-                                ?: "YouTube Music",
-                    )
-                listAuthor.add(author)
-                Logger.d("PlaylistParser", "author: $author")
-                Logger.w("PlaylistParser", "secondSubtitle: $secondSubtitle")
-                if (!secondSubtitle.isNullOrEmpty() && secondSubtitle.size > 4) {
-                    duration += secondSubtitle.getOrNull(4)?.text
-                } else if (!secondSubtitle.isNullOrEmpty() && secondSubtitle.size == 3) {
-                    duration += secondSubtitle.getOrNull(2)?.text
-                }
-                Logger.d("PlaylistParser", "duration: $duration")
-                if (!header.description
-                        ?.musicDescriptionShelfRenderer
-                        ?.description
-                        ?.runs
-                        .isNullOrEmpty()
-                ) {
-                    for (run in header.description
-                        ?.musicDescriptionShelfRenderer
-                        ?.description
-                        ?.runs!!) {
-                        description += (run.text)
-                    }
-                }
-                header.thumbnail
-                    ?.musicThumbnailRenderer
-                    ?.thumbnail
-                    ?.thumbnails
-                    ?.toListThumbnail()
-                    ?.let { listThumbnails.addAll(it) }
-            }
+                        ?.text ?: "",
+                videoId = renderer?.videoId ?: "",
+                videoType = renderer?.musicVideoType,
+                category = null,
+                feedbackTokens = null,
+                resultType = null,
+                year = null,
+            )
+        if (track.videoId != "") {
+            listTrack.add(track)
         }
-        Logger.d("PlaylistParser", "description: $description")
-        val listTrack: MutableList<Track> = arrayListOf()
-        for (content in listContent) {
-            val renderer = content.musicResponsiveListItemRenderer
-            // Identify the columns from each one's own pageType instead of assuming an order —
-            // see SongRunParser. This is what makes the album name real rather than a placeholder,
-            // and what keeps the play count out of the artist list.
-            val columns = renderer?.let { findSongColumns(it) }
-            // `firstOrNull`, not `get(0)`: fixedColumns is absent on rows YouTube marks unavailable,
-            // and indexing an empty list there threw.
-            val durationText =
-                renderer
-                    ?.fixedColumns
-                    ?.firstOrNull()
-                    ?.musicResponsiveListItemFlexColumnRenderer
-                    ?.text
-                    ?.runs
-                    ?.firstOrNull()
-                    ?.text
-            val track =
-                Track(
-                    album =
-                        renderer?.let { parseSongAlbumAt(it, columns?.albumIndex) }
-                            // No album column: the row still links one from its context menu, but a
-                            // menu entry carries only the browse id. Keep the id so navigation works
-                            // and leave the name empty — inventing one would put a fake title into
-                            // MediaSession metadata, which is what external scrobblers read.
-                            ?: renderer
-                                ?.menu
-                                ?.menuRenderer
-                                ?.items
-                                ?.find { it.menuNavigationItemRenderer?.icon?.iconType == "ALBUM" }
-                                ?.menuNavigationItemRenderer
-                                ?.navigationEndpoint
-                                ?.browseEndpoint
-                                ?.browseId
-                                ?.let { Album(id = it, name = "") },
-                    artists =
-                        renderer?.let { parseSongArtistsAt(it, columns?.artistIndex) }
-                            ?: listOf(),
-                    duration = durationText.orEmpty(),
-                    durationSeconds = parseDurationSeconds(durationText),
-                    isAvailable = false,
-                    // YouTube only emits this badge on explicit rows, so its absence is the normal
-                    // case rather than missing data. Same shape the search and album parsers
-                    // already read, and the same field ytmusicapi reads for playlist items.
-                    isExplicit =
-                        renderer?.badges?.any {
-                            it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
-                        } == true,
-                    likeStatus = "INDIFFERENT",
-                    thumbnails =
-                        content.musicResponsiveListItemRenderer
-                            ?.thumbnail
-                            ?.musicThumbnailRenderer
-                            ?.thumbnail
-                            ?.thumbnails
-                            ?.toListThumbnail()
-                            ?: listOf(),
-                    title =
-                        renderer
-                            ?.flexColumns
-                            ?.getOrNull(columns?.titleIndex ?: 0)
-                            ?.musicResponsiveListItemFlexColumnRenderer
-                            ?.text
-                            ?.runs
-                            ?.firstOrNull()
-                            ?.text ?: "",
-                    // The model already resolves this from playlistItemData, then the overlay play
-                    // button, then the title column — YouTube does not always populate all three.
-                    videoId = renderer?.videoId ?: "",
-                    // Resolved from the same three endpoints as videoId above; null when this row
-                    // carried no music config at all.
-                    videoType = renderer?.musicVideoType,
-                    category = null,
-                    feedbackTokens = null,
-                    resultType = null,
-                    year = null,
-                )
-            if (track.videoId != "") {
-                listTrack.add(track)
-            }
-        }
-        Logger.d("PlaylistParser", "description: $description")
-        Logger.d("PlaylistParser", "trackCount: $trackCount")
-        Logger.d("PlaylistParser", "year: $year")
-        return PlaylistBrowse(
-            author = listAuthor.firstOrNull() ?: Author("", "YouTube Music"),
-            description = description,
-            duration = duration,
-            durationSeconds = 0,
-            id = playlistId,
-            privacy = "PUBLIC",
-            thumbnails = listThumbnails,
-            title = title,
-            trackCount = if (trackCount == 0) listContent.size else trackCount,
-            tracks = listTrack,
-            year = year,
-        )
-    } else {
+    }
+    if (header == null && listTrack.isEmpty()) {
         return null
     }
+    if (title.isBlank()) {
+        title = cleanId.ifBlank { "YouTube Music Playlist" }
+    }
+    if (listThumbnails.isEmpty()) {
+        listTrack.firstOrNull()?.thumbnails?.let { listThumbnails.addAll(it) }
+    }
+    Logger.d("PlaylistParser", "description: $description")
+    Logger.d("PlaylistParser", "trackCount: $trackCount")
+    Logger.d("PlaylistParser", "year: $year")
+    return PlaylistBrowse(
+        author = listAuthor.firstOrNull() ?: Author("", "YouTube Music"),
+        description = description,
+        duration = duration,
+        durationSeconds = 0,
+        id = cleanId.ifBlank { playlistId },
+        privacy = "PUBLIC",
+        thumbnails = listThumbnails,
+        title = title,
+        trackCount = if (trackCount == 0) listTrack.size else trackCount,
+        tracks = listTrack,
+        year = year,
+    )
 }
 
 internal fun parseSetVideoId(

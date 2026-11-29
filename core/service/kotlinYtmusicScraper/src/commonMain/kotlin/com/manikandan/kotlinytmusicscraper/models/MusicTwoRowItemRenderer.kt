@@ -15,13 +15,13 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class MusicTwoRowItemRenderer(
-    val title: Runs,
-    val subtitle: Runs?,
+    val title: Runs = Runs(),
+    val subtitle: Runs? = null,
     val subtitleBadges: List<Badges>? = null,
-    val menu: Menu?,
-    val thumbnailRenderer: ThumbnailRenderer,
-    val navigationEndpoint: NavigationEndpoint,
-    val thumbnailOverlay: MusicResponsiveListItemRenderer.Overlay?,
+    val menu: Menu? = null,
+    val thumbnailRenderer: ThumbnailRenderer = ThumbnailRenderer(),
+    val navigationEndpoint: NavigationEndpoint = NavigationEndpoint(),
+    val thumbnailOverlay: MusicResponsiveListItemRenderer.Overlay? = null,
     val aspectRatio: String? = null,
 ) {
     val isSong: Boolean

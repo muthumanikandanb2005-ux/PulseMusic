@@ -51,9 +51,14 @@ class CinematicAudioProcessor(
         }
 
         inputBuffer.order(ByteOrder.nativeOrder())
+        output.order(ByteOrder.nativeOrder())
         kernel.beginBuffer()
-        while (inputBuffer.remaining() >= 2) {
-            output.putShort(kernel.processInterleaved(inputBuffer.short.toInt()).toShort())
+        while (inputBuffer.remaining() >= 4) {
+            val inLeft = inputBuffer.short.toInt()
+            val inRight = inputBuffer.short.toInt()
+            kernel.processStereo(inLeft, inRight)
+            output.putShort(kernel.outputLeftShort)
+            output.putShort(kernel.outputRightShort)
         }
         while (inputBuffer.hasRemaining()) {
             output.put(inputBuffer.get())

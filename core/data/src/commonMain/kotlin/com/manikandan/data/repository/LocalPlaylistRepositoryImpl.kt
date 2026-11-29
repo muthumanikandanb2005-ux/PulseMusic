@@ -38,6 +38,8 @@ import com.manikandan.kotlinytmusicscraper.models.SongItem
 import com.manikandan.kotlinytmusicscraper.models.response.SearchResponse
 import com.manikandan.kotlinytmusicscraper.pages.NextPage
 import com.manikandan.kotlinytmusicscraper.pages.SearchPage
+import com.manikandan.kotlinytmusicscraper.parser.fromPlaylistContinuationToTracks
+import com.manikandan.kotlinytmusicscraper.parser.getContinuePlaylistContinuation
 import com.manikandan.kotlinytmusicscraper.parser.getPlaylistContinuation
 import com.manikandan.logger.Logger
 import kotlinx.coroutines.Dispatchers
@@ -316,25 +318,28 @@ internal class LocalPlaylistRepositoryImpl(
                 .customQuery(browseId = id, setLogin = true)
                 .onSuccess { res ->
                     val listContent: ArrayList<MusicShelfRenderer.Content> = arrayListOf()
-                    val data =
+                    val data: List<MusicShelfRenderer.Content>? =
                         res.contents
                             ?.twoColumnBrowseResultsRenderer
                             ?.secondaryContents
                             ?.sectionListRenderer
                             ?.contents
-                            ?.firstOrNull()
-                            ?.musicPlaylistShelfRenderer
-                            ?.contents
+                            ?.firstNotNullOfOrNull {
+                                it.musicPlaylistShelfRenderer?.contents ?: it.musicShelfRenderer?.contents
+                            }
+                            ?: res.contents
+                                ?.singleColumnBrowseResultsRenderer
+                                ?.tabs
+                                ?.firstOrNull()
+                                ?.tabRenderer
+                                ?.content
+                                ?.sectionListRenderer
+                                ?.contents
+                                ?.firstNotNullOfOrNull {
+                                    it.musicPlaylistShelfRenderer?.contents ?: it.musicShelfRenderer?.contents
+                                }
                     data?.let { listContent.addAll(it) }
-                    var continueParam =
-                        res.contents
-                            ?.twoColumnBrowseResultsRenderer
-                            ?.secondaryContents
-                            ?.sectionListRenderer
-                            ?.continuations
-                            ?.firstOrNull()
-                            ?.nextContinuationData
-                            ?.continuation
+                    var continueParam = res.getPlaylistContinuation()
                     while (continueParam != null) {
                         youTube
                             .customQuery(
@@ -343,22 +348,33 @@ internal class LocalPlaylistRepositoryImpl(
                                 setLogin = true,
                             ).onSuccess { values ->
                                 val dataMore: List<MusicShelfRenderer.Content>? =
-                                    values.continuationContents
-                                        ?.sectionListContinuation
-                                        ?.contents
+                                    values.onResponseReceivedActions
                                         ?.firstOrNull()
-                                        ?.musicShelfRenderer
-                                        ?.contents
-                                if (dataMore != null) {
+                                        ?.appendContinuationItemsAction
+                                        ?.continuationItems
+                                        ?.mapNotNull { item ->
+                                            item.musicResponsiveListItemRenderer?.let {
+                                                MusicShelfRenderer.Content(
+                                                    musicResponsiveListItemRenderer = it,
+                                                    musicMultiRowListItemRenderer = null,
+                                                    continuationItemRenderer = null,
+                                                )
+                                            }
+                                        }
+                                        ?.takeIf { it.isNotEmpty() }
+                                        ?: values.continuationContents
+                                            ?.musicPlaylistShelfContinuation
+                                            ?.contents
+                                        ?: values.continuationContents
+                                            ?.sectionListContinuation
+                                            ?.contents
+                                            ?.firstNotNullOfOrNull {
+                                                it.musicPlaylistShelfRenderer?.contents ?: it.musicShelfRenderer?.contents
+                                            }
+                                if (!dataMore.isNullOrEmpty()) {
                                     listContent.addAll(dataMore)
                                 }
-                                continueParam =
-                                    values.continuationContents
-                                        ?.sectionListContinuation
-                                        ?.continuations
-                                        ?.firstOrNull()
-                                        ?.nextContinuationData
-                                        ?.continuation
+                                continueParam = values.getContinuePlaylistContinuation() ?: values.getPlaylistContinuation()
                             }.onFailure { continueParam = null }
                     }
                     if (listContent.isEmpty()) {
@@ -757,16 +773,22 @@ internal class LocalPlaylistRepositoryImpl(
                             result.contents
                                 ?.singleColumnBrowseResultsRenderer
                                 ?.tabs
-                                ?.get(
-                                    0,
-                                )?.tabRenderer
+                                ?.firstOrNull()
+                                ?.tabRenderer
                                 ?.content
                                 ?.sectionListRenderer
                                 ?.contents
-                                ?.get(
-                                    0,
-                                )?.musicPlaylistShelfRenderer
-                                ?.contents
+                                ?.firstNotNullOfOrNull {
+                                    it.musicPlaylistShelfRenderer?.contents ?: it.musicShelfRenderer?.contents
+                                }
+                                ?: result.contents
+                                    ?.twoColumnBrowseResultsRenderer
+                                    ?.secondaryContents
+                                    ?.sectionListRenderer
+                                    ?.contents
+                                    ?.firstNotNullOfOrNull {
+                                        it.musicPlaylistShelfRenderer?.contents ?: it.musicShelfRenderer?.contents
+                                    }
                         var continueParam =
                             result.getPlaylistContinuation()
                         var count = 0
@@ -784,7 +806,7 @@ internal class LocalPlaylistRepositoryImpl(
                                         "getPlaylistData",
                                         "values: ${values.onResponseReceivedActions}",
                                     )
-                                    val dataMore: List<SongItem> =
+                                    val actionMore: List<SongItem> =
                                         values.onResponseReceivedActions
                                             ?.firstOrNull()
                                             ?.appendContinuationItemsAction
@@ -796,9 +818,13 @@ internal class LocalPlaylistRepositoryImpl(
                                                     it.musicResponsiveListItemRenderer ?: return@mapNotNull null,
                                                 )
                                             } ?: emptyList()
+                                    val dataMore: List<SongItem> =
+                                        actionMore.ifEmpty {
+                                            values.fromPlaylistContinuationToTracks()
+                                        }
                                     listContent.addAll(dataMore)
                                     continueParam =
-                                        values.getPlaylistContinuation()
+                                        values.getContinuePlaylistContinuation() ?: values.getPlaylistContinuation()
                                     count++
                                 }.onFailure {
                                     Logger.e("Continue", "Error: ${it.message}")

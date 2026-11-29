@@ -117,9 +117,13 @@ fun AmbientThemeGlow(
  * `Color.Unspecified` is the sentinel for "not resolved": the state must start somewhere, and any
  * real colour would flash as a wrong glow for the first frames.
  */
+internal object SharedPaletteHttpClient {
+    val client: HttpClient by lazy { HttpClient(CIO) }
+}
+
 @Composable
 fun rememberNowPlayingGlowTint(thumbnailUrl: String?): Color? {
-    val networkLoader = rememberNetworkLoader(HttpClient(CIO))
+    val networkLoader = rememberNetworkLoader(SharedPaletteHttpClient.client)
     val dominantColorState =
         rememberDominantColorState(
             defaultColor = Color.Unspecified,

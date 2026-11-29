@@ -14,22 +14,32 @@ import java.util.concurrent.atomic.AtomicLong
 object PulseWidgetUpdater {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val lastUpdateMs = AtomicLong(0L)
+    private val lastScanMs = AtomicLong(0L)
+    @Volatile
+    private var hasAnyActiveWidget: Boolean = true
 
     fun updateAll(context: Context) {
         val now = System.currentTimeMillis()
-        if (now - lastUpdateMs.get() < 1200L) {
-            return // Throttle to at most once per 1200ms to avoid Binder IPC saturation
+        // If no home-screen widgets were found in the last 30 seconds, skip Binder IPC sweeps completely.
+        if (!hasAnyActiveWidget && now - lastScanMs.get() < 30_000L) {
+            return
+        }
+        if (now - lastUpdateMs.get() < 1500L) {
+            return // Throttle to at most once per 1500ms to avoid Binder IPC saturation
         }
         lastUpdateMs.set(now)
 
         scope.launch {
             try {
                 val appWidgetManager = AppWidgetManager.getInstance(context) ?: return@launch
+                var anyFound = false
 
                 fun hasWidget(receiverClass: Class<*>): Boolean {
                     return try {
                         val ids = appWidgetManager.getAppWidgetIds(ComponentName(context, receiverClass))
-                        ids != null && ids.isNotEmpty()
+                        val present = ids != null && ids.isNotEmpty()
+                        if (present) anyFound = true
+                        present
                     } catch (e: Exception) {
                         false
                     }
@@ -74,6 +84,8 @@ object PulseWidgetUpdater {
                 if (hasWidget(ListeningInsightsWidgetReceiver::class.java)) {
                     ListeningInsightsWidget().updateAll(context)
                 }
+                hasAnyActiveWidget = anyFound
+                lastScanMs.set(System.currentTimeMillis())
             } catch (e: Exception) {
                 Logger.w("PulseWidgetUpdater", "Failed to update widgets: ${e.message}")
             }

@@ -40,9 +40,15 @@ class CinematicKernel {
     private var rearLpLeft = 0.0
     private var rearLpRight = 0.0
 
-    // Temporary storage for interleaved frame
+    // Output shorts updated synchronously per stereo pair
+    var outputLeftShort: Short = 0
+        private set
+    var outputRightShort: Short = 0
+        private set
+
+    // Legacy interleaved state tracker
     private var channelCursor = 0
-    private var pendingLeft = 0.0
+    private var pendingLeft = 0
     private var outputLeft = 0
     private var outputRight = 0
 
@@ -84,9 +90,11 @@ class CinematicKernel {
         channelCursor = 0
         rearLpLeft = 0.0
         rearLpRight = 0.0
-        pendingLeft = 0.0
+        pendingLeft = 0
         outputLeft = 0
         outputRight = 0
+        outputLeftShort = 0
+        outputRightShort = 0
     }
 
     fun reset() {
@@ -102,94 +110,91 @@ class CinematicKernel {
     }
 
     /**
+     * Processes a synchronous 16-bit stereo pair (L, R) with zero inter-channel phase lag.
+     */
+    fun processStereo(sampleLeft: Int, sampleRight: Int) {
+        val inL = sampleLeft.toDouble()
+        val inR = sampleRight.toDouble()
+
+        // 1. Azimuth angle and position
+        val theta = phase
+        val sinTheta = sin(theta) // Horizontal (-1 = left, +1 = right)
+        val cosTheta = cos(theta) // Front/Back (+1 = front, -1 = back)
+
+        val x = if (speedSeconds > 0) sinTheta else 0.0
+        val y = if (speedSeconds > 0) cosTheta else 1.0
+
+        // 2. Head-shadow pinna filter when behind listener (cosTheta < 0)
+        val rearDamping = if (y < 0.0) (-y * depth * 0.45).coerceIn(0.0, 0.45) else 0.0
+        val lpAlpha = 1.0 - rearDamping
+        rearLpLeft += lpAlpha * (inL - rearLpLeft)
+        rearLpRight += lpAlpha * (inR - rearLpRight)
+
+        val stageInL = rearLpLeft
+        val stageInR = rearLpRight
+
+        // 3. Cinematic ambience & spatial crossfeed
+        val crossfeedGain = 0.20 * depth.toDouble()
+        val wideL = stageInL - crossfeedGain * stageInR
+        val wideR = stageInR - crossfeedGain * stageInL
+
+        // 4. Equal-power circular panning
+        val panRatio = (x * depth.toDouble() * 0.80).coerceIn(-0.85, 0.85)
+        val alpha = (PI / 4.0) * (1.0 + panRatio)
+        val gainL = cos(alpha) * 1.41421356 // sqrt(2) normalizes equal power sum
+        val gainR = sin(alpha) * 1.41421356
+
+        val pannedL = (wideL * gainL).toFloat()
+        val pannedR = (wideR * gainR).toFloat()
+
+        // 5. Interaural Time Difference (ITD / Haas effect)
+        val maxDelaySamples = (sampleRate * 0.00055).coerceIn(10.0, 30.0)
+        val delaySamples = kotlin.math.abs(x) * depth.toDouble() * maxDelaySamples
+
+        leftDelayBuffer[writeIndex] = pannedL
+        rightDelayBuffer[writeIndex] = pannedR
+
+        val finalL: Double
+        val finalR: Double
+
+        if (x > 0.0) {
+            finalR = pannedR.toDouble()
+            finalL = readDelayed(leftDelayBuffer, writeIndex, delaySamples)
+        } else if (x < 0.0) {
+            finalL = pannedL.toDouble()
+            finalR = readDelayed(rightDelayBuffer, writeIndex, delaySamples)
+        } else {
+            finalL = pannedL.toDouble()
+            finalR = pannedR.toDouble()
+        }
+
+        writeIndex = (writeIndex + 1) and bufferMask
+
+        if (phaseStep > 0.0) {
+            phase += phaseStep
+            if (phase >= 2.0 * PI) {
+                phase -= 2.0 * PI
+            }
+        }
+
+        outputLeft = clampPcm16(finalL)
+        outputRight = clampPcm16(finalR)
+        outputLeftShort = outputLeft.toShort()
+        outputRightShort = outputRight.toShort()
+    }
+
+    /**
      * Processes interleaved 16-bit PCM samples.
      * Expects Left, then Right channel sequence.
      */
     fun processInterleaved(sample: Int): Int {
         if (channelCursor == 0) {
-            // Left channel
-            pendingLeft = sample.toDouble()
+            pendingLeft = sample
             channelCursor = 1
             return outputLeft
         } else {
-            // Right channel: process full stereo frame
-            val inL = pendingLeft
-            val inR = sample.toDouble()
             channelCursor = 0
-
-            // 1. Azimuth angle and position
-            val theta = phase
-            val sinTheta = sin(theta) // Horizontal (-1 = left, +1 = right)
-            val cosTheta = cos(theta) // Front/Back (+1 = front, -1 = back)
-
-            val x = if (speedSeconds > 0) sinTheta else 0.0
-            val y = if (speedSeconds > 0) cosTheta else 1.0
-
-            // 2. Head-shadow pinna filter when behind listener (cosTheta < 0)
-            val rearDamping = if (y < 0.0) (-y * depth * 0.45).coerceIn(0.0, 0.45) else 0.0
-            val lpAlpha = 1.0 - rearDamping
-            rearLpLeft += lpAlpha * (inL - rearLpLeft)
-            rearLpRight += lpAlpha * (inR - rearLpRight)
-
-            val stageInL = rearLpLeft
-            val stageInR = rearLpRight
-
-            // 3. Cinematic ambience & spatial crossfeed
-            // Expands the stereo base slightly to simulate listening in an auditorium
-            val crossfeedGain = 0.20 * depth.toDouble()
-            val wideL = stageInL - crossfeedGain * stageInR
-            val wideR = stageInR - crossfeedGain * stageInL
-
-            // 4. Equal-power circular panning
-            // Pan angle alpha ranges from pi/8 to 3*pi/8
-            val panRatio = (x * depth.toDouble() * 0.80).coerceIn(-0.85, 0.85)
-            val alpha = (PI / 4.0) * (1.0 + panRatio)
-            val gainL = cos(alpha) * 1.41421356 // sqrt(2) normalizes equal power sum
-            val gainR = sin(alpha) * 1.41421356
-
-            val pannedL = (wideL * gainL).toFloat()
-            val pannedR = (wideR * gainR).toFloat()
-
-            // 5. Interaural Time Difference (ITD / Haas effect)
-            // Max delay across skull: ~0.55 ms (~24 samples at 44.1 kHz)
-            val maxDelaySamples = (sampleRate * 0.00055).coerceIn(10.0, 30.0)
-            val delaySamples = kotlin.math.abs(x) * depth.toDouble() * maxDelaySamples
-
-            // Store in circular delay buffer
-            leftDelayBuffer[writeIndex] = pannedL
-            rightDelayBuffer[writeIndex] = pannedR
-
-            val finalL: Double
-            val finalR: Double
-
-            if (x > 0.0) {
-                // Sound on the right: Left ear signal is delayed
-                finalR = pannedR.toDouble()
-                finalL = readDelayed(leftDelayBuffer, writeIndex, delaySamples)
-            } else if (x < 0.0) {
-                // Sound on the left: Right ear signal is delayed
-                finalL = pannedL.toDouble()
-                finalR = readDelayed(rightDelayBuffer, writeIndex, delaySamples)
-            } else {
-                finalL = pannedL.toDouble()
-                finalR = pannedR.toDouble()
-            }
-
-            // Advance ring index
-            writeIndex = (writeIndex + 1) and bufferMask
-
-            // Advance LFO phase
-            if (phaseStep > 0.0) {
-                phase += phaseStep
-                if (phase >= 2.0 * PI) {
-                    phase -= 2.0 * PI
-                }
-            }
-
-            // Normalization and soft clipping to PCM16
-            outputLeft = clampPcm16(finalL)
-            outputRight = clampPcm16(finalR)
-
+            processStereo(pendingLeft, sample)
             return outputRight
         }
     }

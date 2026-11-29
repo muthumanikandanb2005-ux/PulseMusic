@@ -453,6 +453,7 @@ private fun provideMergingMediaSource(
             coroutineScope,
         ),
         dataStoreManager,
+        coroutineScope,
     )
 
 @UnstableApi

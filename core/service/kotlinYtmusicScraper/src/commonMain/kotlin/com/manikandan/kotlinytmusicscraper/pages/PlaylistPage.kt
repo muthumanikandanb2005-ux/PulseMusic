@@ -46,12 +46,13 @@ data class PlaylistPage(
                                     name = it.text,
                                     id = it.navigationEndpoint?.browseEndpoint?.browseId,
                                 )
-                            } ?: return null,
+                            } ?: emptyList(),
                     album =
                         renderer.flexColumns.getOrNull(2)?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.firstOrNull()?.let {
+                            val browseId = it.navigationEndpoint?.browseEndpoint?.browseId ?: return@let null
                             Album(
                                 name = it.text,
-                                id = it.navigationEndpoint?.browseEndpoint?.browseId ?: return null,
+                                id = browseId,
                             )
                         },
                     duration =
@@ -63,7 +64,7 @@ data class PlaylistPage(
                             ?.firstOrNull()
                             ?.text
                             ?.parseTime(),
-                    thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
+                    thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl() ?: "",
                     explicit =
                         renderer.badges?.find {
                             it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
@@ -75,7 +76,7 @@ data class PlaylistPage(
                             ?.musicPlayButtonRenderer
                             ?.playNavigationEndpoint
                             ?.watchEndpoint,
-                    thumbnails = renderer.thumbnail.musicThumbnailRenderer.thumbnail,
+                    thumbnails = renderer.thumbnail?.musicThumbnailRenderer?.thumbnail,
                     musicVideoType = renderer.musicVideoType,
                 )
             }

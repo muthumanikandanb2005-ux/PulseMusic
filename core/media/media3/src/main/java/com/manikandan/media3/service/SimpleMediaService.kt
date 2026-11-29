@@ -79,6 +79,27 @@ internal class SimpleMediaService :
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
+    private val playbackLockListener =
+        object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying || player.playWhenReady) {
+                    acquireLocks()
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady) {
+                    acquireLocks()
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_BUFFERING || (playbackState == Player.STATE_READY && player.playWhenReady)) {
+                    acquireLocks()
+                }
+            }
+        }
+
     private fun acquireLocks() {
         try {
             if (wakeLock == null) {
@@ -177,6 +198,11 @@ internal class SimpleMediaService :
         val controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
         controllerFuture.addListener({ controllerFuture.get() }, MoreExecutors.directExecutor())
 
+        player.addListener(playbackLockListener)
+        if (player.isPlaying || player.playWhenReady) {
+            acquireLocks()
+        }
+
         // Foreground service notification is exclusively managed by MediaLibraryService via
         // DefaultMediaNotificationProvider registered above, ensuring Android 14/15/16 compliance
         // without dual-notification conflicts.
@@ -253,6 +279,7 @@ internal class SimpleMediaService :
     fun release() {
         pauseTimeoutJob?.cancel()
         pauseTimeoutJob = null
+        runCatching { player.removeListener(playbackLockListener) }
         releaseLocks()
         Logger.w("Service", "Starting release process")
         runBlocking {

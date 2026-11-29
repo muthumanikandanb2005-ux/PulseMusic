@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class Runs(
-    val runs: List<Run>?,
+    val runs: List<Run>? = null,
 )
 
 @Serializable

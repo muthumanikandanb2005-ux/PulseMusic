@@ -299,7 +299,7 @@ fun HomeScreen(
     }
     val animatedColor by animateColorAsState(topHeaderColor, tween(500))
     val mainHomeThumbnail by viewModel.mainHomeThumbnail.collectAsStateWithLifecycle()
-    val networkLoader = rememberNetworkLoader(HttpClient(CIO))
+    val networkLoader = rememberNetworkLoader(com.pulse.music.ui.component.SharedPaletteHttpClient.client)
     val dominantColorState =
         rememberDominantColorState(
             defaultColor = backgroundColor,

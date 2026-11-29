@@ -128,11 +128,12 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
             dst.limit(size)
             return
         }
-        val pos = src.position()
-        for (i in 0 until size) {
-            dst.put(src.get(pos + i))
+        val originalLimit = src.limit()
+        if (src.remaining() > size) {
+            src.limit(src.position() + size)
         }
-        src.position(pos + size)
+        dst.put(src)
+        src.limit(originalLimit)
     }
 
     private fun processMonoBlock(input: ByteBuffer, output: ByteBuffer) {

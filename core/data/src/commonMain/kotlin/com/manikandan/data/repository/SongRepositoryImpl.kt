@@ -36,6 +36,8 @@ import com.manikandan.kotlinytmusicscraper.models.SongItem
 import com.manikandan.kotlinytmusicscraper.models.WatchEndpoint
 import com.manikandan.kotlinytmusicscraper.models.response.LikeStatus
 import com.manikandan.kotlinytmusicscraper.pages.NextPage
+import com.manikandan.kotlinytmusicscraper.parser.fromPlaylistContinuationToTracks
+import com.manikandan.kotlinytmusicscraper.parser.getContinuePlaylistContinuation
 import com.manikandan.kotlinytmusicscraper.parser.getPlaylistContinuation
 import com.manikandan.logger.Logger
 import com.manikandan.spotify.Spotify
@@ -417,7 +419,7 @@ internal class SongRepositoryImpl(
                         ).onSuccess { values ->
                             Logger.d(TAG, "getPlaylistData -> continue: $continuation")
                             Logger.d(TAG, "getPlaylistData -> values: ${values.onResponseReceivedActions}")
-                            val dataMore: List<SongItem> =
+                            val actionItems =
                                 values.onResponseReceivedActions
                                     ?.firstOrNull()
                                     ?.appendContinuationItemsAction
@@ -429,8 +431,12 @@ internal class SongRepositoryImpl(
                                             it.musicResponsiveListItemRenderer ?: return@mapNotNull null,
                                         )
                                     } ?: emptyList()
+                            val dataMore: List<SongItem> =
+                                actionItems.ifEmpty {
+                                    values.fromPlaylistContinuationToTracks()
+                                }
                             newContinuation =
-                                values.getPlaylistContinuation()
+                                values.getContinuePlaylistContinuation() ?: values.getPlaylistContinuation()
                             emit(
                                 Pair<ArrayList<Track>?, String?>(
                                     dataMore.toListTrack(),

@@ -237,6 +237,7 @@ internal class MediaServiceHandlerImpl(
 
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var secondLoudnessEnhancer: LoudnessEnhancer? = null
+    private var loudnessSessionId: Int = PlayerConstants.AUDIO_SESSION_ID_UNSET
 
     private var skipSilent = false
 
@@ -253,6 +254,10 @@ internal class MediaServiceHandlerImpl(
     private var isEndlessQueueCached: Boolean = true
     @Volatile
     private var isExplicitContentEnabledCached: Boolean = true
+    @Volatile
+    private var isSponsorBlockEnabledCached: Boolean = false
+    @Volatile
+    private var cachedSponsorBlockCategories: Set<String> = emptySet()
 
     // Session track history to prevent ever repeating songs
     private val sessionSeenVideoIds = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
@@ -527,6 +532,14 @@ internal class MediaServiceHandlerImpl(
                 isExplicitContentEnabledCached = (it != FALSE)
             }
         }
+        backgroundScope.launch {
+            dataStoreManager.sponsorBlockEnabled.distinctUntilChanged().collect { enabled ->
+                isSponsorBlockEnabledCached = (enabled == TRUE)
+                if (isSponsorBlockEnabledCached) {
+                    cachedSponsorBlockCategories = dataStoreManager.getSponsorBlockCategories().toSet()
+                }
+            }
+        }
         coroutineScope.launch {
             val controlStateJob =
                 launch {
@@ -542,17 +555,24 @@ internal class MediaServiceHandlerImpl(
                             val current = (it as SimpleMediaState.Progress).progress
                             val duration = player.duration
                             if (duration > 0L) {
-                                (current.toFloat() / player.duration) * 100
+                                // Quantize to 0.5% steps (0..200) so downstream only runs ~200x per track instead of 40Hz
+                                ((current.toDouble() / duration.toDouble()) * 200.0).toInt().coerceIn(0, 200)
                             } else {
-                                -1f
+                                -1
                             }
-                        }.filter { it >= 0f }
+                        }.filter { it >= 0 }
                         .distinctUntilChanged()
-                        .collect { current ->
-                            if (dataStoreManager.sponsorBlockEnabled.first() == TRUE) {
-                                if (player.duration > 0L) {
+                        .collect { halfPercentStep ->
+                            if (isSponsorBlockEnabledCached) {
+                                val duration = player.duration
+                                if (duration > 0L) {
+                                    val current = halfPercentStep / 2f
                                     val skipSegments = skipSegments.value
-                                    val listCategory = dataStoreManager.getSponsorBlockCategories()
+                                    val listCategory = cachedSponsorBlockCategories.ifEmpty {
+                                        dataStoreManager.getSponsorBlockCategories().toSet().also {
+                                            cachedSponsorBlockCategories = it
+                                        }
+                                    }
                                     if (skipSegments != null) {
                                         for (skip in skipSegments) {
                                             if (listCategory.contains(skip.category)) {
@@ -566,7 +586,7 @@ internal class MediaServiceHandlerImpl(
                                                     Logger.w(TAG, "Seek to $secondPart")
                                                     Logger.d(TAG, "Seek to Cr: $current, First: $firstPart, Second: $secondPart")
                                                     skipSegment(
-                                                        (secondPart * player.duration).toLong() / 100 + SPONSOR_BLOCK_SKIP_MARGIN_MS,
+                                                        (secondPart * duration).toLong() / 100 + SPONSOR_BLOCK_SKIP_MARGIN_MS,
                                                     )
                                                 }
                                             }
@@ -1038,7 +1058,9 @@ internal class MediaServiceHandlerImpl(
                         .firstOrNull()
                         ?.liked ?: false
                 Logger.w("Check liked", liked.toString())
-                _controlState.value = _controlState.value.copy(isLiked = liked)
+                if (_controlState.value.isLiked != liked) {
+                    _controlState.value = _controlState.value.copy(isLiked = liked)
+                }
                 onUpdateNotification.invoke(
                     listOf(
                         GenericCommandButton.Like(liked),
@@ -1064,7 +1086,7 @@ internal class MediaServiceHandlerImpl(
                 // the beginning (#2152). The position is otherwise only saved on pause /
                 // track change / release, which misses uninterrupted background playback.
                 val positionPersistIntervalMs = 20_000L
-                val tickIntervalMs = 25L
+                val tickIntervalMs = 100L
                 var sinceLastPositionSaveMs = 0L
                 while (true) {
                     delay(tickIntervalMs)
@@ -2417,32 +2439,19 @@ internal class MediaServiceHandlerImpl(
 
     override fun mayBeNormalizeVolume() {
         if (!normalizeVolume) {
-            loudnessEnhancer?.enabled = false
-            loudnessEnhancer?.release()
+            runCatching { loudnessEnhancer?.enabled = false }
+            runCatching { loudnessEnhancer?.release() }
             loudnessEnhancer = null
+            runCatching { secondLoudnessEnhancer?.enabled = false }
+            runCatching { secondLoudnessEnhancer?.release() }
+            secondLoudnessEnhancer = null
             volumeNormalizationJob?.cancel()
             player.volume = 1f
             return
         }
 
-        // Always recreate LoudnessEnhancer because CrossfadeExoPlayerAdapter creates new
-        // ExoPlayer instances per track, each with a different audio session ID.
-        // The old LoudnessEnhancer becomes attached to a released session and has no effect.
-        // Skip entirely while casting: a Cast session has no local audio session, and
-        // constructing a LoudnessEnhancer with session id 0 (AUDIO_SESSION_ID_UNSET) throws.
-        if (!_castState.value.isRemote && player.audioSessionId != PlayerConstants.AUDIO_SESSION_ID_UNSET) {
-            try {
-                loudnessEnhancer?.release()
-            } catch (_: Exception) {
-            }
-            try {
-                loudnessEnhancer = LoudnessEnhancer(player.audioSessionId)
-            } catch (e: Exception) {
-                Logger.e(TAG, "mayBeNormalizeVolume: ${e.message}")
-                e.printStackTrace()
-            }
-        }
-
+        // Only attach LoudnessEnhancer once a non-zero target gain is actually needed; leaving an idle
+        // 0mB AudioEffect attached causes AudioFlinger DSP hops / pops on screen lock on several OEMs.
         player.currentMediaItem?.mediaId?.let { songId ->
             val videoId =
                 if (songId.contains("Video")) {
@@ -2462,34 +2471,40 @@ internal class MediaServiceHandlerImpl(
                             if (format != null) {
                                 val loudnessMb =
                                     format.loudnessDb.toMb().let {
-                                        if (it !in -2000..2000) {
-                                            0
-                                        } else {
-                                            it
-                                        }
+                                        if (it !in -2000..2000) 0 else it
                                     }
-                                Logger.d(TAG, "Loudness: ${format.loudnessDb} db, $loudnessMb")
-                                try {
-                                    loudnessEnhancer?.setTargetGain(0f.toMb() - loudnessMb)
-                                    loudnessEnhancer?.enabled = true
-                                    Logger.w(
-                                        TAG,
-                                        "mayBeNormalizeVolume: ${loudnessEnhancer?.targetGain}",
-                                    )
-                                } catch (e: Exception) {
-                                    Logger.e(TAG, "mayBeNormalizeVolume: ${e.message}")
-                                    e.printStackTrace()
+                                val targetGainMb = 0f.toMb() - loudnessMb
+                                Logger.d(TAG, "Loudness: ${format.loudnessDb} db, targetGain=$targetGainMb")
+                                val currentSessionId = player.audioSessionId
+                                if (targetGainMb == 0) {
+                                    runCatching { loudnessEnhancer?.enabled = false }
+                                    runCatching { loudnessEnhancer?.release() }
+                                    loudnessEnhancer = null
+                                    loudnessSessionId = PlayerConstants.AUDIO_SESSION_ID_UNSET
+                                    runCatching { secondLoudnessEnhancer?.enabled = false }
+                                    runCatching { secondLoudnessEnhancer?.release() }
+                                    secondLoudnessEnhancer = null
+                                    return@collectLatest
                                 }
-                                try {
-                                    secondLoudnessEnhancer?.setTargetGain(0f.toMb() - loudnessMb)
-                                    secondLoudnessEnhancer?.enabled = true
-                                    Logger.w(
-                                        TAG,
-                                        "mayBeNormalizeVolume: ${secondLoudnessEnhancer?.targetGain}",
-                                    )
-                                } catch (e: Exception) {
-                                    Logger.e(TAG, "mayBeNormalizeVolume: ${e.message}")
-                                    e.printStackTrace()
+                                if (!_castState.value.isRemote && currentSessionId != PlayerConstants.AUDIO_SESSION_ID_UNSET) {
+                                    try {
+                                        if (loudnessEnhancer == null || loudnessSessionId != currentSessionId) {
+                                            runCatching { loudnessEnhancer?.enabled = false }
+                                            runCatching { loudnessEnhancer?.release() }
+                                            loudnessEnhancer = LoudnessEnhancer(currentSessionId)
+                                            loudnessSessionId = currentSessionId
+                                        }
+                                        loudnessEnhancer?.setTargetGain(targetGainMb)
+                                        loudnessEnhancer?.enabled = true
+                                    } catch (e: Exception) {
+                                        Logger.e(TAG, "mayBeNormalizeVolume: ${e.message}")
+                                    }
+                                    try {
+                                        secondLoudnessEnhancer?.setTargetGain(targetGainMb)
+                                        secondLoudnessEnhancer?.enabled = true
+                                    } catch (e: Exception) {
+                                        Logger.e(TAG, "mayBeNormalizeVolume: ${e.message}")
+                                    }
                                 }
                             }
                         }

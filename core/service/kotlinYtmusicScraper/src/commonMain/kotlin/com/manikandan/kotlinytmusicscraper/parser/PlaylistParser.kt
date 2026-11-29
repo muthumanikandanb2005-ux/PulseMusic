@@ -9,8 +9,8 @@ import com.manikandan.kotlinytmusicscraper.models.response.BrowseResponse
 import com.manikandan.kotlinytmusicscraper.models.response.LikeStatus
 import com.manikandan.logger.Logger
 
-fun BrowseResponse.fromPlaylistToTrack(): List<SongItem> =
-    (
+private fun BrowseResponse.findPlaylistShelfContents(): List<MusicShelfRenderer.Content>? {
+    val tabContents =
         (
             this.contents
                 ?.singleColumnBrowseResultsRenderer
@@ -21,83 +21,125 @@ fun BrowseResponse.fromPlaylistToTrack(): List<SongItem> =
             ?.content
             ?.sectionListRenderer
             ?.contents
-            ?.firstOrNull()
-            ?.musicPlaylistShelfRenderer
+    val secondaryContents =
+        this.contents
+            ?.twoColumnBrowseResultsRenderer
+            ?.secondaryContents
+            ?.sectionListRenderer
             ?.contents
-            ?: this.contents
-                ?.twoColumnBrowseResultsRenderer
-                ?.secondaryContents
-                ?.sectionListRenderer
-                ?.contents
-                ?.firstOrNull()
-                ?.musicPlaylistShelfRenderer
-                ?.contents
-    )?.mapNotNull { content ->
-        content.toSongItem()
-    } ?: emptyList()
+    val rootContents = this.contents?.sectionListRenderer?.contents
+
+    for (sectionList in listOfNotNull(secondaryContents, tabContents, rootContents)) {
+        for (item in sectionList) {
+            item.musicPlaylistShelfRenderer?.contents?.takeIf { it.isNotEmpty() }?.let { return it }
+            item.musicShelfRenderer?.contents?.takeIf { it.isNotEmpty() }?.let { return it }
+            item.itemSectionRenderer?.contents?.forEach { sub ->
+                sub.musicPlaylistShelfRenderer?.contents?.takeIf { it.isNotEmpty() }?.let { return it }
+                sub.musicShelfRenderer?.contents?.takeIf { it.isNotEmpty() }?.let { return it }
+            }
+        }
+    }
+    return null
+}
+
+fun BrowseResponse.fromPlaylistToTrack(): List<SongItem> =
+    findPlaylistShelfContents()
+        ?.mapNotNull { content ->
+            content.toSongItem()
+        } ?: emptyList()
 
 fun BrowseResponse.fromPlaylistToTrackWithSetVideoId(): List<Pair<SongItem, String>> =
-    (
-        (
-            this.contents
-                ?.singleColumnBrowseResultsRenderer
-                ?.tabs
-                ?: this.contents?.twoColumnBrowseResultsRenderer?.tabs
-        )?.firstOrNull()
-            ?.tabRenderer
-            ?.content
-            ?.sectionListRenderer
-            ?.contents
+    findPlaylistShelfContents()
+        ?.mapNotNull { content ->
+            Pair(
+                content.toSongItem() ?: return@mapNotNull null,
+                content.toPlaylistItemData()?.playlistSetVideoId ?: return@mapNotNull null,
+            )
+        } ?: emptyList()
+
+fun BrowseResponse.fromPlaylistContinuationToTracks(): List<SongItem> {
+    val fromActions =
+        this.onResponseReceivedActions
             ?.firstOrNull()
-            ?.musicPlaylistShelfRenderer
+            ?.appendContinuationItemsAction
+            ?.continuationItems
+            ?.mapNotNull {
+                it.musicResponsiveListItemRenderer?.let { renderer ->
+                    MusicShelfRenderer.Content(
+                        musicResponsiveListItemRenderer = renderer,
+                        musicMultiRowListItemRenderer = null,
+                        continuationItemRenderer = null,
+                    ).toSongItem()
+                }
+            }
+            ?.takeIf { it.isNotEmpty() }
+    if (fromActions != null) return fromActions
+
+    val contents =
+        this.continuationContents
+            ?.musicPlaylistShelfContinuation
             ?.contents
-            ?: this.contents
-                ?.twoColumnBrowseResultsRenderer
-                ?.secondaryContents
-                ?.sectionListRenderer
+            ?: this.continuationContents
+                ?.musicShelfContinuation
                 ?.contents
-                ?.firstOrNull()
-                ?.musicPlaylistShelfRenderer
+                ?.mapNotNull { it.musicResponsiveListItemRenderer }
+                ?.map {
+                    MusicShelfRenderer.Content(
+                        musicResponsiveListItemRenderer = it,
+                        musicMultiRowListItemRenderer = null,
+                        continuationItemRenderer = null,
+                    )
+                }
+            ?: this.continuationContents
+                ?.sectionListContinuation
                 ?.contents
-    )?.mapNotNull { content ->
+                ?.firstNotNullOfOrNull {
+                    it.musicPlaylistShelfRenderer?.contents
+                        ?: it.musicShelfRenderer?.contents
+                        ?: it.itemSectionRenderer?.contents?.firstNotNullOfOrNull { sub ->
+                            sub.musicPlaylistShelfRenderer?.contents ?: sub.musicShelfRenderer?.contents
+                        }
+                }
+    return contents?.mapNotNull { it.toSongItem() } ?: emptyList()
+}
+
+fun BrowseResponse.fromPlaylistContinuationToTrackWithSetVideoId(): List<Pair<SongItem, String>> {
+    val fromActions =
+        this.onResponseReceivedActions
+            ?.firstOrNull()
+            ?.appendContinuationItemsAction
+            ?.continuationItems
+            ?.mapNotNull { item ->
+                val renderer = item.musicResponsiveListItemRenderer ?: return@mapNotNull null
+                val content =
+                    MusicShelfRenderer.Content(
+                        musicResponsiveListItemRenderer = renderer,
+                        musicMultiRowListItemRenderer = null,
+                        continuationItemRenderer = null,
+                    )
+                val song = content.toSongItem() ?: return@mapNotNull null
+                val setVideoId = content.toPlaylistItemData()?.playlistSetVideoId ?: return@mapNotNull null
+                song to setVideoId
+            }?.takeIf { it.isNotEmpty() }
+    if (fromActions != null) return fromActions
+
+    val contents =
+        this.continuationContents
+            ?.musicPlaylistShelfContinuation
+            ?.contents
+            ?: this.continuationContents
+                ?.sectionListContinuation
+                ?.contents
+                ?.firstNotNullOfOrNull {
+                    it.musicPlaylistShelfRenderer?.contents ?: it.musicShelfRenderer?.contents
+                }
+    return contents?.mapNotNull { content ->
         Pair(
             content.toSongItem() ?: return@mapNotNull null,
             content.toPlaylistItemData()?.playlistSetVideoId ?: return@mapNotNull null,
         )
     } ?: emptyList()
-
-fun BrowseResponse.fromPlaylistContinuationToTracks(): List<SongItem> =
-    (
-        this.continuationContents
-            ?.musicPlaylistShelfContinuation
-            ?.contents
-            ?: this.continuationContents
-                ?.sectionListContinuation
-                ?.contents
-                ?.firstOrNull()
-                ?.musicShelfRenderer
-                ?.contents
-    )?.mapNotNull { contents ->
-        contents.toSongItem()
-    } ?: emptyList()
-
-fun BrowseResponse.fromPlaylistContinuationToTrackWithSetVideoId(): List<Pair<SongItem, String>> =
-    (
-        this.continuationContents
-            ?.musicPlaylistShelfContinuation
-            ?.contents
-            ?: this.continuationContents
-                ?.sectionListContinuation
-                ?.contents
-                ?.firstOrNull()
-                ?.musicShelfRenderer
-                ?.contents
-    )?.mapNotNull { contents ->
-        Pair(
-            contents.toSongItem() ?: return@mapNotNull null,
-            contents.toPlaylistItemData()?.playlistSetVideoId ?: return@mapNotNull null,
-        )
-    } ?: emptyList()
+}
 
 fun BrowseResponse.getPlaylistContinuation(): String? =
     this.onResponseReceivedActions
@@ -114,14 +156,26 @@ fun BrowseResponse.getPlaylistContinuation(): String? =
             ?.secondaryContents
             ?.sectionListRenderer
             ?.contents
-            ?.lastOrNull()
-            ?.musicPlaylistShelfRenderer
+            ?.firstNotNullOfOrNull { section ->
+                section.musicPlaylistShelfRenderer?.contents?.lastOrNull()?.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token
+                    ?: section.musicPlaylistShelfRenderer?.continuations?.getContinuation()
+                    ?: section.musicShelfRenderer?.contents?.lastOrNull()?.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token
+                    ?: section.musicShelfRenderer?.continuations?.getContinuation()
+            }
+        ?: this.contents
+            ?.singleColumnBrowseResultsRenderer
+            ?.tabs
+            ?.firstOrNull()
+            ?.tabRenderer
+            ?.content
+            ?.sectionListRenderer
             ?.contents
-            ?.lastOrNull()
-            ?.continuationItemRenderer
-            ?.continuationEndpoint
-            ?.continuationCommand
-            ?.token
+            ?.firstNotNullOfOrNull { section ->
+                section.musicPlaylistShelfRenderer?.contents?.lastOrNull()?.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token
+                    ?: section.musicPlaylistShelfRenderer?.continuations?.getContinuation()
+                    ?: section.musicShelfRenderer?.contents?.lastOrNull()?.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token
+                    ?: section.musicShelfRenderer?.continuations?.getContinuation()
+            }
         ?: this.contents
             ?.singleColumnBrowseResultsRenderer
             ?.tabs
@@ -137,46 +191,16 @@ fun BrowseResponse.getPlaylistContinuation(): String? =
             ?.sectionListRenderer
             ?.continuations
             ?.getContinuation()
-        ?: this.contents
-            ?.singleColumnBrowseResultsRenderer
-            ?.tabs
-            ?.firstOrNull()
-            ?.tabRenderer
-            ?.content
-            ?.sectionListRenderer
-            ?.contents
-            ?.firstOrNull()
-            ?.musicPlaylistShelfRenderer
-            ?.continuations
-            ?.firstOrNull()
-            ?.nextContinuationData
-            ?.continuation
-        ?: this.contents
-            ?.twoColumnBrowseResultsRenderer
-            ?.secondaryContents
-            ?.sectionListRenderer
-            ?.contents
-            ?.firstOrNull()
-            ?.musicPlaylistShelfRenderer
-            ?.continuations
-            ?.firstOrNull()
-            ?.nextContinuationData
-            ?.continuation
-        ?: this.contents
-            ?.twoColumnBrowseResultsRenderer
-            ?.secondaryContents
-            ?.sectionListRenderer
-            ?.contents
-            ?.firstOrNull()
-            ?.musicPlaylistShelfRenderer
-            ?.contents
-            ?.lastOrNull()
-            ?.continuationItemRenderer
-            ?.continuationEndpoint
-            ?.continuationCommand
-            ?.token
         ?: this.continuationContents
             ?.musicPlaylistShelfContinuation
+            ?.continuations
+            ?.getContinuation()
+        ?: this.continuationContents
+            ?.musicShelfContinuation
+            ?.continuations
+            ?.getContinuation()
+        ?: this.continuationContents
+            ?.sectionListContinuation
             ?.continuations
             ?.getContinuation()
 
@@ -185,6 +209,23 @@ fun BrowseResponse.getContinuePlaylistContinuation(): String? =
         ?.musicPlaylistShelfContinuation
         ?.continuations
         ?.getContinuation()
+        ?: this.continuationContents
+            ?.musicShelfContinuation
+            ?.continuations
+            ?.getContinuation()
+        ?: this.continuationContents
+            ?.sectionListContinuation
+            ?.continuations
+            ?.getContinuation()
+        ?: this.onResponseReceivedActions
+            ?.firstOrNull()
+            ?.appendContinuationItemsAction
+            ?.continuationItems
+            ?.lastOrNull()
+            ?.continuationItemRenderer
+            ?.continuationEndpoint
+            ?.continuationCommand
+            ?.token
 
 fun BrowseResponse.getPlaylistRadioEndpoint(): WatchEndpoint? {
     val header =
@@ -305,53 +346,55 @@ fun MusicShelfRenderer.Content.toPlaylistItemData(): MusicResponsiveListItemRend
     this.musicResponsiveListItemRenderer?.playlistItemData
 
 fun MusicShelfRenderer.Content.toSongItem(): SongItem? {
-    val flexColumns = this.musicResponsiveListItemRenderer?.flexColumns
-    val fixedColumns = this.musicResponsiveListItemRenderer?.fixedColumns
-    val menu = this.musicResponsiveListItemRenderer?.menu
+    val renderer = this.musicResponsiveListItemRenderer ?: return null
+    val flexColumns = renderer.flexColumns
+    val fixedColumns = renderer.fixedColumns
+    val menu = renderer.menu
+    val resolvedId =
+        renderer.videoId
+            ?: renderer.navigationEndpoint?.watchEndpoint?.videoId
+            ?: return null
+    val resolvedTitle =
+        flexColumns
+            .firstOrNull()
+            ?.musicResponsiveListItemFlexColumnRenderer
+            ?.text
+            ?.runs
+            ?.firstOrNull()
+            ?.text
+            ?: return null
+    val resolvedEndpoint =
+        flexColumns
+            .firstOrNull()
+            ?.musicResponsiveListItemFlexColumnRenderer
+            ?.text
+            ?.runs
+            ?.firstOrNull()
+            ?.navigationEndpoint
+            ?.watchEndpoint
+            ?: renderer.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint
+            ?: renderer.navigationEndpoint?.watchEndpoint
     return SongItem(
-        id =
-            flexColumns
-                ?.firstOrNull()
-                ?.musicResponsiveListItemFlexColumnRenderer
-                ?.text
-                ?.runs
-                ?.firstOrNull()
-                ?.navigationEndpoint
-                ?.watchEndpoint
-                ?.videoId ?: return null,
-        title =
-            flexColumns
-                .firstOrNull()
-                ?.musicResponsiveListItemFlexColumnRenderer
-                ?.text
-                ?.runs
-                ?.firstOrNull()
-                ?.text ?: return null,
+        id = resolvedId,
+        title = resolvedTitle,
         artists =
             flexColumns
-                .apply {
-                    Logger.w(
-                        "PlaylistParser",
-                        "Artists: ${this.map {
-                            it.musicResponsiveListItemFlexColumnRenderer.text
-                                ?.runs
-                                ?.firstOrNull()
-                                ?.text
-                        }}",
-                    )
-                }.filter {
+                .filter {
                     it.musicResponsiveListItemFlexColumnRenderer.isArtist()
-                }.apply {
-                    Logger.w(
-                        "PlaylistParser",
-                        "Artists after filter: ${this.map {
-                            it.musicResponsiveListItemFlexColumnRenderer.text
-                                ?.runs
-                                ?.firstOrNull()
-                                ?.text
-                        }}",
-                    )
-                }.mapNotNull { it.musicResponsiveListItemFlexColumnRenderer.toArtist() },
+                }.mapNotNull { it.musicResponsiveListItemFlexColumnRenderer.toArtist() }
+                .ifEmpty {
+                    // Fallback: when second column has plain text artist run without navigation browseEndpoint
+                    flexColumns
+                        .getOrNull(1)
+                        ?.musicResponsiveListItemFlexColumnRenderer
+                        ?.text
+                        ?.runs
+                        ?.firstOrNull()
+                        ?.text
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { listOf(com.manikandan.kotlinytmusicscraper.models.Artist(name = it, id = null)) }
+                        ?: emptyList()
+                },
         album =
             flexColumns
                 .find {
@@ -368,26 +411,16 @@ fun MusicShelfRenderer.Content.toSongItem(): SongItem? {
                 ?.text
                 .toDurationSeconds(),
         thumbnail =
-            this.musicResponsiveListItemRenderer
-                ?.thumbnail
+            renderer.thumbnail
                 ?.musicThumbnailRenderer
                 ?.getThumbnailUrl() ?: "",
-        endpoint =
-            flexColumns
-                .first()
-                .musicResponsiveListItemFlexColumnRenderer
-                .text
-                ?.runs
-                ?.firstOrNull()
-                ?.navigationEndpoint
-                ?.watchEndpoint,
+        endpoint = resolvedEndpoint,
         explicit =
-            this.musicResponsiveListItemRenderer?.badges?.toSongBadges()?.contains(
+            renderer.badges?.toSongBadges()?.contains(
                 SongItem.SongBadges.Explicit,
             ) ?: false,
         thumbnails =
-            this.musicResponsiveListItemRenderer
-                ?.thumbnail
+            renderer.thumbnail
                 ?.musicThumbnailRenderer
                 ?.thumbnail,
         likeStatus =
@@ -398,8 +431,8 @@ fun MusicShelfRenderer.Content.toSongItem(): SongItem? {
                 ?.likeButtonRenderer
                 ?.toLikeStatus()
                 ?: LikeStatus.INDIFFERENT,
-        badges = this.musicResponsiveListItemRenderer?.badges?.toSongBadges(),
-        musicVideoType = this.musicResponsiveListItemRenderer?.musicVideoType,
+        badges = renderer.badges?.toSongBadges(),
+        musicVideoType = renderer.musicVideoType,
     )
 }
 
