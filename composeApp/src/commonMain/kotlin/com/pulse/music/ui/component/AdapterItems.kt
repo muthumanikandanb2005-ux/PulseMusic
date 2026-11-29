@@ -255,6 +255,14 @@ fun HomeItem(
                                     ),
                                 )
                             }, data = temp)
+                        } else if (browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RD")) {
+                            HomeItemContentPlaylist(onClick = {
+                                navController.navigate(
+                                    PlaylistDestination(
+                                        playlistId = browseId,
+                                    ),
+                                )
+                            }, data = temp)
                         } else {
                             HomeItemContentPlaylist(onClick = {
                                 navController.navigate(

@@ -5,29 +5,116 @@ import com.manikandan.data.parser.parseGenreObject
 import com.manikandan.data.parser.parseMixedContent
 import com.manikandan.data.parser.parseMoodsMomentObject
 import com.manikandan.data.parser.parseNewRelease
+import com.manikandan.domain.data.model.browse.artist.ResultPlaylist
+import com.manikandan.domain.data.model.home.Content
 import com.manikandan.domain.data.model.home.HomeItem
+import com.manikandan.domain.data.model.home.chart.Artists
 import com.manikandan.domain.data.model.home.chart.Chart
+import com.manikandan.domain.data.model.home.chart.ChartItemPlaylist
+import com.manikandan.domain.data.model.home.chart.ItemArtist
 import com.manikandan.domain.data.model.mood.Mood
 import com.manikandan.domain.data.model.mood.MoodItem
 import com.manikandan.domain.data.model.mood.MoodSection
 import com.manikandan.domain.data.model.mood.genre.GenreObject
 import com.manikandan.domain.data.model.mood.moodmoments.MoodsMomentObject
+import com.manikandan.domain.data.model.searchResult.songs.Album
+import com.manikandan.domain.data.model.searchResult.songs.Artist
+import com.manikandan.domain.data.model.searchResult.songs.Thumbnail
 import com.manikandan.domain.manager.DataStoreManager
 import com.manikandan.domain.repository.HomeRepository
 import com.manikandan.common.SUPPORTED_MUSIC_LANGUAGE
 import com.manikandan.domain.utils.Resource
 import com.manikandan.kotlinytmusicscraper.YouTube
+import com.manikandan.kotlinytmusicscraper.models.YouTubeLocale
 import com.manikandan.logger.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+
+@Serializable
+private data class CachedThumbnailDto(
+    val height: Int = 0,
+    val url: String = "",
+    val width: Int = 0,
+)
+
+@Serializable
+private data class CachedArtistDto(
+    val id: String? = null,
+    val name: String = "",
+)
+
+@Serializable
+private data class CachedHomeContentDto(
+    val albumId: String? = null,
+    val albumName: String? = null,
+    val artists: List<CachedArtistDto> = emptyList(),
+    val description: String? = null,
+    val isExplicit: Boolean? = null,
+    val playlistId: String? = null,
+    val browseId: String? = null,
+    val thumbnails: List<CachedThumbnailDto> = emptyList(),
+    val title: String = "",
+    val videoId: String? = null,
+    val views: String? = null,
+    val durationSeconds: Int? = null,
+    val radio: String? = null,
+    val videoType: String? = null,
+)
+
+@Serializable
+private data class CachedHomeItemDto(
+    val contents: List<CachedHomeContentDto> = emptyList(),
+    val title: String = "",
+    val subtitle: String? = null,
+    val thumbnail: List<CachedThumbnailDto>? = null,
+    val channelId: String? = null,
+)
+
+@Serializable
+private data class CachedHomeFeedDto(
+    val continueParam: String? = null,
+    val items: List<CachedHomeItemDto> = emptyList(),
+)
+
+@Serializable
+private data class CachedChartArtistDto(
+    val browseId: String = "",
+    val rank: String = "",
+    val subscribers: String = "",
+    val thumbnails: List<CachedThumbnailDto> = emptyList(),
+    val title: String = "",
+    val trend: String = "",
+)
+
+@Serializable
+private data class CachedChartPlaylistDto(
+    val id: String = "",
+    val author: String = "",
+    val thumbnails: List<CachedThumbnailDto> = emptyList(),
+    val title: String = "",
+)
+
+@Serializable
+private data class CachedChartSectionDto(
+    val title: String = "",
+    val playlists: List<CachedChartPlaylistDto> = emptyList(),
+)
+
+@Serializable
+private data class CachedChartDto(
+    val artists: List<CachedChartArtistDto> = emptyList(),
+    val sections: List<CachedChartSectionDto> = emptyList(),
+)
 
 /**
  * One resolved category cover plus when it was fetched.
@@ -60,124 +147,269 @@ internal class HomeRepositoryImpl(
             ignoreUnknownKeys = true
         }
 
+    private suspend fun ensureYouTubeContextReady() {
+        if (youTube.visitorData.isNullOrBlank()) {
+            val storedVd = runCatching { dataStoreManager.visitorData.firstOrNull() }.getOrNull().orEmpty()
+            youTube.visitorData = storedVd.ifBlank { YouTube.DEFAULT_VISITOR_DATA }
+        }
+        if (youTube.cookie.isNullOrBlank()) {
+            val storedCookie = runCatching { dataStoreManager.cookie.firstOrNull() }.getOrNull().orEmpty()
+            if (storedCookie.isNotBlank()) {
+                youTube.cookie = storedCookie
+                runCatching { dataStoreManager.pageId.firstOrNull() }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                    youTube.pageId = it
+                }
+                runCatching { dataStoreManager.authUser.firstOrNull() }.getOrNull()?.let {
+                    youTube.authUser = it
+                }
+            }
+        }
+        val location = runCatching { dataStoreManager.location.firstOrNull() }.getOrNull().orEmpty()
+        val musicLanguage = runCatching { dataStoreManager.musicLanguage.firstOrNull() }.getOrNull().orEmpty()
+        val language = runCatching { dataStoreManager.language.firstOrNull() }.getOrNull().orEmpty()
+        if (location.isNotBlank() || musicLanguage.isNotBlank() || language.isNotBlank()) {
+            val effectiveHl =
+                if (musicLanguage.isNotBlank() && musicLanguage != "auto") {
+                    musicLanguage
+                } else if (language.length >= 2) {
+                    language.substring(0..1)
+                } else {
+                    youTube.locale.hl
+                }
+            val effectiveGl =
+                if (musicLanguage.isNotBlank() && musicLanguage != "auto") {
+                    SUPPORTED_MUSIC_LANGUAGE.getDefaultRegionForCode(musicLanguage) ?: location.ifBlank { youTube.locale.gl }
+                } else {
+                    location.ifBlank { youTube.locale.gl }
+                }
+            youTube.locale = YouTubeLocale(gl = effectiveGl, hl = effectiveHl)
+        }
+    }
+
+    private fun CachedThumbnailDto.toDomain() = Thumbnail(height = height, url = url, width = width)
+    private fun Thumbnail.toDto() = CachedThumbnailDto(height = height, url = url, width = width)
+
+    private fun CachedHomeItemDto.toDomain(): HomeItem =
+        HomeItem(
+            contents =
+                contents.map { c ->
+                    Content(
+                        album = if (c.albumId != null || c.albumName != null) Album(id = c.albumId.orEmpty(), name = c.albumName.orEmpty()) else null,
+                        artists = c.artists.map { Artist(id = it.id, name = it.name) },
+                        description = c.description,
+                        isExplicit = c.isExplicit,
+                        playlistId = c.playlistId,
+                        browseId = c.browseId,
+                        thumbnails = c.thumbnails.map { it.toDomain() },
+                        title = c.title,
+                        videoId = c.videoId,
+                        views = c.views,
+                        durationSeconds = c.durationSeconds,
+                        radio = c.radio,
+                        videoType = c.videoType,
+                    )
+                },
+            title = title,
+            subtitle = subtitle,
+            thumbnail = thumbnail?.map { it.toDomain() },
+            channelId = channelId,
+        )
+
+    private fun HomeItem.toDto(): CachedHomeItemDto =
+        CachedHomeItemDto(
+            contents =
+                contents.filterNotNull().map { c ->
+                    CachedHomeContentDto(
+                        albumId = c.album?.id,
+                        albumName = c.album?.name,
+                        artists = c.artists?.map { CachedArtistDto(id = it.id, name = it.name) } ?: emptyList(),
+                        description = c.description,
+                        isExplicit = c.isExplicit,
+                        playlistId = c.playlistId,
+                        browseId = c.browseId,
+                        thumbnails = c.thumbnails.map { it.toDto() },
+                        title = c.title,
+                        videoId = c.videoId,
+                        views = c.views,
+                        durationSeconds = c.durationSeconds,
+                        radio = c.radio,
+                        videoType = c.videoType,
+                    )
+                },
+            title = title,
+            subtitle = subtitle,
+            thumbnail = thumbnail?.map { it.toDto() },
+            channelId = channelId,
+        )
+
+    private fun CachedChartDto.toDomain(): Chart =
+        Chart(
+            artists =
+                Artists(
+                    itemArtists =
+                        ArrayList(
+                            artists.map { a ->
+                                ItemArtist(
+                                    browseId = a.browseId,
+                                    rank = a.rank,
+                                    subscribers = a.subscribers,
+                                    thumbnails = a.thumbnails.map { it.toDomain() },
+                                    title = a.title,
+                                    trend = a.trend,
+                                )
+                            },
+                        ),
+                    playlist = "",
+                ),
+            countries = null,
+            listChartItem =
+                sections.map { s ->
+                    ChartItemPlaylist(
+                        title = s.title,
+                        playlists =
+                            s.playlists.map { p ->
+                                ResultPlaylist(
+                                    id = p.id,
+                                    author = p.author,
+                                    thumbnails = p.thumbnails.map { it.toDomain() },
+                                    title = p.title,
+                                )
+                            },
+                    )
+                },
+        )
+
+    private fun Chart.toDto(): CachedChartDto =
+        CachedChartDto(
+            artists =
+                artists.itemArtists.map { a ->
+                    CachedChartArtistDto(
+                        browseId = a.browseId,
+                        rank = a.rank,
+                        subscribers = a.subscribers,
+                        thumbnails = a.thumbnails.map { it.toDto() },
+                        title = a.title,
+                        trend = a.trend,
+                    )
+                },
+            sections =
+                listChartItem.map { s ->
+                    CachedChartSectionDto(
+                        title = s.title,
+                        playlists =
+                            s.playlists.map { p ->
+                                CachedChartPlaylistDto(
+                                    id = p.id,
+                                    author = p.author,
+                                    thumbnails = p.thumbnails.map { it.toDto() },
+                                    title = p.title,
+                                )
+                            },
+                    )
+                },
+        )
+
     override fun getHomeData(
         params: String?,
         viewString: String,
         songString: String,
     ): Flow<Resource<Pair<String?, List<HomeItem>>>> =
         flow {
+            val cacheKey = "cache_yt_home_v1_${params ?: "all"}"
+            val cached =
+                runCatching {
+                    dataStoreManager.getString(cacheKey).firstOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { moodJson.decodeFromString<CachedHomeFeedDto>(it) }
+                        ?.let { dto -> dto.continueParam to dto.items.map { it.toDomain() } }
+                }.getOrNull()
+            if (cached != null && cached.second.isNotEmpty()) {
+                emit(Resource.Success(cached))
+            }
+
             runCatching {
-                val limit = dataStoreManager.homeLimit.first()
-                youTube
-                    .customQuery(browseId = "FEmusic_home", params = params)
+                ensureYouTubeContextReady()
+                dataStoreManager.homeLimit.first()
+                var homeResult = youTube.customQuery(browseId = "FEmusic_home", params = params)
+                if (homeResult.isFailure && !youTube.cookie.isNullOrBlank()) {
+                    // Fallback if stale session cookie breaks Home browse
+                    homeResult = youTube.customQuery(browseId = "FEmusic_home", params = params, setLogin = false)
+                }
+                homeResult
                     .onSuccess { result ->
-                        val list: ArrayList<HomeItem> = arrayListOf()
-                        if (result.contents
+                        val sectionList =
+                            result.contents
                                 ?.singleColumnBrowseResultsRenderer
                                 ?.tabs
-                                ?.get(
-                                    0,
-                                )?.tabRenderer
+                                ?.firstOrNull()
+                                ?.tabRenderer
                                 ?.content
                                 ?.sectionListRenderer
+                                ?: result.contents
+                                    ?.twoColumnBrowseResultsRenderer
+                                    ?.secondaryContents
+                                    ?.sectionListRenderer
+                                ?: result.contents?.sectionListRenderer
+
+                        val firstBasicHeader =
+                            sectionList
                                 ?.contents
-                                ?.get(
-                                    0,
-                                )?.musicCarouselShelfRenderer
+                                ?.firstOrNull()
+                                ?.musicCarouselShelfRenderer
                                 ?.header
                                 ?.musicCarouselShelfBasicHeaderRenderer
+                        val accountName =
+                            firstBasicHeader
                                 ?.strapline
                                 ?.runs
-                                ?.get(
-                                    0,
-                                )?.text != null
-                        ) {
-                            val accountName =
-                                result.contents
-                                    ?.singleColumnBrowseResultsRenderer
-                                    ?.tabs
-                                    ?.get(
-                                        0,
-                                    )?.tabRenderer
-                                    ?.content
-                                    ?.sectionListRenderer
-                                    ?.contents
-                                    ?.get(
-                                        0,
-                                    )?.musicCarouselShelfRenderer
-                                    ?.header
-                                    ?.musicCarouselShelfBasicHeaderRenderer
-                                    ?.strapline
-                                    ?.runs
-                                    ?.get(
-                                        0,
-                                    )?.text ?: ""
-                            val accountThumbUrl =
-                                result.contents
-                                    ?.singleColumnBrowseResultsRenderer
-                                    ?.tabs
-                                    ?.get(
-                                        0,
-                                    )?.tabRenderer
-                                    ?.content
-                                    ?.sectionListRenderer
-                                    ?.contents
-                                    ?.get(
-                                        0,
-                                    )?.musicCarouselShelfRenderer
-                                    ?.header
-                                    ?.musicCarouselShelfBasicHeaderRenderer
-                                    ?.thumbnail
-                                    ?.musicThumbnailRenderer
-                                    ?.thumbnail
-                                    ?.thumbnails
-                                    ?.get(
-                                        0,
-                                    )?.url
-                                    ?.replace("s88", "s352") ?: ""
-                            if (accountName != "" && accountThumbUrl != "") {
-                                dataStoreManager.putString("AccountName", accountName)
-                                dataStoreManager.putString("AccountThumbUrl", accountThumbUrl)
-                            }
+                                ?.firstOrNull()
+                                ?.text
+                                .orEmpty()
+                        val accountThumbUrl =
+                            firstBasicHeader
+                                ?.thumbnail
+                                ?.musicThumbnailRenderer
+                                ?.thumbnail
+                                ?.thumbnails
+                                ?.firstOrNull()
+                                ?.url
+                                ?.replace("s88", "s352")
+                                .orEmpty()
+                        if (accountName.isNotEmpty() && accountThumbUrl.isNotEmpty()) {
+                            dataStoreManager.putString("AccountName", accountName)
+                            dataStoreManager.putString("AccountThumbUrl", accountThumbUrl)
                         }
+
                         val continueParam =
-                            result.contents
-                                ?.singleColumnBrowseResultsRenderer
-                                ?.tabs
-                                ?.get(
-                                    0,
-                                )?.tabRenderer
-                                ?.content
-                                ?.sectionListRenderer
+                            sectionList
                                 ?.continuations
-                                ?.get(
-                                    0,
-                                )?.nextContinuationData
+                                ?.firstOrNull()
+                                ?.nextContinuationData
                                 ?.continuation
-                        val data =
-                            result.contents
-                                ?.singleColumnBrowseResultsRenderer
-                                ?.tabs
-                                ?.get(
-                                    0,
-                                )?.tabRenderer
-                                ?.content
-                                ?.sectionListRenderer
-                                ?.contents
-                        list.addAll(
-                            parseMixedContent(
-                                data,
-                                viewString,
-                                songString,
-                            ),
-                        )
-                        Logger.d("Repository", "List size: ${list.size}")
-                        emit(Resource.Success(continueParam to list.toList()))
+                        val parsed = parseMixedContent(sectionList?.contents, viewString, songString)
+                        Logger.d("Repository", "List size: ${parsed.size}")
+                        if (parsed.isNotEmpty()) {
+                            runCatching {
+                                dataStoreManager.putString(
+                                    cacheKey,
+                                    moodJson.encodeToString(CachedHomeFeedDto(continueParam, parsed.map { it.toDto() })),
+                                )
+                            }
+                            if (cached == null || cached.second != parsed || cached.first != continueParam) {
+                                emit(Resource.Success(continueParam to parsed))
+                            }
+                        } else if (cached == null || cached.second.isEmpty()) {
+                            emit(Resource.Success(continueParam to parsed))
+                        }
                     }.onFailure { error ->
-                        emit(Resource.Error<Pair<String?, List<HomeItem>>>(error.message.toString()))
+                        if (cached == null || cached.second.isEmpty()) {
+                            emit(Resource.Error<Pair<String?, List<HomeItem>>>(error.message.toString()))
+                        }
                     }
             }.onFailure { e ->
-                emit(Resource.Error<Pair<String?, List<HomeItem>>>(e.message ?: "Network error"))
+                if (cached == null || cached.second.isEmpty()) {
+                    emit(Resource.Error<Pair<String?, List<HomeItem>>>(e.message ?: "Network error"))
+                }
             }
         }.flowOn(Dispatchers.IO)
 
@@ -187,6 +419,7 @@ internal class HomeRepositoryImpl(
         songString: String
     ): Flow<Resource<Pair<String?, List<HomeItem>>>> = flow {
         runCatching {
+            ensureYouTubeContextReady()
             youTube
                 .customQuery(browseId = "", continuation = continueParam)
                 .onSuccess { response ->
@@ -194,9 +427,8 @@ internal class HomeRepositoryImpl(
                         response.continuationContents
                             ?.sectionListContinuation
                             ?.continuations
-                            ?.get(
-                                0,
-                            )?.nextContinuationData
+                            ?.firstOrNull()
+                            ?.nextContinuationData
                             ?.continuation
                     Logger.d("Repository", "continueParam: $continueParam")
                     val dataContinue =
@@ -221,22 +453,62 @@ internal class HomeRepositoryImpl(
         musicVideoString: String,
     ): Flow<Resource<List<HomeItem>>> =
         flow {
+            val cacheKey = "cache_yt_new_release_v1"
+            val cached =
+                runCatching {
+                    dataStoreManager.getString(cacheKey).firstOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { moodJson.decodeFromString<List<CachedHomeItemDto>>(it) }
+                        ?.map { it.toDomain() }
+                }.getOrNull()
+            if (!cached.isNullOrEmpty()) {
+                emit(Resource.Success(cached))
+            }
             runCatching {
+                ensureYouTubeContextReady()
                 youTube
                     .newRelease()
                     .onSuccess { result ->
-                        emit(Resource.Success<List<HomeItem>>(parseNewRelease(result, newReleaseString, musicVideoString)))
+                        val parsed = parseNewRelease(result, newReleaseString, musicVideoString)
+                        if (parsed.isNotEmpty()) {
+                            runCatching {
+                                dataStoreManager.putString(
+                                    cacheKey,
+                                    moodJson.encodeToString(parsed.map { it.toDto() }),
+                                )
+                            }
+                            if (cached != parsed) {
+                                emit(Resource.Success<List<HomeItem>>(parsed))
+                            }
+                        } else if (cached.isNullOrEmpty()) {
+                            emit(Resource.Success<List<HomeItem>>(parsed))
+                        }
                     }.onFailure { error ->
-                        emit(Resource.Error<List<HomeItem>>(error.message.toString()))
+                        if (cached.isNullOrEmpty()) {
+                            emit(Resource.Error<List<HomeItem>>(error.message.toString()))
+                        }
                     }
             }.onFailure { e ->
-                emit(Resource.Error<List<HomeItem>>(e.message ?: "Network error"))
+                if (cached.isNullOrEmpty()) {
+                    emit(Resource.Error<List<HomeItem>>(e.message ?: "Network error"))
+                }
             }
         }.flowOn(Dispatchers.IO)
 
     override fun getChartData(countryCode: String): Flow<Resource<Chart>> =
         flow {
+            val cacheKey = "cache_yt_chart_v1_$countryCode"
+            val cached =
+                runCatching {
+                    dataStoreManager.getString(cacheKey).firstOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { moodJson.decodeFromString<CachedChartDto>(it).toDomain() }
+                }.getOrNull()
+            if (cached != null && (cached.listChartItem.isNotEmpty() || cached.artists.itemArtists.isNotEmpty())) {
+                emit(Resource.Success(cached))
+            }
             runCatching {
+                ensureYouTubeContextReady()
                 val musicLang = runCatching { dataStoreManager.musicLanguage.first() }.getOrDefault("auto")
                 val langRegion = SUPPORTED_MUSIC_LANGUAGE.getDefaultRegionForCode(musicLang)
                 val effectiveCountry = if (countryCode == "ZZ" || countryCode.isEmpty()) {
@@ -251,22 +523,35 @@ internal class HomeRepositoryImpl(
                             result.contents
                                 ?.singleColumnBrowseResultsRenderer
                                 ?.tabs
-                                ?.get(
-                                    0,
-                                )?.tabRenderer
+                                ?.firstOrNull()
+                                ?.tabRenderer
                                 ?.content
                                 ?.sectionListRenderer
+                                ?: result.contents
+                                    ?.twoColumnBrowseResultsRenderer
+                                    ?.secondaryContents
+                                    ?.sectionListRenderer
+                                ?: result.contents?.sectionListRenderer
                         val chart = parseChart(data)
                         if (chart != null) {
-                            emit(Resource.Success<Chart>(chart))
-                        } else {
+                            runCatching {
+                                dataStoreManager.putString(cacheKey, moodJson.encodeToString(chart.toDto()))
+                            }
+                            if (cached != chart) {
+                                emit(Resource.Success<Chart>(chart))
+                            }
+                        } else if (cached == null) {
                             emit(Resource.Error<Chart>("Error"))
                         }
                     }.onFailure { error ->
-                        emit(Resource.Error<Chart>(error.message.toString()))
+                        if (cached == null) {
+                            emit(Resource.Error<Chart>(error.message.toString()))
+                        }
                     }
             }.onFailure { e ->
-                emit(Resource.Error<Chart>(e.message ?: "Network error"))
+                if (cached == null) {
+                    emit(Resource.Error<Chart>(e.message ?: "Network error"))
+                }
             }
         }.flowOn(Dispatchers.IO)
 

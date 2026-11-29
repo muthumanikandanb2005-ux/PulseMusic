@@ -239,43 +239,53 @@ class LibraryViewModel(
         }
     }
 
+    private var ytPlaylistJob: kotlinx.coroutines.Job? = null
+    private var spotifyPlaylistJob: kotlinx.coroutines.Job? = null
+    private var ytMixJob: kotlinx.coroutines.Job? = null
+
     fun getYouTubePlaylist() {
         if (_youTubePlaylist.value.data.isNullOrEmpty()) {
             _youTubePlaylist.value = LocalResource.Loading()
         }
-        viewModelScope.launch {
-            playlistRepository.getLibraryPlaylist().collect { data ->
-                if (!data.isNullOrEmpty() || _youTubePlaylist.value.data.isNullOrEmpty()) {
-                    _youTubePlaylist.value = LocalResource.Success(data ?: emptyList())
+        ytPlaylistJob?.cancel()
+        ytPlaylistJob =
+            viewModelScope.launch {
+                playlistRepository.getLibraryPlaylist().collect { data ->
+                    if (!data.isNullOrEmpty() || _youTubePlaylist.value.data.isNullOrEmpty()) {
+                        _youTubePlaylist.value = LocalResource.Success(data ?: emptyList())
+                    }
                 }
             }
-        }
     }
 
     fun getSpotifyPlaylists() {
         if (_spotifyPlaylists.value.data.isNullOrEmpty()) {
             _spotifyPlaylists.value = LocalResource.Loading()
         }
-        viewModelScope.launch {
-            playlistRepository.getSpotifyPlaylists().collect { data ->
-                if (!data.isNullOrEmpty() || _spotifyPlaylists.value.data.isNullOrEmpty()) {
-                    _spotifyPlaylists.value = LocalResource.Success(data ?: emptyList())
+        spotifyPlaylistJob?.cancel()
+        spotifyPlaylistJob =
+            viewModelScope.launch {
+                playlistRepository.getSpotifyPlaylists().collect { data ->
+                    if (!data.isNullOrEmpty() || _spotifyPlaylists.value.data.isNullOrEmpty()) {
+                        _spotifyPlaylists.value = LocalResource.Success(data ?: emptyList())
+                    }
                 }
             }
-        }
     }
 
     fun getYouTubeMixedForYou() {
         if (_youTubeMixForYou.value.data.isNullOrEmpty()) {
             _youTubeMixForYou.value = LocalResource.Loading()
         }
-        viewModelScope.launch {
-            playlistRepository.getMixedForYou().collect { data ->
-                if (!data.isNullOrEmpty() || _youTubeMixForYou.value.data.isNullOrEmpty()) {
-                    _youTubeMixForYou.value = LocalResource.Success(data ?: emptyList())
+        ytMixJob?.cancel()
+        ytMixJob =
+            viewModelScope.launch {
+                playlistRepository.getMixedForYou().collect { data ->
+                    if (!data.isNullOrEmpty() || _youTubeMixForYou.value.data.isNullOrEmpty()) {
+                        _youTubeMixForYou.value = LocalResource.Success(data ?: emptyList())
+                    }
                 }
             }
-        }
     }
 
     fun getYouTubeLoggedIn(): Boolean = runBlocking { dataStoreManager.loggedIn.first() } == DataStoreManager.TRUE

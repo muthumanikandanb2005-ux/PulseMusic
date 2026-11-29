@@ -580,20 +580,36 @@ class HomeViewModel(
 
     private fun isBollywoodOrVideoShelf(shelfTitle: String, musicLang: String = musicStreamingLanguage): Boolean {
         val lower = shelfTitle.lowercase()
-        val hasBollywood = if (musicLang != "hi") lower.contains("bollywood") else false
-        return hasBollywood || lower.contains("video") || lower.contains("music video")
+        val hasBollywood = if (musicLang != "auto" && musicLang != "hi") lower.contains("bollywood") else false
+        return hasBollywood || lower.contains("music video") || lower == "videos"
+    }
+
+    private fun isQuickPicksHomeShelf(item: HomeItem): Boolean {
+        val lower = item.title.lowercase().trim()
+        if (lower in setOf("quick picks", "top picks", "song mixes", "விரைவுத் தேர்வுகள்", "गानों के मिक्स") ||
+            lower.contains("quick pick") ||
+            lower.contains("top pick")
+        ) {
+            return true
+        }
+        val tracksCount = item.contents.count { it?.videoId?.isNotBlank() == true }
+        val playlistsCount = item.contents.count { it?.playlistId != null }
+        return tracksCount >= 4 && playlistsCount == 0
     }
 
     private fun filterCleanHomeItems(items: List<HomeItem>): List<HomeItem> {
         return items.mapNotNull { item ->
-            if (isBollywoodOrVideoShelf(item.title)) {
+            if (isQuickPicksHomeShelf(item)) {
+                val valid = item.contents.filterNotNull().filter { it.title.isNotBlank() }
+                if (valid.isEmpty()) null else item.copy(contents = valid)
+            } else if (isBollywoodOrVideoShelf(item.title)) {
                 null
             } else {
                 val filteredContents = item.contents.filterNotNull().filter { content ->
                     !isBollywoodOrVideo(content)
                 }
                 if (filteredContents.isEmpty()) {
-                    null
+                    item.contents.filterNotNull().takeIf { it.isNotEmpty() }?.let { item.copy(contents = it) }
                 } else {
                     item.copy(contents = filteredContents)
                 }
@@ -604,15 +620,13 @@ class HomeViewModel(
     private fun filterCleanChart(chart: Chart?): Chart? {
         if (chart == null) return null
         val filteredPlaylists = chart.listChartItem.mapNotNull { item ->
-            if (isBollywoodOrVideoShelf(item.title)) {
-                null
-            } else {
-                val cleanPlaylists = item.playlists.filter { playlist ->
-                    val pTitle = playlist.title.lowercase()
-                    !pTitle.contains("bollywood") && !pTitle.contains("video")
+            val cleanPlaylists =
+                if (musicStreamingLanguage != "auto" && musicStreamingLanguage != "hi") {
+                    item.playlists.filterNotNull().filterNot { it.title.lowercase().contains("bollywood") }
+                } else {
+                    item.playlists
                 }
-                if (cleanPlaylists.isEmpty()) null else item.copy(playlists = cleanPlaylists)
-            }
+            if (cleanPlaylists.isEmpty()) null else item.copy(playlists = cleanPlaylists)
         }
         return chart.copy(listChartItem = filteredPlaylists)
     }

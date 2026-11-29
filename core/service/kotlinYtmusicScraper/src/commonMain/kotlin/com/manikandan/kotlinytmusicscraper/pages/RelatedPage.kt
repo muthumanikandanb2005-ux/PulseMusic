@@ -47,7 +47,7 @@ data class RelatedPage(
                                 name = it.text,
                                 id = it.navigationEndpoint?.browseEndpoint?.browseId,
                             )
-                        } ?: return null,
+                        }.orEmpty(),
                 album =
                     renderer.flexColumns
                         .getOrNull(2)
@@ -56,15 +56,18 @@ data class RelatedPage(
                         ?.runs
                         ?.firstOrNull()
                         ?.let {
-                            Album(
-                                name = it.text,
-                                id = it.navigationEndpoint?.browseEndpoint?.browseId ?: return null,
-                            )
+                            it.navigationEndpoint?.browseEndpoint?.browseId?.let { albumId ->
+                                Album(
+                                    name = it.text,
+                                    id = albumId,
+                                )
+                            }
                         },
                 duration = null,
                 thumbnail =
                     renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
-                        ?: return null,
+                        ?: renderer.thumbnail?.croppedSquareThumbnailRenderer?.getThumbnailUrl()
+                        ?: "",
                 explicit =
                     renderer.badges?.find {
                         it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"

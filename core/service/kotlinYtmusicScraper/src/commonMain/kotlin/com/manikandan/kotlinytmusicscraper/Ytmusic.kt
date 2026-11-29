@@ -26,19 +26,16 @@ import com.manikandan.kotlinytmusicscraper.models.response.DownloadProgress
 import com.manikandan.kotlinytmusicscraper.models.response.RemoteConfig
 import com.manikandan.kotlinytmusicscraper.utils.parseCookieString
 import com.manikandan.kotlinytmusicscraper.utils.sha1
-import com.manikandan.ktorext.curl.CurlLogger
 import com.manikandan.ktorext.encoding.brotli
 import com.manikandan.ktorext.getEngine
 import com.manikandan.logger.Logger
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.ProxyConfig
 import io.ktor.client.plugins.HttpRedirect
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.compression.ContentEncoding
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
-import io.ktor.client.plugins.logging.DEFAULT
-import io.ktor.client.plugins.logging.LogLevel
-import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
@@ -120,6 +117,11 @@ class Ytmusic {
     private fun getUpdateClient(): HttpClient =
         updateClient ?: HttpClient(getEngine()) {
             expectSuccess = false
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10_000
+                socketTimeoutMillis = 15_000
+                requestTimeoutMillis = 20_000
+            }
             install(HttpRedirect) {
                 checkHttpMethod = false
                 allowHttpsDowngrade = true
@@ -182,16 +184,14 @@ class Ytmusic {
     private fun createClient() =
         HttpClient(getEngine()) {
             expectSuccess = false
-            install(CurlLogger) {
-                logger = { Logger.d(TAG, it) }
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10_000
+                socketTimeoutMillis = 15_000
+                requestTimeoutMillis = 20_000
             }
             install(HttpRedirect) {
                 checkHttpMethod = false
                 allowHttpsDowngrade = true
-            }
-            install(Logging) {
-                logger = io.ktor.client.plugins.logging.Logger.DEFAULT
-                level = LogLevel.ALL
             }
             install(ContentNegotiation) {
                 protobuf()

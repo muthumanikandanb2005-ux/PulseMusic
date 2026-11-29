@@ -737,7 +737,10 @@ class YouTube {
      * @param playlistId the playlistId
      * @return a [Result]<[PlaylistPage]> object
      */
-    suspend fun playlist(playlistId: String): Result<PlaylistPage> =
+    suspend fun playlist(
+        playlistId: String,
+        setLogin: Boolean = true,
+    ): Result<PlaylistPage> =
         runCatching {
             val browseId = normalizePlaylistBrowseId(playlistId)
             val response =
@@ -745,7 +748,7 @@ class YouTube {
                     .browse(
                         client = WEB_REMIX,
                         browseId = browseId,
-                        setLogin = true,
+                        setLogin = setLogin,
                     ).body<BrowseResponse>()
             val responsiveHeader =
                 response.header?.musicEditablePlaylistDetailHeaderRenderer?.header?.musicResponsiveHeaderRenderer
@@ -825,14 +828,23 @@ class YouTube {
                         continuation = continuation,
                         setLogin = true,
                     ).body<BrowseResponse>()
+            val songs =
+                response.fromPlaylistContinuationToTracks().ifEmpty {
+                    response.continuationContents
+                        ?.musicPlaylistShelfContinuation
+                        ?.contents
+                        ?.mapNotNull {
+                            PlaylistPage.fromMusicResponsiveListItemRenderer(it.musicResponsiveListItemRenderer)
+                        }.orEmpty()
+                }
             PlaylistContinuationPage(
-                songs =
-                    response.continuationContents?.musicPlaylistShelfContinuation?.contents?.mapNotNull {
-                        PlaylistPage.fromMusicResponsiveListItemRenderer(it.musicResponsiveListItemRenderer)
-                    }!!,
+                songs = songs,
                 continuation =
-                    response.continuationContents.musicPlaylistShelfContinuation.continuations
-                        ?.getContinuation(),
+                    response.getContinuePlaylistContinuation()
+                        ?: response.continuationContents
+                            ?.musicPlaylistShelfContinuation
+                            ?.continuations
+                            ?.getContinuation(),
             )
         }
 
@@ -1517,14 +1529,12 @@ class YouTube {
 
     suspend fun nextYouTubePlaylists(continuation: String): Result<Pair<List<MusicTwoRowItemRenderer>, String?>> =
         runCatching {
-            val res =
+            val response =
                 ytMusic
                     .nextCtoken(
                         WEB_REMIX,
                         continuation,
-                    )
-            Logger.d(TAG, "Next Playlists ${res.bodyAsText()}")
-            val response = res.body<BrowseResponse>()
+                    ).body<BrowseResponse>()
             val gridItems =
                 response.continuationContents
                     ?.gridContinuation

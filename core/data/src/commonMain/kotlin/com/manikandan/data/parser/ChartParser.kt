@@ -14,57 +14,56 @@ internal fun parseChart(data: SectionListRenderer?): Chart? {
     val listItemPlaylist: ArrayList<ChartItemPlaylist> = arrayListOf()
     content.forEach {
         val contents = it.musicCarouselShelfRenderer?.contents ?: return@forEach
-        if (contents
+        val firstBrowseEndpoint =
+            contents
                 .firstOrNull()
                 ?.musicResponsiveListItemRenderer
                 ?.navigationEndpoint
                 ?.browseEndpoint
+        if (firstBrowseEndpoint
                 ?.browseEndpointContextSupportedConfigs
                 ?.browseEndpointContextMusicConfig
-                ?.pageType ==
-            "MUSIC_PAGE_TYPE_ARTIST"
+                ?.pageType == "MUSIC_PAGE_TYPE_ARTIST" ||
+            firstBrowseEndpoint?.browseId?.startsWith("UC") == true
         ) {
             parseArtistChart(contents)?.let { listArtistItem.addAll(it) }
         } else {
-            listItemPlaylist.add(
-                ChartItemPlaylist(
-                    title =
-                        it.musicCarouselShelfRenderer
-                            ?.header
-                            ?.musicCarouselShelfBasicHeaderRenderer
-                            ?.title
-                            ?.runs
-                            ?.firstOrNull()
-                            ?.text ?: "",
-                    playlists =
-                        contents.map { contentItem ->
-                            ResultPlaylist(
-                                id =
-                                    contentItem.musicTwoRowItemRenderer
-                                        ?.navigationEndpoint
-                                        ?.browseEndpoint
-                                        ?.browseId ?: return null,
-                                thumbnails =
-                                    contentItem.musicTwoRowItemRenderer
-                                        ?.thumbnailRenderer
-                                        ?.musicThumbnailRenderer
-                                        ?.thumbnail
-                                        ?.thumbnails
-                                        ?.toListThumbnail() ?: emptyList(),
-                                title =
-                                    contentItem.musicTwoRowItemRenderer
-                                        ?.title
-                                        ?.runs
-                                        ?.firstOrNull()
-                                        ?.text ?: "",
-                                author =
-                                    contentItem.musicTwoRowItemRenderer?.subtitle?.runs?.joinToString(
-                                        separator = " ",
-                                    ) { it.text } ?: "",
-                            )
-                        },
-                ),
-            )
+            val mappedPlaylists =
+                contents.mapNotNull { contentItem ->
+                    val renderer = contentItem.musicTwoRowItemRenderer ?: return@mapNotNull null
+                    val id = renderer.navigationEndpoint.browseEndpoint?.browseId ?: return@mapNotNull null
+                    ResultPlaylist(
+                        id = id,
+                        thumbnails =
+                            renderer.thumbnailRenderer
+                                .musicThumbnailRenderer
+                                ?.thumbnail
+                                ?.thumbnails
+                                ?.toListThumbnail()
+                                ?: emptyList(),
+                        title = renderer.title.runs?.firstOrNull()?.text ?: "",
+                        author =
+                            renderer.subtitle
+                                ?.runs
+                                ?.joinToString(separator = " ") { it.text }
+                                ?: "",
+                    )
+                }
+            if (mappedPlaylists.isNotEmpty()) {
+                listItemPlaylist.add(
+                    ChartItemPlaylist(
+                        title =
+                            it.musicCarouselShelfRenderer
+                                ?.header
+                                ?.musicCarouselShelfBasicHeaderRenderer
+                                ?.title
+                                ?.runs
+                                ?.firstOrNull()
+                                ?.text ?: "",
+                        playlists = mappedPlaylists,
+                    ),
+                )
+            }
         }
     }
     return Chart(
@@ -80,35 +79,30 @@ internal fun parseArtistChart(contents: List<MusicCarouselShelfRenderer.Content>
         for (i in contents.indices) {
             val content = contents[i]
             if (content.musicResponsiveListItemRenderer != null) {
+                val renderer = content.musicResponsiveListItemRenderer ?: continue
                 val title =
-                    content.musicResponsiveListItemRenderer
-                        ?.flexColumns
-                        ?.get(0)
+                    renderer.flexColumns
+                        .firstOrNull()
                         ?.musicResponsiveListItemFlexColumnRenderer
                         ?.text
                         ?.runs
-                        ?.get(
-                            0,
-                        )?.text
+                        ?.firstOrNull()
+                        ?.text
                 val subscriber =
-                    content.musicResponsiveListItemRenderer
-                        ?.flexColumns
-                        ?.get(1)
+                    renderer.flexColumns
+                        .getOrNull(1)
                         ?.musicResponsiveListItemFlexColumnRenderer
                         ?.text
                         ?.runs
-                        ?.get(
-                            0,
-                        )?.text
+                        ?.firstOrNull()
+                        ?.text
                 val thumbnails =
-                    content.musicResponsiveListItemRenderer
-                        ?.thumbnail
+                    renderer.thumbnail
                         ?.musicThumbnailRenderer
                         ?.thumbnail
                         ?.thumbnails
                 val artistId =
-                    content.musicResponsiveListItemRenderer
-                        ?.navigationEndpoint
+                    renderer.navigationEndpoint
                         ?.browseEndpoint
                         ?.browseId
                 artists.add(

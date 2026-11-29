@@ -485,6 +485,21 @@ fun HomeScreen(
                         )
                         return@Crossfade
                     }
+                    val quickPicksLabel = stringResource(Res.string.quick_picks)
+                    val quickPicksIndex =
+                        remember(homeData, quickPicksLabel) {
+                            homeData.indexOfFirst { sec ->
+                                val lower = sec.title.lowercase().trim()
+                                lower == quickPicksLabel.lowercase().trim() ||
+                                    lower in setOf("quick picks", "top picks", "song mixes", "விரைவுத் தேர்வுகள்", "गानों के मिक्स") ||
+                                    lower.contains("quick pick") ||
+                                    lower.contains("top pick")
+                            }.takeIf { it >= 0 }
+                                ?: homeData.indexOfFirst { sec ->
+                                    sec.contents.count { it?.videoId?.isNotBlank() == true } >= 4 &&
+                                        sec.contents.none { it?.playlistId != null }
+                                }
+                        }
                     LazyColumn(
                         state = scrollState,
                         modifier = Modifier.pixelVerticalOverscroll(),
@@ -549,7 +564,7 @@ fun HomeScreen(
                         itemsIndexed(
                             items = homeData,
                             key = { index, item -> "home_sec_${index}_${item.title.orEmpty()}" },
-                            contentType = { _, item -> item.title ?: "section" },
+                            contentType = { index, item -> if (index == quickPicksIndex) "quick_picks" else item.title ?: "section" },
                         ) { index, item ->
                             Box {
                                 if (index == 0) {
@@ -654,46 +669,28 @@ fun HomeScreen(
                                             Spacer(Modifier.height(12.dp))
                                         }
                                     }
-                                    if (item.title == stringResource(Res.string.quick_picks)) {
-                                        AnimatedVisibility(
-                                            visible =
-                                                homeData.find {
-                                                    it.title ==
-                                                        stringResource(
-                                                            Res.string.quick_picks,
-                                                        )
-                                                } != null,
-                                        ) {
-                                            QuickPicks(
-                                                homeItem =
-                                                    (
-                                                        homeData.find {
-                                                            it.title ==
-                                                                stringResource(
-                                                                    Res.string.quick_picks,
-                                                                )
-                                                        } ?: return@AnimatedVisibility
-                                                    ).let { content ->
-                                                        content.copy(
-                                                            contents =
-                                                                content.contents.mapNotNull { ct ->
-                                                                    ct?.copy(
-                                                                        artists =
-                                                                            ct.artists?.let { art ->
-                                                                                if (art.size > 1) {
-                                                                                    art.dropLast(1)
-                                                                                } else {
-                                                                                    art
-                                                                                }
-                                                                            },
-                                                                    )
-                                                                },
-                                                        )
-                                                    },
-                                                navController = navController,
-                                                viewModel = viewModel,
-                                            )
-                                        }
+                                    if (index == quickPicksIndex) {
+                                        QuickPicks(
+                                            homeItem =
+                                                item.copy(
+                                                    contents =
+                                                        item.contents.mapNotNull { ct ->
+                                                            ct?.copy(
+                                                                artists =
+                                                                    ct.artists?.let { art ->
+                                                                        val tail = art.lastOrNull()
+                                                                        if (art.size > 1 && tail?.id == null && tail?.name?.contains(Regex("\\d")) == true) {
+                                                                            art.dropLast(1)
+                                                                        } else {
+                                                                            art
+                                                                        }
+                                                                    },
+                                                            )
+                                                        },
+                                                ),
+                                            navController = navController,
+                                            viewModel = viewModel,
+                                        )
                                     } else {
                                         HomeItem(
                                             navController = navController,

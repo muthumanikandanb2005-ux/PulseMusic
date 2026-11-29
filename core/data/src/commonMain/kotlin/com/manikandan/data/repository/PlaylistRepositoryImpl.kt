@@ -94,6 +94,39 @@ private data class CachedRecentTrackDto(
     val durationSeconds: Int = 0,
 )
 
+@Serializable
+private data class CachedWatchEndpointDto(
+    val videoId: String? = null,
+    val playlistId: String? = null,
+    val params: String? = null,
+)
+
+@Serializable
+private data class CachedPlaylistBrowseDto(
+    val authorId: String = "",
+    val authorName: String = "",
+    val description: String? = null,
+    val duration: String = "",
+    val durationSeconds: Int = 0,
+    val id: String = "",
+    val privacy: String = "PUBLIC",
+    val thumbnails: List<CachedThumbnailItemDto> = emptyList(),
+    val title: String = "",
+    val trackCount: Int = 0,
+    val tracks: List<Track> = emptyList(),
+    val year: String = "",
+    val shuffleEndpoint: CachedWatchEndpointDto? = null,
+    val radioEndpoint: CachedWatchEndpointDto? = null,
+    val continuation: String? = null,
+)
+
+@Serializable
+private data class CachedThumbnailItemDto(
+    val height: Int = 0,
+    val width: Int = 0,
+    val url: String = "",
+)
+
 internal class PlaylistRepositoryImpl(
     private val dataStoreManager: DataStoreManager,
     private val localDataSource: LocalDataSource,
@@ -373,6 +406,10 @@ internal class PlaylistRepositoryImpl(
         }
 
     private suspend fun ensureYouTubeAuthHydrated() {
+        if (youTube.visitorData.isNullOrBlank()) {
+            val storedVd = runCatching { dataStoreManager.visitorData.firstOrNull() }.getOrNull().orEmpty()
+            youTube.visitorData = storedVd.ifBlank { YouTube.DEFAULT_VISITOR_DATA }
+        }
         if (!youTube.cookie.isNullOrBlank()) return
         val storedCookie = runCatching { dataStoreManager.cookie.first() }.getOrDefault("")
         if (storedCookie.isNotBlank()) {
@@ -392,6 +429,116 @@ internal class PlaylistRepositoryImpl(
                     youTube.authUser = acc.authUser
                 }
             }
+        }
+    }
+
+    private suspend fun queryPlaylistWithFallback(browseId: String): Result<BrowseResponse> {
+        val authed = youTube.customQuery(browseId = browseId, setLogin = true)
+        val authedBody = authed.getOrNull()
+        val hasAuthedTracks = authedBody != null && !extractPlaylistShelfContents(authedBody).isNullOrEmpty()
+        if (hasAuthedTracks) return authed
+
+        if (!browseId.startsWith("FEmusic") && !youTube.cookie.isNullOrBlank()) {
+            val anon = youTube.customQuery(browseId = browseId, setLogin = false)
+            val anonBody = anon.getOrNull()
+            if (anonBody != null && !extractPlaylistShelfContents(anonBody).isNullOrEmpty()) {
+                return anon
+            }
+            if (authed.isFailure && anon.isSuccess) return anon
+        }
+        return authed
+    }
+
+    private suspend fun loadCachedPlaylistBrowse(playlistId: String): Pair<PlaylistBrowse, String?>? =
+        runCatching {
+            val cleanId = playlistId.removePrefix("VL")
+            val raw =
+                dataStoreManager.getString("${CACHE_YT_PLAYLIST_BROWSE_PREFIX}$cleanId").firstOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: return@runCatching null
+            val dto = cacheJson.decodeFromString<CachedPlaylistBrowseDto>(raw)
+            if (dto.tracks.isEmpty() && dto.title.isBlank()) return@runCatching null
+            val browse =
+                PlaylistBrowse(
+                    author = Author(id = dto.authorId, name = dto.authorName),
+                    description = dto.description,
+                    duration = dto.duration,
+                    durationSeconds = dto.durationSeconds,
+                    id = dto.id.ifBlank { cleanId },
+                    privacy = dto.privacy,
+                    thumbnails =
+                        dto.thumbnails.map {
+                            Thumbnail(
+                                height = it.height,
+                                width = it.width,
+                                url = upgradeArtworkUrl(it.url) ?: it.url,
+                            )
+                        },
+                    title = dto.title,
+                    trackCount = dto.trackCount,
+                    tracks = dto.tracks,
+                    year = dto.year,
+                    shuffleEndpoint =
+                        dto.shuffleEndpoint?.let {
+                            com.manikandan.domain.data.model.streams.YouTubeWatchEndpoint(
+                                videoId = it.videoId,
+                                playlistId = it.playlistId,
+                                params = it.params,
+                            )
+                        },
+                    radioEndpoint =
+                        dto.radioEndpoint?.let {
+                            com.manikandan.domain.data.model.streams.YouTubeWatchEndpoint(
+                                videoId = it.videoId,
+                                playlistId = it.playlistId,
+                                params = it.params,
+                            )
+                        },
+                )
+            browse to dto.continuation
+        }.getOrNull()
+
+    private suspend fun saveCachedPlaylistBrowse(
+        playlistId: String,
+        browse: PlaylistBrowse,
+        continuation: String?,
+    ) {
+        if (browse.tracks.isEmpty()) return
+        runCatching {
+            val cleanId = playlistId.removePrefix("VL")
+            val dto =
+                CachedPlaylistBrowseDto(
+                    authorId = browse.author.id,
+                    authorName = browse.author.name,
+                    description = browse.description,
+                    duration = browse.duration,
+                    durationSeconds = browse.durationSeconds,
+                    id = browse.id.ifBlank { cleanId },
+                    privacy = browse.privacy,
+                    thumbnails = browse.thumbnails.map { CachedThumbnailItemDto(it.height, it.width, it.url) },
+                    title = browse.title,
+                    trackCount = browse.trackCount,
+                    tracks = browse.tracks.take(150),
+                    year = browse.year,
+                    shuffleEndpoint =
+                        browse.shuffleEndpoint?.let {
+                            CachedWatchEndpointDto(it.videoId, it.playlistId, it.params)
+                        },
+                    radioEndpoint =
+                        browse.radioEndpoint?.let {
+                            CachedWatchEndpointDto(it.videoId, it.playlistId, it.params)
+                        },
+                    continuation = continuation,
+                )
+            dataStoreManager.putString("${CACHE_YT_PLAYLIST_BROWSE_PREFIX}$cleanId", cacheJson.encodeToString(dto))
+            val lruRaw = dataStoreManager.getString(CACHE_YT_PLAYLIST_LRU_KEY).firstOrNull()?.takeIf { it.isNotBlank() }
+            val currentLru =
+                lruRaw?.let { runCatching { cacheJson.decodeFromString<List<String>>(it) }.getOrNull() }.orEmpty()
+            val updatedLru = (listOf(cleanId) + currentLru.filterNot { it == cleanId })
+            updatedLru.drop(20).forEach { evicted ->
+                dataStoreManager.putString("${CACHE_YT_PLAYLIST_BROWSE_PREFIX}$evicted", "")
+            }
+            dataStoreManager.putString(CACHE_YT_PLAYLIST_LRU_KEY, cacheJson.encodeToString(updatedLru.take(20)))
         }
     }
 
@@ -523,23 +670,17 @@ internal class PlaylistRepositoryImpl(
                     } else {
                         "VL$radioId"
                     }
-                youTube
-                    .customQuery(browseId = id, setLogin = true)
+                queryPlaylistWithFallback(id)
                     .onSuccess { result ->
                         val listContent: ArrayList<MusicShelfRenderer.Content> = arrayListOf()
                         val data: List<MusicShelfRenderer.Content>? = extractPlaylistShelfContents(result)
                         if (data != null) {
-                            Logger.d("Data", "data: $data")
-                            Logger.d("Data", "data size: ${data.size}")
                             listContent.addAll(data)
                         }
                         val header = extractPlaylistHeader(result)
-                        Logger.d("Header", "header: $header")
                         val finalContinueParam =
                             result.getPlaylistContinuation()
-                        Logger.d("Repository", "playlist data: ${listContent.size}")
-                        Logger.d("Repository", "continueParam: $finalContinueParam")
-                        Logger.d("Repository", "playlist final data: ${listContent.size}")
+                        Logger.d("Repository", "radio playlist data: ${listContent.size}, cont=${finalContinueParam != null}")
                         if (finalContinueParam != null || listContent.isNotEmpty()) {
                             parsePlaylistData(header, listContent, radioId, viewString)?.let { playlist ->
                                 emit(
@@ -596,8 +737,7 @@ internal class PlaylistRepositoryImpl(
                         playlistId
                     }
                 Logger.d("getPlaylistData", "playlist id: $id")
-                youTube
-                    .customQuery(browseId = id, setLogin = true)
+                queryPlaylistWithFallback(id)
                     .onSuccess { result ->
                         val listContent: ArrayList<Track> = arrayListOf()
                         val data: List<MusicShelfRenderer.Content>? = extractPlaylistShelfContents(result)
@@ -605,9 +745,7 @@ internal class PlaylistRepositoryImpl(
                             Logger.d("getPlaylistData", "data size: ${data.size}")
                         }
                         val header = extractPlaylistHeader(result)
-                        Logger.d("getPlaylistData", "header: $header")
                         var continueParam = result.getPlaylistContinuation()
-                        Logger.d("getPlaylistData", "continueParam: $continueParam")
                         while (continueParam != null) {
                             youTube
                                 .customQuery(
@@ -683,6 +821,10 @@ internal class PlaylistRepositoryImpl(
                 }
                 return@flow
             }
+            val cachedBrowse = loadCachedPlaylistBrowse(playlistId)
+            if (cachedBrowse != null) {
+                emit(Resource.Success(cachedBrowse))
+            }
             runCatching {
                 ensureYouTubeAuthHydrated()
                 val id =
@@ -692,66 +834,65 @@ internal class PlaylistRepositoryImpl(
                         playlistId
                     }
                 Logger.d("getPlaylistData", "playlist id: $id")
-                youTube
-                    .customQuery(browseId = id, setLogin = true)
+                queryPlaylistWithFallback(id)
                     .onSuccess { result ->
-                        val listContent: ArrayList<Track> = arrayListOf()
                         val data: List<MusicShelfRenderer.Content>? = extractPlaylistShelfContents(result)
                         if (data != null) {
                             Logger.d("getPlaylistData", "data size: ${data.size}")
                         }
                         val header = extractPlaylistHeader(result)
-                        Logger.d("getPlaylistData", "header: $header")
                         val continueParam = result.getPlaylistContinuation()
                         val radioEndpoint = result.getPlaylistRadioEndpoint()
                         val shuffleEndpoint = result.getPlaylistShuffleEndpoint()
-                        Logger.d("getPlaylistData", "Endpoint: $radioEndpoint $shuffleEndpoint")
                         try {
-                            parsePlaylistData(header, data ?: emptyList(), playlistId, viewString)?.let { playlist ->
+                            val parsed = parsePlaylistData(header, data ?: emptyList(), playlistId, viewString)
+                            if (parsed != null) {
+                                val enriched =
+                                    parsed.copy(
+                                        trackCount = maxOf(parsed.trackCount, parsed.tracks.size),
+                                        shuffleEndpoint = shuffleEndpoint?.toYouTubeWatchEndpoint(),
+                                        radioEndpoint = radioEndpoint?.toYouTubeWatchEndpoint(),
+                                    )
+                                saveCachedPlaylistBrowse(playlistId, enriched, continueParam)
+                                if (cachedBrowse == null || cachedBrowse.first != enriched || cachedBrowse.second != continueParam) {
+                                    emit(Resource.Success(Pair(enriched, continueParam)))
+                                }
+                            } else if (cachedBrowse == null) {
                                 emit(
-                                    Resource.Success<Pair<PlaylistBrowse, String?>>(
-                                        Pair(
-                                            playlist.copy(
-                                                tracks =
-                                                    playlist.tracks.toMutableList().apply {
-                                                        addAll(listContent)
-                                                    },
-                                                trackCount = maxOf(playlist.trackCount, playlist.tracks.size + listContent.size),
-                                                shuffleEndpoint = shuffleEndpoint?.toYouTubeWatchEndpoint(),
-                                                radioEndpoint = radioEndpoint?.toYouTubeWatchEndpoint(),
-                                            ),
-                                            continueParam,
-                                        ),
-                                    ),
+                                    Resource.Error<
+                                        Pair<PlaylistBrowse, String?>,
+                                    >("Unable to load playlist"),
                                 )
-                            } ?: emit(
-                                Resource.Error<
-                                    Pair<PlaylistBrowse, String?>,
-                                >("Error"),
-                            )
+                            }
                         } catch (e: Exception) {
                             e.printStackTrace()
+                            if (cachedBrowse == null) {
+                                emit(
+                                    Resource.Error<
+                                        Pair<PlaylistBrowse, String?>,
+                                    >(e.message.toString()),
+                                )
+                            }
+                        }
+                    }.onFailure { e ->
+                        Logger.e("getPlaylistData", e.message ?: "Error")
+                        if (cachedBrowse == null) {
                             emit(
                                 Resource.Error<
                                     Pair<PlaylistBrowse, String?>,
                                 >(e.message.toString()),
                             )
                         }
-                    }.onFailure { e ->
-                        Logger.e("getPlaylistData", e.message ?: "Error")
-                        emit(
-                            Resource.Error<
-                                Pair<PlaylistBrowse, String?>,
-                            >(e.message.toString()),
-                        )
                     }
             }.onFailure { e ->
                 Logger.e("getPlaylistData", e.message ?: "Error")
-                emit(
-                    Resource.Error<
-                        Pair<PlaylistBrowse, String?>,
-                    >(e.message ?: "Error"),
-                )
+                if (cachedBrowse == null) {
+                    emit(
+                        Resource.Error<
+                            Pair<PlaylistBrowse, String?>,
+                        >(e.message ?: "Error"),
+                    )
+                }
             }
         }.flowOn(Dispatchers.IO)
 
@@ -795,12 +936,17 @@ internal class PlaylistRepositoryImpl(
                         if (cached.isNullOrEmpty()) emit(emptyList())
                         return@onSuccess
                     }
+                    // Emit page 1 immediately so playlists show without waiting for all continuation round-trips
+                    val initialDeduped = listItem.distinctBy { it.browseId }
+                    if (initialDeduped.isNotEmpty() && continuation != null && initialDeduped != cached) {
+                        saveCachedPlaylists(CACHE_YT_LIBRARY_PLAYLISTS, initialDeduped)
+                        emit(initialDeduped)
+                    }
                     while (continuation != null) {
                         youTube
                             .nextYouTubePlaylists(continuation)
                             .onSuccess { nextData ->
                                 continuation = nextData.second
-                                Logger.w("Library", "continuation: $continuation")
                                 val nextInput = nextData.first
                                 listItem.addAll(
                                     parseNextLibraryPlaylist(nextInput),
@@ -814,7 +960,7 @@ internal class PlaylistRepositoryImpl(
                     val deduped = listItem.distinctBy { it.browseId }
                     if (deduped.isNotEmpty()) {
                         saveCachedPlaylists(CACHE_YT_LIBRARY_PLAYLISTS, deduped)
-                        if (deduped != cached) emit(deduped)
+                        if (deduped != cached && deduped != initialDeduped) emit(deduped)
                         val account = localDataSource.getUsedGoogleAccount()
                         val isNeeded =
                             dataStoreManager.keepYouTubePlaylistOffline.first() == DataStoreManager.TRUE &&
@@ -915,12 +1061,16 @@ internal class PlaylistRepositoryImpl(
                         if (cached.isNullOrEmpty()) emit(emptyList())
                         return@onSuccess
                     }
+                    val initialDeduped = listItem.distinctBy { it.browseId }
+                    if (initialDeduped.isNotEmpty() && continuation != null && initialDeduped != cached) {
+                        saveCachedPlaylists(CACHE_YT_MIXED_PLAYLISTS, initialDeduped)
+                        emit(initialDeduped)
+                    }
                     while (continuation != null) {
                         youTube
                             .nextYouTubePlaylists(continuation)
                             .onSuccess { nextData ->
                                 continuation = nextData.second
-                                Logger.w("Mixed For You", "continuation: $continuation")
                                 val nextInput = nextData.first
                                 listItem.addAll(
                                     parseNextLibraryPlaylist(nextInput),
@@ -934,7 +1084,7 @@ internal class PlaylistRepositoryImpl(
                     val deduped = listItem.distinctBy { it.browseId }
                     if (deduped.isNotEmpty()) {
                         saveCachedPlaylists(CACHE_YT_MIXED_PLAYLISTS, deduped)
-                        if (deduped != cached) emit(deduped)
+                        if (deduped != cached && deduped != initialDeduped) emit(deduped)
                     } else if (cached.isNullOrEmpty()) {
                         emit(emptyList())
                     }
@@ -1421,5 +1571,7 @@ internal class PlaylistRepositoryImpl(
         private const val CACHE_SP_RECENT_TRACKS_PREFIX = "cache_sp_recent_tracks_v1_"
         private const val CACHE_YT_LIBRARY_PLAYLISTS = "cache_yt_library_playlists_v1"
         private const val CACHE_YT_MIXED_PLAYLISTS = "cache_yt_mixed_playlists_v1"
+        private const val CACHE_YT_PLAYLIST_BROWSE_PREFIX = "cache_yt_playlist_v1_"
+        private const val CACHE_YT_PLAYLIST_LRU_KEY = "cache_yt_playlist_lru_v1"
     }
 }

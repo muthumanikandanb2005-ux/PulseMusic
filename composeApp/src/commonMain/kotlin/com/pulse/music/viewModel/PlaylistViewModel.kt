@@ -94,6 +94,7 @@ class PlaylistViewModel(
     private var playlistEntityJob: Job? = null
     private var newUpdateJob: Job? = null
     private var checkDownloadedPlaylist: Job? = null
+    private var loadPlaylistJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -173,8 +174,14 @@ class PlaylistViewModel(
     }
 
     private fun resetData() {
+        loadPlaylistJob?.cancel()
+        loadPlaylistJob = null
+        playlistEntityJob?.cancel()
+        playlistEntityJob = null
         _uiState.value = Loading
         _playlistEntity.value = null
+        _tracks.value = emptyList()
+        _continuation.value = null
         _downloadedList.value = emptyList()
         _listColors.value = emptyList()
         checkDownloadedPlaylist?.cancel()
@@ -183,7 +190,8 @@ class PlaylistViewModel(
 
     fun getData(id: String) {
         resetData()
-        viewModelScope.launch {
+        loadPlaylistJob =
+            viewModelScope.launch {
             // Check radio
             if (id.isRadioPlaylistId()) {
                 playlistRepository
@@ -268,8 +276,7 @@ class PlaylistViewModel(
                         val data = res.data
                         when (res) {
                             is Resource.Success if (data != null) -> {
-                                Logger.d(tag, "Playlist data: $data")
-                                log("Playlist endpoint: ${data.first.shuffleEndpoint}")
+                                log("Playlist loaded: ${data.first.id} (${data.first.tracks.size} tracks)")
                                 _uiState.value =
                                     Success(
                                         data =
@@ -296,18 +303,19 @@ class PlaylistViewModel(
                                 _continuation.value = data.second
                                 _tracksListState.value =
                                     if (data.second.isNullOrEmpty()) ListState.PAGINATION_EXHAUST else ListState.IDLE
+                                showedCachedPlaylist = true
                                 getPlaylistEntity(id = data.first.id, playlistBrowse = data.first)
                             }
 
                             else -> {
-                                if (!showedCachedPlaylist) {
-                                    getPlaylistEntity(id)
+                                if (!showedCachedPlaylist && _uiState.value !is Success) {
+                                    getPlaylistEntity(id = id, fallbackError = res.message)
                                 }
                             }
                         }
                     }
                     if (!showedCachedPlaylist && _uiState.value is Loading) {
-                        getPlaylistEntity(id)
+                        getPlaylistEntity(id = id, fallbackError = "Empty response")
                     }
             }
         }
@@ -362,6 +370,7 @@ class PlaylistViewModel(
     private fun getPlaylistEntity(
         id: String,
         playlistBrowse: PlaylistBrowse? = null,
+        fallbackError: String? = null,
     ) {
         playlistEntityJob?.cancel()
         playlistEntityJob =
@@ -449,7 +458,7 @@ class PlaylistViewModel(
                             }
                     }
                 } else {
-                    _uiState.value = Error("Empty response")
+                    _uiState.value = Error(fallbackError ?: "Unable to load playlist")
                 }
             }
     }

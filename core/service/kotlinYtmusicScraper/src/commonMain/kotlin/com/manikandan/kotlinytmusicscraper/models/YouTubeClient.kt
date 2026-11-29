@@ -28,7 +28,9 @@ data class YouTubeClient(
                 osVersion = osVersion,
                 gl = locale.gl,
                 hl = locale.hl,
-                visitorData = visitorData,
+                visitorData =
+                    visitorData?.takeIf { it.isNotBlank() }
+                        ?: com.manikandan.kotlinytmusicscraper.YouTube.DEFAULT_VISITOR_DATA,
                 userAgent = userAgent,
                 deviceMake = deviceMake,
                 deviceModel = deviceModel,

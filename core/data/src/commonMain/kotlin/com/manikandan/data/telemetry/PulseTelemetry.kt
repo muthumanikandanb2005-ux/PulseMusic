@@ -30,7 +30,7 @@ import kotlin.random.Random
  */
 object PulseTelemetry {
 
-    const val APP_VERSION = "4.2.9"
+    const val APP_VERSION = "4.2.10"
 
     private const val ENDPOINT = "https://pulsemusic-landing.vercel.app/api/track"
 

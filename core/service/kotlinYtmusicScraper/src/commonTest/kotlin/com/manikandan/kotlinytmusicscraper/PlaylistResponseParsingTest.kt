@@ -1,6 +1,10 @@
 package com.manikandan.kotlinytmusicscraper
 
+import com.manikandan.kotlinytmusicscraper.models.MusicResponsiveListItemRenderer
+import com.manikandan.kotlinytmusicscraper.models.YouTubeClient
+import com.manikandan.kotlinytmusicscraper.models.YouTubeLocale
 import com.manikandan.kotlinytmusicscraper.models.response.BrowseResponse
+import com.manikandan.kotlinytmusicscraper.pages.RelatedPage
 import com.manikandan.kotlinytmusicscraper.parser.fromPlaylistContinuationToTracks
 import com.manikandan.kotlinytmusicscraper.parser.fromPlaylistToTrack
 import com.manikandan.kotlinytmusicscraper.parser.getContinuePlaylistContinuation
@@ -9,6 +13,8 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PlaylistResponseParsingTest {
     private val json =
@@ -247,5 +253,68 @@ class PlaylistResponseParsingTest {
         val grid = itemSection.contents?.firstOrNull()?.gridRenderer
         assertNotNull(grid)
         assertEquals("VLLM", grid.items.firstOrNull()?.musicTwoRowItemRenderer?.navigationEndpoint?.browseEndpoint?.browseId)
+    }
+
+    @Test
+    fun youTubeClientToContextFallsBackToDefaultVisitorData() {
+        val locale = YouTubeLocale(gl = "IN", hl = "en")
+        assertEquals(
+            YouTube.DEFAULT_VISITOR_DATA,
+            YouTubeClient.WEB_REMIX.toContext(locale, null).client.visitorData,
+        )
+        assertEquals(
+            YouTube.DEFAULT_VISITOR_DATA,
+            YouTubeClient.WEB_REMIX.toContext(locale, "").client.visitorData,
+        )
+        assertEquals(
+            "CgtCustomVisitor123",
+            YouTubeClient.WEB_REMIX.toContext(locale, "CgtCustomVisitor123").client.visitorData,
+        )
+    }
+
+    @Test
+    fun relatedPageParsesSongWithoutAlbumBrowseIdOrArtistLinks() {
+        val rendererJson =
+            """
+            {
+              "playlistItemData": { "videoId": "songNoAlbum1" },
+              "thumbnail": {
+                "croppedSquareThumbnailRenderer": {
+                  "thumbnail": {
+                    "thumbnails": [
+                      { "url": "https://img.example/cropped.jpg", "width": 120, "height": 120 }
+                    ]
+                  }
+                }
+              },
+              "flexColumns": [
+                {
+                  "musicResponsiveListItemFlexColumnRenderer": {
+                    "text": { "runs": [ { "text": "Midnight Track" } ] }
+                  }
+                },
+                {
+                  "musicResponsiveListItemFlexColumnRenderer": {
+                    "text": { "runs": [ { "text": "Indie Artist" } ] }
+                  }
+                },
+                {
+                  "musicResponsiveListItemFlexColumnRenderer": {
+                    "text": { "runs": [ { "text": "1.2M plays" } ] }
+                  }
+                }
+              ]
+            }
+            """.trimIndent()
+
+        val renderer = json.decodeFromString<MusicResponsiveListItemRenderer>(rendererJson)
+        val song = RelatedPage.fromMusicResponsiveListItemRenderer(renderer)
+        assertNotNull(song)
+        assertEquals("songNoAlbum1", song.id)
+        assertEquals("Midnight Track", song.title)
+        assertEquals(listOf("Indie Artist"), song.artists.map { it.name })
+        assertNull(song.album)
+        assertEquals("https://img.example/cropped.jpg", song.thumbnail)
+        assertTrue(song.thumbnails == null)
     }
 }

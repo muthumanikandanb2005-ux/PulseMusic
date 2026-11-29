@@ -153,12 +153,14 @@ import org.koin.compose.viewmodel.koinViewModel
 import pulsemusic.composeapp.generated.resources.Res
 import pulsemusic.composeapp.generated.resources.album_length
 import pulsemusic.composeapp.generated.resources.baseline_downloaded
+import pulsemusic.composeapp.generated.resources.cancel
 import pulsemusic.composeapp.generated.resources.downloaded
 import pulsemusic.composeapp.generated.resources.downloading
 import pulsemusic.composeapp.generated.resources.error
 import pulsemusic.composeapp.generated.resources.no_description
 import pulsemusic.composeapp.generated.resources.playlist
 import pulsemusic.composeapp.generated.resources.radio
+import pulsemusic.composeapp.generated.resources.retry
 import pulsemusic.composeapp.generated.resources.search
 import pulsemusic.composeapp.generated.resources.unlimited
 
@@ -1406,8 +1408,49 @@ fun PlaylistScreen(
             }
 
             is PlaylistUIState.Error -> {
-                viewModel.makeToast("Error: ${state.message}")
-                navController.navigateUp()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.error),
+                            style = typo().titleMedium,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = state.message?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.error),
+                            style = typo().bodyMedium,
+                            color = Color.Gray,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(
+                                onClick = { navController.navigateUp() },
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.cancel),
+                                    style = typo().labelLarge,
+                                )
+                            }
+                            TextButton(
+                                onClick = { viewModel.getData(id) },
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.retry),
+                                    style = typo().labelLarge,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
