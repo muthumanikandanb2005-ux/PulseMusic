@@ -133,8 +133,8 @@ fun WavySeekBar(
                     .fillMaxWidth()
                     .align(Alignment.Center),
         )
-        // Thumb: Ø14dp circle morphing to a 6×22dp rounded bar while dragging.
-        val thumbWidthDp = (14f + (6f - 14f) * thumbMorph).dp
+        // Thumb: compact 5×14dp rounded bar morphing to a 7×22dp bar while dragging (no dot).
+        val thumbWidthDp = (5f + (7f - 5f) * thumbMorph).dp
         val thumbHeightDp = (14f + (22f - 14f) * thumbMorph).dp
         Box(
             modifier =

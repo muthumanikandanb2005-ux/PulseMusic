@@ -1,5 +1,6 @@
 ﻿package com.pulse.music.ui.screen.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulse.music.ui.icon.DownloadForOffline
@@ -80,31 +83,34 @@ fun AutoEqPicker(
     }
 
     Box(modifier = modifier) {
-        Row(
-            modifier =
-                Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { open = true }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+            onClick = { open = true },
         ) {
-            Text(
-                text = label ?: stringResource(Res.string.equalizer_autoeq_choose),
-                style = typo().bodyMedium,
-                color =
-                    if (label != null) {
-                        Color.White
-                    } else {
-                        Color(0xFF8E8E93)
-                    },
-            )
-            Icon(
-                imageVector = PulseIcons.KeyboardArrowDown,
-                contentDescription = null,
-                tint = Color(0xFF8E8E93),
-                modifier = Modifier.size(20.dp),
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = label ?: stringResource(Res.string.equalizer_autoeq_choose),
+                    style = typo().bodySmall.copy(fontWeight = if (label != null) FontWeight.SemiBold else FontWeight.Normal),
+                    color =
+                        if (label != null) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                )
+                Icon(
+                    imageVector = PulseIcons.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
 
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -121,7 +127,11 @@ fun AutoEqPicker(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (status == AutoEqStatus.DOWNLOADING || status == AutoEqStatus.APPLYING) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Color.White, trackColor = Color(0xFF2C2C2E))
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    )
                 }
                 if (failed) {
                     Message(
@@ -175,16 +185,11 @@ fun AutoEqPicker(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(text = entry.name, style = typo().bodyMedium)
                                         Text(
-                                            // The same headphone is measured by several sources,
-                                            // and sometimes on more than one rig, so the row says
-                                            // which.
                                             text = listOfNotNull(entry.source, entry.rig).joinToString(" · "),
                                             style = typo().bodySmall,
-                                            color = Color(0xFF8E8E93),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    // Filled means the curve is already on disk and this row works
-                                    // with no connection; outlined means picking it has to fetch.
                                     Icon(
                                         imageVector =
                                             if (downloaded) {
@@ -195,9 +200,9 @@ fun AutoEqPicker(
                                         contentDescription = null,
                                         tint =
                                             if (downloaded) {
-                                                Color.White
+                                                MaterialTheme.colorScheme.primary
                                             } else {
-                                                Color(0xFF8E8E93).copy(alpha = 0.4f)
+                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                                             },
                                         modifier = Modifier.size(18.dp),
                                     )
@@ -213,7 +218,7 @@ fun AutoEqPicker(
 @Composable
 private fun Message(
     text: String,
-    color: Color = Color(0xFF8E8E93),
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Text(
         text = text,

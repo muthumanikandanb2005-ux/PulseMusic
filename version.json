@@ -1,64 +1,64 @@
 {
-  "version": "4.2.10",
-  "versionCode": 130,
-  "downloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.10/PulseMusic-Universal.apk",
-  "download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.10/PulseMusic-Universal.apk",
-  "mirrorDownloadUrl": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.10/PulseMusic-Universal.apk",
-  "mirror_download_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.10/PulseMusic-Universal.apk",
-  "url": "https://api.github.com/repos/muthumanikandanb2005-ux/PulseMusic/releases/tags/v4.2.10",
-  "mirror_url": "https://api.github.com/repos/muthumanikandanb2005-ux/Pulse-Music/releases/tags/v4.2.10",
-  "html_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/tag/v4.2.10",
-  "mirror_html_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/tag/v4.2.10",
-  "tag_name": "v4.2.10",
-  "name": "Pulse Music v4.2.10 - Instant Quick Picks / Top Picks, Lightning-Fast YouTube Playlists & Cache",
+  "version": "4.2.11",
+  "versionCode": 131,
+  "downloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Universal.apk",
+  "download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Universal.apk",
+  "mirrorDownloadUrl": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.11/PulseMusic-Universal.apk",
+  "mirror_download_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.11/PulseMusic-Universal.apk",
+  "url": "https://api.github.com/repos/muthumanikandanb2005-ux/PulseMusic/releases/tags/v4.2.11",
+  "mirror_url": "https://api.github.com/repos/muthumanikandanb2005-ux/Pulse-Music/releases/tags/v4.2.11",
+  "html_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/tag/v4.2.11",
+  "mirror_html_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/tag/v4.2.11",
+  "tag_name": "v4.2.11",
+  "name": "Pulse Music v4.2.11 - Chocolate Truffle Pure White & AMOLED UI, BoardUI Home & Settings, Studio EQ",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-11-29T10:55:32Z",
-  "body": "# Pulse Music v4.2.10 - Instant Quick Picks / Top Picks, Lightning-Fast YouTube Playlists & Cache\n\nOfficial multi-platform release and global OTA update for **Android**, **Windows**, **Orion Store**, **F-Droid**, **Obtainium**, and **Web**.\n\n---\n\n### Top Picks / Quick Picks Always Visible & Instant\n- **Localized & A/B Title Matching**: Matched YouTube Music's rotating home shelf titles (`\"Quick picks\"`, `\"Top picks\"`, `\"Song mixes\"`, and localized equivalents such as `\"\u0bb5\u0bbf\u0bb0\u0bc8\u0bb5\u0bc1\u0ba4\u0bcd \u0ba4\u0bc7\u0bb0\u0bcd\u0bb5\u0bc1\u0b95\u0bb3\u0bcd\"`, `\"\u0917\u093e\u0928\u094b\u0902 \u0915\u0947 \u092e\u093f\u0915\u094d\u0938\"`) or the lead track-only shelf in `HomeScreen.kt`, and preserved all Quick Picks rows through `HomeViewModel.filterCleanHomeItems`.\n- **Resilient Home & Chart Parsing**: Fixed `RelatedPage.fromMusicResponsiveListItemRenderer` dropping tracks without album `browseId` (view-count rows) or cropped square thumbnails, expanded `HomeParser.parseMixedContent` across carousel/shelf/grid/itemSection containers without early `break` truncation, and prevented single missing `browseId` items from blanking out Charts.\n- **Cold-Start Visitor Data & DataStore Cache**: Defaulted empty/null `visitorData` to `YouTube.DEFAULT_VISITOR_DATA` in `YouTubeClient.toContext()` and `CommonRepositoryImpl`, and added persistent DataStore caches in `HomeRepositoryImpl` for Home shelves, New Releases, and Charts so content appears immediately while refreshing asynchronously.\n\n### Lightning-Fast YouTube Music Playlist Loading\n- **Stale-Cookie Anonymous Fallback**: Added `setLogin = false` fallback to `YouTube.playlist()` and `PlaylistRepositoryImpl` when authenticated browse fails or returns empty tracks on public/home playlists, and eliminated unsafe `!!` crashes in `playlistContinuation()`.\n- **Immediate Page-1 Emission & 20-Entry LRU Cache**: Emitted page 1 immediately in `getLibraryPlaylist()` and `getMixedForYou()` ahead of continuation pages, cached browsed playlists in DataStore via a 20-entry LRU cache, routed `\"VL\"`/`\"PL\"`/`\"RD\"` browse IDs cleanly to `PlaylistDestination`, deduplicated overlapping loads, and replaced the auto-back error bounce with inline Retry/Cancel controls in `PlaylistScreen.kt`.\n\n### Network & Serialization Speedups\n- **Timeouts & Zero Heavy Body Dumps**: Configured explicit `HttpTimeout` bounds on `Ytmusic` HTTP clients, stripped `CurlLogger` / `LogLevel.ALL` and multi-hundred-KB `.toString()` / raw response dumps from hot paths.\n",
+  "published_at": "2026-12-07T11:56:08Z",
+  "body": "# Pulse Music v4.2.11 - Chocolate Truffle Pure White & AMOLED UI, BoardUI Home & Settings, Studio EQ\n\nOfficial multi-platform release and global OTA update for **Android**, **Desktop (Windows)**, **Orion Store**, **F-Droid**, **Obtainium**, and **Web**.\n\n---\n\n### Chocolate Truffle Palette, Pure White Light & True AMOLED Dark\n- **Pure White & True Black Surfaces**: Updated Light mode to 100% Pure White (`#FFFFFF`) and Dark mode to True AMOLED Black (`#000000`) paired with Chocolate Truffle caramel/cocoa accents (`#713600`, `#C05800`, `#FDFBD4`, `#38240D`).\n- **Clean Accent & Surface Language**: Removed the Pearl Lavender theme completely along with pink accents and decorative status dots across the app.\n\n### BoardUI Home, 3-Line Navigation Drawer & Player Polish\n- **Home Header & Quick Picks Ordering**: Replaced the legacy top mood chips across both the Home screen header and 3-line navigation drawer (`HomeMenuDrawerContent`), and promoted **Quick Picks** directly below the greeting hero before **Last Played on Spotify**.\n- **Live Top Artists & Player Responsiveness**: Connected Top Artists to live Spotify and YouTube Music feeds, restored visible lyrics backdrop blur, and tuned player touch response and smoothness.\n\n### Overhauled BoardUI Settings, Studio EQ & Default High Performance\n- **Studio EQ & Parametric 10-Band UI**: Renamed EQ & Audio entries (`Studio EQ & Spatial Audio`, `Parametric 10-Band EQ`, `Device Hardware DSP`, `Spatial 8D & Cinematic Audio`), refreshed all 22 presets, and added a smooth gradient Bezier EQ curve with interactive `31Hz-16kHz` band bars and a `+/-12 dB` Fine-Tune Band Scrubber.\n- **Spatial Audio & Discovery Mix**: Upgraded Cinematic Audio, Dolby Atmos, Delay, and Reverb sections to theme-aware BoardUI cards, and styled `DiscoveryMixSlider` in Chocolate Truffle tones.\n- **High Performance Mode Default ON**: Enabled High Performance Mode by default across Android and Desktop for silky 120fps scrolling.\n",
   "changelog": [
-    "Top Picks / Quick Picks Fixed: Matches Song mixes, Quick picks, Top picks, and localized YTM titles, and prevents view-count rows without album links from being dropped",
-    "Instant Home & Charts Cache: Emits cached Home shelves, Quick Picks, New Releases, and Charts immediately from DataStore while refreshing cleanly in background",
-    "Lightning-Fast YouTube Playlists: Added stale-cookie anonymous fallback, immediate page-1 library emission, 20-entry LRU playlist cache, VL/PL/RD routing fixes, and inline Retry/Cancel UI",
-    "Cold-Start & Network Speedups: Default visitorData fallback in toContext(), explicit HTTP timeouts, and removal of heavy body/object logging overhead"
+    "Chocolate Truffle Palette + Pure White Light (#FFFFFF) & AMOLED Dark (#000000): Removed Pearl Lavender theme, pink accents, and decorative status dots",
+    "BoardUI Home & 3-Line Menu Drawer: Removed mood filter chips from Home & drawer and promoted Quick Picks above Last Played on Spotify",
+    "Player & Lyrics Polish: Restored visible lyrics backdrop blur, smoother player touch response, and live Spotify + YouTube Music Top Artists",
+    "Studio EQ, Cinematic Audio & High Performance Default ON: Upgraded 10-band Bezier EQ & spatial audio UI, Chocolate Truffle Discovery Mix, and enabled High Performance Mode by default"
   ],
   "assets": [
     {
       "name": "PulseMusic-Universal.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.10/PulseMusic-Universal.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Universal.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 58214691
+      "size": 58298406
     },
     {
       "name": "PulseMusic-arm64-v8a.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.10/PulseMusic-arm64-v8a.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-arm64-v8a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 30345571
+      "size": 30429297
     },
     {
       "name": "PulseMusic-armeabi-v7a.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.10/PulseMusic-armeabi-v7a.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-armeabi-v7a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 30309699
+      "size": 30393428
     },
     {
       "name": "PulseMusic-x86_64.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.10/PulseMusic-x86_64.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-x86_64.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 31811056
+      "size": 31894772
     },
     {
       "name": "PulseMusic-Windows-x64-Setup.exe",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.10/PulseMusic-Windows-x64-Setup.exe",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Windows-x64-Setup.exe",
       "content_type": "application/vnd.microsoft.portable-executable",
-      "size": 216419328
+      "size": 216796464
     },
     {
       "name": "PulseMusic-Windows-x64-Setup.zip",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.10/PulseMusic-Windows-x64-Setup.zip",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Windows-x64-Setup.zip",
       "content_type": "application/zip",
-      "size": 215968329
+      "size": 216345614
     }
   ],
-  "windowsDownloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.10/PulseMusic-Windows-x64-Setup.exe",
-  "windows_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.10/PulseMusic-Windows-x64-Setup.exe"
+  "windowsDownloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Windows-x64-Setup.exe",
+  "windows_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Windows-x64-Setup.exe"
 }

@@ -120,13 +120,13 @@ fun Modifier.heartBurst(
 }
 
 object HeartBurstDefaults {
-    /** Gold, warm white, and pink glitter — reads against both dark and artwork backdrops. */
+    /** Chocolate Truffle warm cream, caramel, and burnt-amber glitter — zero pink. */
     val colors: List<Color> =
         listOf(
+            Color(0xFFFDFBD4),
+            Color(0xFFC05800),
+            Color(0xFFE08334),
             Color(0xFFFFD54F),
-            Color(0xFFFFF59D),
-            Color(0xFFFF8A80),
-            Color(0xFFF48FB1),
             Color.White,
         )
 }

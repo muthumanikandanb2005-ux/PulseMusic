@@ -323,7 +323,7 @@ internal class SpotApiBundleSession(
         private val ACCESS_TOKEN_FALLBACK_REGEX = Regex(""""accessToken"\s*:\s*"([^"]+)"""")
         private val JS_LINK_REGEX = Regex("""["'](https?://[^"']+\.js(?:\?[^"']*)?)["']""", RegexOption.IGNORE_CASE)
         private val QUERY_HASH_REGEX = Regex(""""([A-Za-z0-9_]+)"\s*,\s*"(?:query|mutation)"\s*,\s*"([0-9a-f]{64})"""")
-        private val TOTP_SECRET_REGEX = Regex("""secret\s*:\s*(["'])(.*?)\1\s*,?\s*version\s*:\s*(\d+)""", RegexOption.DOT_MATCHES_ALL)
+        private val TOTP_SECRET_REGEX = Regex("""secret\s*:\s*(["'])([\s\S]*?)\1\s*,?\s*version\s*:\s*(\d+)""")
         private val WEBPACK_LOADER_REGEX = Regex("""\.u\s*=\s*(?:[\w$]+\s*=>|function\s*\()""")
         private val CHUNK_MAP_REGEX = Regex("""\{(\d+:"[^"]+"(?:,\d+:"[^"]+")*)\}""")
         private val CHUNK_ENTRY_REGEX = Regex("""(\d+):"([^"]+)"""")

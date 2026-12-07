@@ -109,6 +109,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -199,7 +200,13 @@ fun NowPlayingScreenContent(
     // ViewModel State
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
     val screenDataState by sharedViewModel.nowPlayingScreenData.collectAsStateWithLifecycle()
-    val timelineState by sharedViewModel.timeline.collectAsStateWithLifecycle()
+    val timelineInitial = remember { sharedViewModel.timeline.value }
+    val isCrossfading by remember {
+        sharedViewModel.timeline.map { it.isCrossfading }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = timelineInitial.isCrossfading)
+    val timelineState = remember(timelineInitial, isCrossfading) {
+        timelineInitial.copy(isCrossfading = isCrossfading)
+    }
     // Audio-delay correction, read here and applied ONLY to the lyric line below. The seek bar and
     // the elapsed-time readout keep the raw position: they report where the player is, while a
     // lyric reports what the ear is hearing, and those two are what the offset separates.
@@ -237,7 +244,7 @@ fun NowPlayingScreenContent(
         .collectAsStateWithLifecycle(initialValue = DataStoreManager.FALSE)
     val highPerformanceSetting by sharedViewModel
         .getHighPerformanceMode()
-        .collectAsStateWithLifecycle(initialValue = DataStoreManager.FALSE)
+        .collectAsStateWithLifecycle(initialValue = "true")
 
     // Artwork Pager state — Spotify-style horizontal swipe between queue tracks.
     // The pager wraps the Canvas + Thumbnail layers. Controller layout below stays fixed.
@@ -491,7 +498,7 @@ fun NowPlayingScreenContent(
                 val color = pal.getColorFromPalette().takeIf { it != Color.Black }
                     ?: pal.getAmbientGlowColor().takeIf { it.isSpecified && it != Color.Transparent }
                     ?: fallbackGlowTint
-                    ?: Color(0xFF818CF8)
+                    ?: Color(0xFFC05800)
 
                 val vibrant = pal.getAmbientGlowColor().takeIf { it.isSpecified && it != Color.Transparent }
                     ?: color
@@ -513,45 +520,35 @@ fun NowPlayingScreenContent(
         Logger.d(TAG, "spotShadowColor: $spotShadowColor")
     }
 
-    var isSliding by rememberSaveable {
-        mutableStateOf(false)
-    }
-    var sliderValue by rememberSaveable {
-        mutableFloatStateOf(0f)
-    }
-    LaunchedEffect(key1 = timelineState, key2 = isSliding) {
-        if (!isSliding) {
-            sliderValue =
-                if (timelineState.total > 0L) {
-                    timelineState.current.toFloat() * 100 / timelineState.total.toFloat()
-                } else {
-                    0f
-                }
+    val pendingSliderPercent = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val initialSliderPercent = remember(timelineInitial) {
+        if (timelineInitial.total > 0L) {
+            (timelineInitial.current.toFloat() * 100f / timelineInitial.total.toFloat()).coerceIn(0f, 100f)
+        } else {
+            0f
         }
     }
 
-    // Crossfade: RGB rainbow color cycling ONLY when transitioning between tracks.
-    // Gated behind isCrossfading so the transition does not evaluate and force 60fps
-    // recomposition of NowPlayingScreenContent during normal playback.
-    val sliderTrackColor by if (timelineState.isCrossfading) {
+    // Crossfade: warm caramelized gradient cycling ONLY when transitioning between tracks.
+    val sliderTrackColor by if (isCrossfading) {
         val infiniteTransition = rememberInfiniteTransition(label = "crossfadeRainbow")
         val rainbowHue by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
+            initialValue = 22f,
+            targetValue = 48f,
             animationSpec =
                 infiniteRepeatable(
-                    animation = tween(1000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
+                    animation = tween(900, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
                 ),
             label = "rainbowHue",
         )
         animateColorAsState(
-            targetValue = hsvToColor(rainbowHue, 1f, 1f),
-            animationSpec = tween(300),
+            targetValue = hsvToColor(rainbowHue, 0.9f, 0.85f),
+            animationSpec = tween(250),
             label = "sliderCrossfadeColor",
         )
     } else {
-        remember { mutableStateOf(Color.White) }
+        remember { mutableStateOf(Color(0xFFFDFBD4)) }
     }
 
     // Show ControlLayout Or Show Artist Badge
@@ -618,50 +615,55 @@ fun NowPlayingScreenContent(
         mutableIntStateOf(-1)
     }
 
-    // Canvas subtitle sync
-    LaunchedEffect(timelineState, screenDataState.lyricsData?.lyrics, lyricsOffsetMs) {
+    // Canvas subtitle sync — pre-parse line start timestamps once per track and collect
+    // timeline positions continuously instead of restarting LaunchedEffect on every tick.
+    val parsedLineStartMs = remember(screenDataState.lyricsData?.lyrics) {
+        val lines = screenDataState.lyricsData?.lyrics?.lines
+        if (lines.isNullOrEmpty()) null else LongArray(lines.size) { lines[it].startTimeMs.toLongOrNull() ?: 0L }
+    }
+    LaunchedEffect(screenDataState.lyricsData?.lyrics, parsedLineStartMs, lyricsOffsetMs) {
         val lyrics = screenDataState.lyricsData?.lyrics
-        if (lyrics == null || lyrics.syncType == "UNSYNCED" || lyrics.syncType == null) {
+        val startTimes = parsedLineStartMs
+        if (lyrics == null || lyrics.syncType == "UNSYNCED" || lyrics.syncType == null || startTimes == null || startTimes.isEmpty()) {
             currentLyricLineIndex = -1
             return@LaunchedEffect
         }
-        val lines = lyrics.lines ?: return@LaunchedEffect
-        val translatedLines =
-            screenDataState.lyricsData
-                ?.translatedLyrics
-                ?.first
-                ?.lines
-        // What the ear is hearing right now, which is what a lyric answers to. Keyed on the offset
-        // as well so dragging the setting while paused still moves the line.
-        val nowMs = timelineState.current - lyricsOffsetMs
-        if (nowMs <= 0L || lines.isEmpty()) {
-            currentLyricLineIndex = -1
-        } else {
-            val firstStart = lines[0].startTimeMs.toLongOrNull() ?: 0L
-            if (nowMs < firstStart) {
-                currentLyricLineIndex = -1
-            } else {
-                var lo = 0
-                var hi = lines.lastIndex
-                var ans = -1
-                while (lo <= hi) {
-                    val mid = (lo + hi) ushr 1
-                    val startMs = lines[mid].startTimeMs.toLongOrNull() ?: 0L
-                    if (startMs <= nowMs) {
-                        ans = mid
-                        lo = mid + 1
-                    } else {
-                        hi = mid - 1
-                    }
+        val firstStart = startTimes[0]
+        val lastIdx = startTimes.lastIndex
+        val lastStart = startTimes[lastIdx]
+        sharedViewModel.timeline
+            .map { it.current }
+            .distinctUntilChanged()
+            .collect { rawCurrentMs ->
+                // What the ear is hearing right now (+16ms display pipeline compensation to match LyricsView).
+                if (rawCurrentMs <= 0L) {
+                    currentLyricLineIndex = -1
+                    return@collect
                 }
-                if (ans >= 0 && ans == lines.lastIndex) {
-                    val lastStart = lines[ans].startTimeMs.toLongOrNull() ?: 0L
-                    currentLyricLineIndex = if (nowMs <= lastStart + 60_000L) ans else -1
+                val nowMs = rawCurrentMs + 16L - lyricsOffsetMs
+                if (nowMs <= 0L || nowMs < firstStart) {
+                    currentLyricLineIndex = -1
                 } else {
-                    currentLyricLineIndex = ans
+                    var lo = 0
+                    var hi = lastIdx
+                    var ans = -1
+                    while (lo <= hi) {
+                        val mid = (lo + hi) ushr 1
+                        if (startTimes[mid] <= nowMs) {
+                            ans = mid
+                            lo = mid + 1
+                        } else {
+                            hi = mid - 1
+                        }
+                    }
+                    currentLyricLineIndex =
+                        if (ans == lastIdx) {
+                            if (nowMs <= lastStart + 60_000L) ans else -1
+                        } else {
+                            ans
+                        }
                 }
             }
-        }
     }
 
     if (screenDataState.lyricsData != null && controllerState.isPlaying) {
@@ -685,7 +687,7 @@ fun NowPlayingScreenContent(
             spotShadowColor = spotShadowColor,
             gradientOffset = gradientOffset,
             sliderTrackColor = sliderTrackColor,
-            sliderValue = sliderValue,
+            sliderValue = initialSliderPercent,
             currentLyricLineIndex = currentLyricLineIndex,
             showControlLayout = showHideControlLayout,
             controlLayoutAlpha = controlLayoutAlpha,
@@ -707,7 +709,7 @@ fun NowPlayingScreenContent(
             hideSongStatus = hideSongStatusSetting == "true",
             playNextOnSwipe = playNextOnSwipeSetting != "false",
             legacyMesh = legacyMeshSetting == "true",
-            highPerformanceMode = highPerformanceSetting == "true",
+            highPerformanceMode = !highPerformanceSetting.equals("false", ignoreCase = true),
         )
     val actions =
         NowPlayingContentActions(
@@ -717,13 +719,11 @@ fun NowPlayingScreenContent(
             },
             onArtworkBitmap = { sharedViewModel.setBitmap(it) },
             onSliderChange = { newValue ->
-                isSliding = true
-                sliderValue = newValue
+                pendingSliderPercent.floatValue = newValue
             },
             onSliderChangeFinished = {
-                isSliding = false
                 sharedViewModel.onUIEvent(
-                    UIEvent.UpdateProgress(sliderValue),
+                    UIEvent.UpdateProgress(pendingSliderPercent.floatValue),
                 )
             },
             onToggleControls = {

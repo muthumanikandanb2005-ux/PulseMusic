@@ -28,7 +28,10 @@ import com.pulse.music.ui.screen.home.analytics.monthFullNameResource
 import com.pulse.music.ui.screen.library.LibraryDynamicPlaylistType
 import com.pulse.music.viewModel.base.BaseViewModel
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +43,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -143,7 +146,13 @@ class LibraryViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val localTrackingEnabled = dataStoreManager.localTrackingEnabled.mapLatest { it == DataStoreManager.TRUE }
 
+    @kotlin.concurrent.Volatile
+    private var cachedYouTubeLoggedIn = false
+
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            dataStoreManager.loggedIn.collect { cachedYouTubeLoggedIn = (it == DataStoreManager.TRUE) }
+        }
         viewModelScope.launch {
             val currentScreenJob =
                 launch {
@@ -208,9 +217,9 @@ class LibraryViewModel(
                     }.let {
                         temp.remove(it)
                     }
-                temp.removeIf { it is SongEntity && it.inLibrary == Config.REMOVED_SONG_DATE_TIME }
+                temp.removeAll { it is SongEntity && it.inLibrary == Config.REMOVED_SONG_DATE_TIME }
                 if (dataStoreManager.loggedIn.first() == DataStoreManager.TRUE) {
-                    temp.removeIf { it is PlaylistEntity && it.id == "LM" }
+                    temp.removeAll { it is PlaylistEntity && it.id == "LM" }
                     temp.add(
                         PlaylistEntity(
                             title = getString(Res.string.youtube_liked_music),
@@ -222,7 +231,7 @@ class LibraryViewModel(
                     )
                 }
                 if (dataStoreManager.spdc.first().isNotBlank()) {
-                    temp.removeIf { it is PlaylistEntity && it.id == "spotify:liked" }
+                    temp.removeAll { it is PlaylistEntity && it.id == "spotify:liked" }
                     temp.add(
                         PlaylistEntity(
                             title = "Spotify Liked Songs",
@@ -288,7 +297,7 @@ class LibraryViewModel(
             }
     }
 
-    fun getYouTubeLoggedIn(): Boolean = runBlocking { dataStoreManager.loggedIn.first() } == DataStoreManager.TRUE
+    fun getYouTubeLoggedIn(): Boolean = cachedYouTubeLoggedIn
 
     fun getPlaylistFavorite() {
         viewModelScope.launch {

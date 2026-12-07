@@ -56,15 +56,17 @@ kotlin {
         }
     }
 
-//    listOf(
-//        iosArm64(),
-//        iosSimulatorArm64()
-//    ).forEach { iosTarget ->
-//        iosTarget.binaries.framework {
-//            baseName = "ComposeApp"
-//            isStatic = true
-//        }
-//    }
+    listOf(
+        iosArm64(),
+        iosSimulatorArm64(),
+    ).forEach { iosTarget ->
+        iosTarget.binaries.framework {
+            baseName = "ComposeApp"
+            isStatic = true
+            // Required by core:data's Room NativeSQLiteDriver on iOS
+            linkerOpts.add("-lsqlite3")
+        }
+    }
 
     jvm()
 
@@ -74,12 +76,13 @@ kotlin {
             val koinBom = project.dependencies.platform(libs.koin.bom)
             implementation(composeBom)
             implementation(koinBom)
-            implementation(libs.commons.io)
         }
         androidMain.dependencies {
             api(project.dependencies.platform(libs.koin.bom))
             api(libs.koin.android)
             implementation(libs.koin.androidx.compose)
+            api(libs.coil.network.okhttp)
+            implementation(libs.commons.io)
 
             implementation(libs.jetbrains.ui.tooling.preview)
             implementation(libs.constraintlayout.compose)
@@ -113,12 +116,12 @@ kotlin {
             implementation(libs.compose.material3.adaptive)
             implementation(libs.compose.material.ripple)
 
-            implementation(libs.ui.tooling.preview)
-
             // Other module
             api(projects.common)
             api(projects.domain)
             implementation(projects.data)
+            implementation(projects.ktorExt)
+            implementation(libs.okio)
 
             // Last.fm (gated: real scrobbler for full builds, no-op stub for FOSS builds).
             // `api` rather than `implementation` so :androidApp can hand it the credentials from
@@ -137,11 +140,10 @@ kotlin {
 
             // Coil
             api(libs.coil.compose)
-            api(libs.coil.network.okhttp)
+            api(libs.coil.network.ktor3)
             api(libs.kmpalette.core)
             api(libs.kmpalette.network)
             implementation(libs.materialkolor)
-            implementation(libs.ktor.client.cio)
 
             // DataStore
             implementation(libs.datastore.preferences)
@@ -188,7 +190,13 @@ kotlin {
             implementation(libs.native.tray)
             implementation(libs.jna)
             implementation(libs.jna.platform)
+            api(libs.coil.network.okhttp)
+            implementation(libs.ktor.client.cio)
+            implementation(libs.commons.io)
             implementation(projects.mediaJvmUi)
+        }
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
         }
     }
 }
@@ -540,6 +548,17 @@ val mpvSetupMacX64Ci by tasks.registering {
     inputs.property("mpvVersion", mpvVersion)
     outputs.dir(outputDir)
     doLast { extractMacMpvSlice("macos-15-intel", outputDir) }
+}
+
+val mpvSetupMacHost by tasks.registering {
+    group = "mpv-multi"
+    description = "macOS only: stage native libmpv directly for the current Mac host architecture."
+    val isMac = System.getProperty("os.name", "").contains("Mac", ignoreCase = true)
+    val isArm = System.getProperty("os.arch", "").contains("aarch64", ignoreCase = true) ||
+        System.getProperty("os.arch", "").contains("arm64", ignoreCase = true)
+    if (isMac) {
+        dependsOn(if (isArm) mpvSetupMacArmCi else mpvSetupMacX64Ci)
+    }
 }
 
 // ---------------------------------------------------------------------------

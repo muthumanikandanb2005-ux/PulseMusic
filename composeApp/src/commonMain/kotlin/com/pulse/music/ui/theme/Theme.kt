@@ -59,9 +59,6 @@ val LocalAppColors = staticCompositionLocalOf { DarkAppColors }
 /** True in dark theme. Provided by [AppTheme] so platform glass (blur/tint) can adapt reliably. */
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
-/** True when Pearl Lavender pastel theme is enabled. */
-val LocalIsPearlLavenderTheme = staticCompositionLocalOf { false }
-
 /**
  * Whether liquid-glass surfaces may actually draw glass.
  *
@@ -70,6 +67,9 @@ val LocalIsPearlLavenderTheme = staticCompositionLocalOf { false }
  * provides true — its capsule player and detail-screen buttons are glass by design, with no switch.
  */
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
+
+/** True when High Performance Mode is enabled to maximize frame pacing and responsiveness (default ON). */
+val LocalHighPerformanceMode = staticCompositionLocalOf { true }
 
 /**
  * The dark scheme to use for immersive screens while the app itself is on the light theme.
@@ -100,114 +100,102 @@ fun parseThemeColorHex(hex: String): Color? {
  */
 private fun ColorScheme.withNeutralLightSurfaces(): ColorScheme =
     copy(
-        background = Color(0xFFFAFAFA),
-        onBackground = Color(0xFF1B1B1B),
-        surface = Color(0xFFFAFAFA),
-        onSurface = Color(0xFF1B1B1B),
-        surfaceVariant = Color(0xFFE2E2E2),
-        onSurfaceVariant = Color(0xFF474747),
+        background = Color(0xFFFFFFFF),
+        onBackground = Color(0xFF1A1108),
+        surface = Color(0xFFFFFFFF),
+        onSurface = Color(0xFF1A1108),
+        surfaceVariant = Color(0xFFF5F4F2),
+        onSurfaceVariant = Color(0xFF5D4B38),
         surfaceTint = primary,
         surfaceBright = Color(0xFFFFFFFF),
-        surfaceDim = Color(0xFFDADADA),
+        surfaceDim = Color(0xFFF0EFEC),
         surfaceContainerLowest = Color(0xFFFFFFFF),
-        surfaceContainerLow = Color(0xFFF7F7F7),
-        surfaceContainer = Color(0xFFF1F1F1),
-        surfaceContainerHigh = Color(0xFFECECEC),
-        surfaceContainerHighest = Color(0xFFE6E6E6),
-        outline = Color(0xFF777777),
-        outlineVariant = Color(0xFFC7C7C7),
-        inverseSurface = Color(0xFF303030),
-        inverseOnSurface = Color(0xFFF1F1F1),
+        surfaceContainerLow = Color(0xFFFAFAFA),
+        surfaceContainer = Color(0xFFF4F4F4),
+        surfaceContainerHigh = Color(0xFFEEEEEE),
+        surfaceContainerHighest = Color(0xFFE5E5E5),
+        outline = Color(0xFF8D6740),
+        outlineVariant = Color(0xFFDCD8D2),
+        inverseSurface = Color(0xFF141414),
+        inverseOnSurface = Color(0xFFFFFFFF),
     )
 
-val PearlLavenderDarkAppColors =
-    AppColors(
-        favorite = pearlLavenderDarkPlayButton,
-        lyricActive = pearlLavenderDarkPrimary,
-        shimmerBackground = Color(0x33A78BFA),
-        shimmerLine = Color(0x66A78BFA),
-        overlay = overlay,
-        overlayHeavy = blackMoreOverlay,
-    )
-
-val PearlLavenderLightAppColors =
-    AppColors(
-        favorite = pearlLavenderLightProgressBar,
-        lyricActive = pearlLavenderLightSelected,
-        shimmerBackground = Color(0x33C9B4E6),
-        shimmerLine = Color(0x66A78BFA),
-        overlay = overlay,
-        overlayHeavy = blackMoreOverlay,
-    )
-
-val PearlLavenderLightColorScheme: ColorScheme =
+val ChocolateTruffleLightColorScheme: ColorScheme =
     lightColorScheme(
-        primary = pearlLavenderLightPrimary,
-        onPrimary = pearlLavenderLightOnPrimary,
-        primaryContainer = pearlLavenderLightSurfaceSecondary,
-        onPrimaryContainer = pearlLavenderLightTextPrimary,
-        inversePrimary = pearlLavenderLightSelected,
-        secondary = pearlLavenderLightSelected,
+        primary = chocolateCocoa,
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFF7EBDD),
+        onPrimaryContainer = Color(0xFF38240D),
+        inversePrimary = Color(0xFFE08334),
+        secondary = chocolateCaramel,
         onSecondary = Color(0xFFFFFFFF),
-        secondaryContainer = pearlLavenderLightSurface,
-        onSecondaryContainer = pearlLavenderLightTextPrimary,
-        tertiary = pearlLavenderLightPlayButton,
-        onTertiary = pearlLavenderLightTextPrimary,
-        tertiaryContainer = pearlLavenderLightProgressBar,
-        onTertiaryContainer = pearlLavenderLightTextPrimary,
-        background = pearlLavenderLightBackground,
-        onBackground = pearlLavenderLightTextPrimary,
-        surface = pearlLavenderLightSurface,
-        onSurface = pearlLavenderLightTextPrimary,
-        surfaceVariant = pearlLavenderLightSurfaceSecondary,
-        onSurfaceVariant = pearlLavenderLightTextSecondary,
-        surfaceTint = pearlLavenderLightPrimary,
-        inverseSurface = pearlLavenderDarkSurface,
-        inverseOnSurface = pearlLavenderLightBackground,
-        outline = pearlLavenderLightDivider,
-        outlineVariant = pearlLavenderLightSurfaceSecondary,
+        secondaryContainer = Color(0xFFF4EDE4),
+        onSecondaryContainer = Color(0xFF38240D),
+        tertiary = Color(0xFF8D4400),
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFFF7E5CE),
+        onTertiaryContainer = Color(0xFF38240D),
+        error = Color(0xFFB33A19),
+        onError = Color(0xFFFFFFFF),
+        errorContainer = Color(0xFFFCE8E2),
+        onErrorContainer = Color(0xFF4A190B),
+        background = Color(0xFFFFFFFF),
+        onBackground = Color(0xFF1A1108),
+        surface = Color(0xFFFFFFFF),
+        onSurface = Color(0xFF1A1108),
+        surfaceVariant = Color(0xFFF5F4F2),
+        onSurfaceVariant = Color(0xFF5D4B38),
+        surfaceTint = chocolateCaramel,
+        inverseSurface = Color(0xFF141414),
+        inverseOnSurface = Color(0xFFFFFFFF),
+        outline = Color(0xFF8D6740),
+        outlineVariant = Color(0xFFDCD8D2),
         surfaceBright = Color(0xFFFFFFFF),
-        surfaceDim = pearlLavenderLightSurface,
+        surfaceDim = Color(0xFFF0EFEC),
         surfaceContainerLowest = Color(0xFFFFFFFF),
-        surfaceContainerLow = pearlLavenderLightBackground,
-        surfaceContainer = pearlLavenderLightSurface,
-        surfaceContainerHigh = Color(0xFFE2D2F2),
-        surfaceContainerHighest = pearlLavenderLightSurfaceSecondary,
+        surfaceContainerLow = Color(0xFFFAFAFA),
+        surfaceContainer = Color(0xFFF4F4F4),
+        surfaceContainerHigh = Color(0xFFEEEEEE),
+        surfaceContainerHighest = Color(0xFFE5E5E5),
     )
 
-val PearlLavenderDarkColorScheme: ColorScheme =
+val ChocolateTruffleDarkColorScheme: ColorScheme =
     darkColorScheme(
-        primary = pearlLavenderDarkPrimary,
-        onPrimary = pearlLavenderDarkBackground,
-        primaryContainer = pearlLavenderDarkSurfaceSecondary,
-        onPrimaryContainer = pearlLavenderDarkTextSecondary,
-        inversePrimary = pearlLavenderLightSelected,
-        secondary = pearlLavenderLightSelected,
+        primary = Color(0xFFE08334),
+        onPrimary = Color(0xFF1A0D00),
+        primaryContainer = chocolateCocoa,
+        onPrimaryContainer = Color(0xFFFFFFFF),
+        inversePrimary = chocolateCaramel,
+        secondary = chocolateCaramel,
         onSecondary = Color(0xFFFFFFFF),
-        secondaryContainer = pearlLavenderDarkSurfaceSecondary,
-        onSecondaryContainer = pearlLavenderDarkTextSecondary,
-        tertiary = pearlLavenderDarkPlayButton,
-        onTertiary = pearlLavenderDarkBackground,
-        tertiaryContainer = pearlLavenderDarkProgressBar,
-        onTertiaryContainer = pearlLavenderDarkBackground,
-        background = pearlLavenderDarkBackground,
-        onBackground = pearlLavenderDarkTextPrimary,
-        surface = pearlLavenderDarkSurface,
-        onSurface = pearlLavenderDarkTextPrimary,
-        surfaceVariant = pearlLavenderDarkSurfaceSecondary,
-        onSurfaceVariant = pearlLavenderDarkTextSecondary,
-        surfaceTint = pearlLavenderDarkPrimary,
-        inverseSurface = pearlLavenderLightSurface,
-        inverseOnSurface = pearlLavenderDarkBackground,
-        outline = pearlLavenderDarkSurfaceSecondary,
-        outlineVariant = Color(0xFF4C3870),
-        surfaceBright = Color(0xFF3A2A57),
-        surfaceDim = pearlLavenderDarkBackground,
-        surfaceContainerLowest = Color(0xFF150D27),
-        surfaceContainerLow = Color(0xFF211538),
-        surfaceContainer = pearlLavenderDarkSurface,
-        surfaceContainerHigh = Color(0xFF32234E),
-        surfaceContainerHighest = pearlLavenderDarkSurfaceSecondary,
+        secondaryContainer = Color(0xFF24160A),
+        onSecondaryContainer = chocolateCream,
+        tertiary = chocolateCaramel,
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFF3B2008),
+        onTertiaryContainer = Color(0xFFFFFFFF),
+        error = Color(0xFFE07A4B),
+        onError = Color(0xFF1A0D00),
+        errorContainer = Color(0xFF4F220E),
+        onErrorContainer = Color(0xFFFFFFFF),
+        background = Color(0xFF000000),
+        onBackground = Color(0xFFFFFFFF),
+        surface = Color(0xFF000000),
+        onSurface = Color(0xFFFFFFFF),
+        surfaceVariant = Color(0xFF161616),
+        onSurfaceVariant = Color(0xFFCCBFA8),
+        surfaceTint = chocolateCaramel,
+        inverseSurface = Color(0xFFFFFFFF),
+        inverseOnSurface = Color(0xFF000000),
+        outline = chocolateCocoa,
+        outlineVariant = Color(0xFF2A231C),
+        surfaceBright = Color(0xFF1E1E1E),
+        surfaceDim = Color(0xFF000000),
+        surfaceContainerLowest = Color(0xFF000000),
+        surfaceContainerLow = Color(0xFF0B0B0B),
+        surfaceContainer = Color(0xFF121212),
+        surfaceContainerHigh = Color(0xFF1B1612),
+        surfaceContainerHighest = Color(0xFF251E17),
     )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
@@ -217,33 +205,30 @@ fun AppTheme(
     themeColorSource: String = DataStoreManager.THEME_COLOR_DEFAULT,
     customThemeColor: Color? = null,
     liquidGlassEnabled: Boolean = true,
-    pearlLavenderEnabled: Boolean = false,
+    highPerformanceMode: Boolean = true,
     content:
         @Composable()
         () -> Unit,
 ) {
     val isDark = isDarkTheme(themeMode)
     val wallpaperScheme =
-        if (!pearlLavenderEnabled && themeColorSource == DataStoreManager.THEME_COLOR_WALLPAPER) {
+        if (themeColorSource == DataStoreManager.THEME_COLOR_WALLPAPER) {
             platformDynamicColorScheme(isDark)
         } else {
             null
         }
-    val seedColor =
+    val customSeedColor =
         if (themeColorSource == DataStoreManager.THEME_COLOR_CUSTOM) {
-            customThemeColor ?: seed
+            customThemeColor ?: chocolateCaramel
         } else {
-            seed
+            null
         }
-    // Symmetric base: dark pins background/surface to pure black via isAmoled; light pins them to
-    // pure white with a neutral-grey ramp (the seed otherwise tints the light neutrals warm/cream).
     val colorScheme =
-        if (pearlLavenderEnabled) {
-            if (isDark) PearlLavenderDarkColorScheme else PearlLavenderLightColorScheme
-        } else {
-            wallpaperScheme
-                ?: rememberDynamicColorScheme(
-                    seedColor = seedColor,
+        when {
+            wallpaperScheme != null -> wallpaperScheme
+            customSeedColor != null ->
+                rememberDynamicColorScheme(
+                    seedColor = customSeedColor,
                     isDark = isDark,
                     isAmoled = isDark,
                     style = PaletteStyle.Vibrant,
@@ -251,44 +236,47 @@ fun AppTheme(
                         if (isDark) {
                             cs.copy(
                                 background = Color(0xFF000000),
-                                surface = Color(0xFF0D0D10),
-                                surfaceVariant = Color(0xFF1C1C22),
-                                surfaceContainer = Color(0xFF141418),
-                                surfaceContainerHigh = Color(0xFF1C1C22),
-                                surfaceContainerHighest = Color(0xFF26262E),
-                                outline = Color(0xFF2C2C32),
+                                surface = Color(0xFF000000),
+                                surfaceDim = Color(0xFF000000),
+                                surfaceContainerLowest = Color(0xFF000000),
+                                surfaceContainerLow = Color(0xFF0B0B0B),
+                                surfaceContainer = Color(0xFF121212),
+                                surfaceContainerHigh = Color(0xFF1B1612),
+                                surfaceContainerHighest = Color(0xFF251E17),
+                                outlineVariant = Color(0xFF2A231C),
                             )
                         } else {
                             cs.withNeutralLightSurfaces()
                         }
                     },
                 )
+            else -> if (isDark) ChocolateTruffleDarkColorScheme else ChocolateTruffleLightColorScheme
         }
-    // Immersive screens stay dark even at light theme (see [ForceDarkContent]). Resolve their scheme
-    // once here instead of letting every such subtree build a palette of its own.
     val forcedDarkScheme =
-        if (pearlLavenderEnabled) {
-            PearlLavenderDarkColorScheme
-        } else if (isDark) {
-            colorScheme
-        } else {
+        if (isDark && customSeedColor == null && wallpaperScheme == null) {
+            ChocolateTruffleDarkColorScheme
+        } else if (customSeedColor != null) {
             rememberDynamicColorScheme(
-                seedColor = seedColor,
+                seedColor = customSeedColor,
                 isDark = true,
                 isAmoled = true,
                 style = PaletteStyle.Vibrant,
                 modifyColorScheme = { cs ->
                     cs.copy(
                         background = Color(0xFF000000),
-                        surface = Color(0xFF0D0D10),
-                        surfaceVariant = Color(0xFF1C1C22),
-                        surfaceContainer = Color(0xFF141418),
-                        surfaceContainerHigh = Color(0xFF1C1C22),
-                        surfaceContainerHighest = Color(0xFF26262E),
-                        outline = Color(0xFF2C2C32),
+                        surface = Color(0xFF000000),
+                        surfaceDim = Color(0xFF000000),
+                        surfaceContainerLowest = Color(0xFF000000),
+                        surfaceContainerLow = Color(0xFF0B0B0B),
+                        surfaceContainer = Color(0xFF121212),
+                        surfaceContainerHigh = Color(0xFF1B1612),
+                        surfaceContainerHighest = Color(0xFF251E17),
+                        outlineVariant = Color(0xFF2A231C),
                     )
                 },
             )
+        } else {
+            ChocolateTruffleDarkColorScheme
         }
     SystemBarAppearanceEffect(isDark)
     MaterialExpressiveTheme(
@@ -297,16 +285,11 @@ fun AppTheme(
             CompositionLocalProvider(
                 LocalRippleConfiguration provides SoftRippleConfiguration,
                 LocalContentColor provides colorScheme.onSurfaceVariant,
-                LocalAppColors provides
-                    if (pearlLavenderEnabled) {
-                        if (isDark) PearlLavenderDarkAppColors else PearlLavenderLightAppColors
-                    } else {
-                        if (isDark) DarkAppColors else LightAppColors
-                    },
+                LocalAppColors provides if (isDark) DarkAppColors else LightAppColors,
                 LocalIsDarkTheme provides isDark,
-                LocalIsPearlLavenderTheme provides pearlLavenderEnabled,
                 LocalForcedDarkColorScheme provides forcedDarkScheme,
                 LocalLiquidGlassEnabled provides liquidGlassEnabled,
+                LocalHighPerformanceMode provides highPerformanceMode,
                 content = content,
             )
         },

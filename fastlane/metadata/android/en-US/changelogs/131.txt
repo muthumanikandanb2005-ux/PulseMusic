@@ -1,0 +1,5 @@
+Pulse Music v4.2.11 (Build 131):
+- Chocolate Truffle Palette, Pure White Light (#FFFFFF) & True AMOLED Dark (#000000) themes (Pearl Lavender removed).
+- BoardUI Home Screen & 3-Line Navigation Drawer: Cleaner Home header, Quick Picks promoted before Last Played on Spotify, and Live Spotify + YouTube Music Top Artists.
+- Player Smoothness & Visible Lyrics Backdrop Blur: Smoother player touch response and frosted lyrics backdrop blur.
+- Overhauled BoardUI Settings, Studio EQ & Spatial Audio: Renamed EQ/Audio sections and presets, interactive Bezier EQ curve + 10-band fine-tune scrubber, upgraded Cinematic Audio cards, Chocolate Truffle Discovery Mix, and High Performance Mode enabled ON by default.

@@ -4,6 +4,7 @@ import com.sun.jna.Callback
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * JNA interface for Objective-C Runtime on macOS
@@ -134,6 +135,10 @@ interface ObjCRuntime : Library {
      * Allocate a block for callback
      */
     fun class_getName(cls: Pointer?): String?
+
+    fun objc_autoreleasePoolPush(): Pointer?
+
+    fun objc_autoreleasePoolPop(pool: Pointer?)
 }
 
 /**
@@ -219,6 +224,8 @@ interface CoreFoundation : Library {
         theType: Int,
         valuePtr: Pointer?,
     ): Pointer?
+
+    fun CFRelease(cf: Pointer?)
 }
 
 /**
@@ -237,27 +244,44 @@ interface ObjCBlock : Callback {
 object ObjC {
     private val runtime = ObjCRuntime.INSTANCE
 
-    // Cache for frequently used selectors
-    private val selectorCache = mutableMapOf<String, Pointer?>()
-
-    // Cache for frequently used classes
-    private val classCache = mutableMapOf<String, Pointer?>()
+    // Thread-safe caches for frequently used selectors and classes
+    private val selectorCache = ConcurrentHashMap<String, Pointer>()
+    private val classCache = ConcurrentHashMap<String, Pointer>()
 
     /**
      * Get a cached selector
      */
     fun sel(name: String): Pointer? =
-        selectorCache.getOrPut(name) {
-            runtime.sel_registerName(name)
-        }
+        selectorCache[name] ?: runtime.sel_registerName(name)?.also { selectorCache.putIfAbsent(name, it) }
 
     /**
      * Get a cached class
      */
     fun cls(name: String): Pointer? =
-        classCache.getOrPut(name) {
-            runtime.objc_getClass(name)
+        classCache[name] ?: runtime.objc_getClass(name)?.also { classCache.putIfAbsent(name, it) }
+
+    inline fun <T> autoreleasePool(block: () -> T): T {
+        val pool = ObjCRuntime.INSTANCE.objc_autoreleasePoolPush()
+        return try {
+            block()
+        } finally {
+            if (pool != null) {
+                ObjCRuntime.INSTANCE.objc_autoreleasePoolPop(pool)
+            }
         }
+    }
+
+    fun release(obj: Pointer?) {
+        if (obj != null) {
+            msg(obj, "release")
+        }
+    }
+
+    fun cfRelease(cf: Pointer?) {
+        if (cf != null) {
+            CoreFoundation.INSTANCE.CFRelease(cf)
+        }
+    }
 
     /**
      * Send a message with no arguments

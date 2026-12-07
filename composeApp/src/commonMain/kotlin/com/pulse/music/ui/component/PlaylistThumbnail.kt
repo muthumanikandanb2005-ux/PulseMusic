@@ -65,17 +65,16 @@ fun PlaylistThumbnail(
     }
 }
 
-// Generate deterministic gradient colors from title
+// Generate deterministic warm Chocolate Truffle gradient colors from title (no pink/magenta)
 private fun generateGradientFromTitle(title: String): List<Color> {
     val hash = title.hashCode()
 
-    // Extract RGB components from hash
-    val hue1 = ((hash and 0xFF) / 255f) * 360f
-    val hue2 = (((hash shr 8) and 0xFF) / 255f) * 360f
+    // Constrain hues to warm amber/cocoa/caramel gold range (18°..44°).
+    val hue1 = 18f + (((hash and 0xFF) / 255f) * 26f)
+    val hue2 = 16f + ((((hash shr 8) and 0xFF) / 255f) * 28f)
 
-    // Convert HSV to RGB for vibrant colors
-    val color1 = hsvToColor(hue1, 0.7f, 0.9f)
-    val color2 = hsvToColor(hue2, 0.7f, 0.85f)
+    val color1 = hsvToColor(hue1, 0.85f, 0.56f)
+    val color2 = hsvToColor(hue2, 0.90f, 0.34f)
 
     return listOf(color1, color2)
 }
@@ -144,13 +143,6 @@ private class PlaylistThumbnailPainter(
         Logger.d("PlaylistThumbnailPainter", "Colors: ${colors.map { it.toArgb() }}")
         val centerX = size.width * 0.9f
         val centerY = size.height * 0.1f
-        val circleRadius = size.width * 0.1f / 2
-
-        drawCircle(
-            center = Offset(centerX, centerY),
-            color = Color.White,
-            radius = circleRadius
-        )
 
         translate(
             left = centerX - size.width * 0.15f / 2,

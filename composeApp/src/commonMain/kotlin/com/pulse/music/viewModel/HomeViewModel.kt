@@ -8,6 +8,7 @@ import com.manikandan.domain.data.entities.SongEntity
 import com.manikandan.domain.data.model.home.HomeDataCombine
 import com.manikandan.domain.data.model.home.HomeItem
 import com.manikandan.domain.data.model.home.chart.Chart
+import com.manikandan.domain.data.model.home.chart.ItemArtist
 import com.manikandan.domain.data.model.mood.Mood
 import com.manikandan.domain.manager.DataStoreManager
 import com.manikandan.domain.manager.DataStoreManager.Values.TRUE
@@ -72,6 +73,13 @@ class HomeViewModel(
     private val _spotifyTrendingTracks: MutableStateFlow<List<SpotifyRecentTrack>> = MutableStateFlow(emptyList())
     val spotifyTrendingTracks: StateFlow<List<SpotifyRecentTrack>> = _spotifyTrendingTracks.asStateFlow()
 
+    private val _spotifyTopArtists: MutableStateFlow<List<ItemArtist>> = MutableStateFlow(emptyList())
+
+    val primaryMusicSource: StateFlow<String> =
+        dataStoreManager
+            .primaryMusicSource
+            .stateIn(viewModelScope, SharingStarted.Eagerly, DataStoreManager.MUSIC_SOURCE_AUTO)
+
     val isSpotifyLoggedIn: StateFlow<Boolean> =
         dataStoreManager
             .spdc
@@ -94,11 +102,60 @@ class HomeViewModel(
 
     private var homeJob: Job? = null
     private var spotifyLoadJob: Job? = null
+    private var topArtistsJob: Job? = null
 
     val showSnackBarErrorState = MutableSharedFlow<String>()
 
     private val _chart: MutableStateFlow<Chart?> = MutableStateFlow(null)
     val chart: StateFlow<Chart?> = _chart
+
+    val liveTopArtists: StateFlow<List<ItemArtist>> =
+        combine(
+            _chart,
+            _spotifyTopArtists,
+            primaryMusicSource,
+            isSpotifyLoggedIn,
+        ) { ytChart, spArtists, source, spLoggedIn ->
+            mergeLiveTopArtists(
+                ytArtists = ytChart?.artists?.itemArtists.orEmpty(),
+                spArtists = spArtists,
+                source = source,
+                isSpotifyLoggedIn = spLoggedIn,
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val liveTopArtistsSourceLabel: StateFlow<String> =
+        combine(
+            _chart,
+            _spotifyTopArtists,
+            primaryMusicSource,
+            isSpotifyLoggedIn,
+        ) { ytChart, spArtists, source, spLoggedIn ->
+            val hasYt = ytChart?.artists?.itemArtists?.isNotEmpty() == true
+            val hasSp = spArtists.isNotEmpty()
+            when (source) {
+                DataStoreManager.MUSIC_SOURCE_SPOTIFY ->
+                    when {
+                        hasSp && spLoggedIn -> "Live Your Spotify Top Artists"
+                        hasSp -> "Live Spotify Global Charts"
+                        hasYt -> "YouTube Music Fallback"
+                        else -> "Live Spotify Artists"
+                    }
+                DataStoreManager.MUSIC_SOURCE_YOUTUBE ->
+                    when {
+                        hasYt -> "Live YouTube Music Charts"
+                        hasSp -> "Live Spotify Fallback"
+                        else -> "Live YouTube Music"
+                    }
+                else ->
+                    when {
+                        hasSp && hasYt -> if (spLoggedIn) "Live Spotify & YouTube Music" else "Live YouTube Music & Spotify"
+                        hasSp -> if (spLoggedIn) "Live Your Spotify Top Artists" else "Live Spotify Charts"
+                        hasYt -> "Live YouTube Music Charts"
+                        else -> "Live Global Charts"
+                    }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "Live Global Charts")
     private val _newRelease: MutableStateFlow<List<HomeItem>> = MutableStateFlow(arrayListOf())
     val newRelease: StateFlow<List<HomeItem>> = _newRelease
     var regionCodeChart: MutableStateFlow<String?> = MutableStateFlow(null)
@@ -131,6 +188,7 @@ class HomeViewModel(
         homeJob = Job()
         viewModelScope.launch {
             dataStoreManager.spdc.distinctUntilChanged().collectLatest { spdc ->
+                loadSpotifyTopArtists(forceRefresh = true)
                 if (spdc.isNotBlank()) {
                     loadSpotifyHomeData(forceRefresh = true)
                 } else {
@@ -139,6 +197,13 @@ class HomeViewModel(
                     _spotifyPlaylists.value = emptyList()
                     _spotifyTrending.value = emptyList()
                     _spotifyTrendingTracks.value = emptyList()
+                }
+            }
+        }
+        viewModelScope.launch {
+            dataStoreManager.primaryMusicSource.distinctUntilChanged().collectLatest { source ->
+                if (source != DataStoreManager.MUSIC_SOURCE_YOUTUBE) {
+                    loadSpotifyTopArtists(forceRefresh = false)
                 }
             }
         }
@@ -211,6 +276,110 @@ class HomeViewModel(
             _spotifyRecentlyPlayed.value.isNotEmpty() ||
             _spotifyTrending.value.isNotEmpty() ||
             _spotifyTrendingTracks.value.isNotEmpty()
+
+    fun loadSpotifyTopArtists(forceRefresh: Boolean = false) {
+        if (!forceRefresh && topArtistsJob?.isActive == true) return
+        topArtistsJob?.cancel()
+        topArtistsJob = viewModelScope.launch {
+            playlistRepository.getSpotifyTopArtists().collect { list ->
+                if (list.isNotEmpty()) {
+                    _spotifyTopArtists.value = list
+                }
+            }
+        }
+    }
+
+    private fun mergeLiveTopArtists(
+        ytArtists: List<ItemArtist>,
+        spArtists: List<ItemArtist>,
+        source: String,
+        isSpotifyLoggedIn: Boolean,
+    ): List<ItemArtist> {
+        val primaryFirst: List<ItemArtist>
+        val secondaryList: List<ItemArtist>
+        when (source) {
+            DataStoreManager.MUSIC_SOURCE_SPOTIFY -> {
+                primaryFirst = spArtists
+                secondaryList = ytArtists
+            }
+            DataStoreManager.MUSIC_SOURCE_YOUTUBE -> {
+                primaryFirst = ytArtists
+                secondaryList = spArtists
+            }
+            else -> {
+                // Auto mode: prioritize personal Spotify top artists if connected, otherwise interleave YT + Spotify cleanly
+                if (isSpotifyLoggedIn && spArtists.isNotEmpty() && ytArtists.isNotEmpty()) {
+                    val interleaved = ArrayList<ItemArtist>(spArtists.size + ytArtists.size)
+                    val maxLen = maxOf(spArtists.size, ytArtists.size)
+                    for (i in 0 until maxLen) {
+                        spArtists.getOrNull(i)?.let { interleaved.add(it) }
+                        ytArtists.getOrNull(i)?.let { interleaved.add(it) }
+                    }
+                    primaryFirst = interleaved
+                    secondaryList = emptyList()
+                } else if (spArtists.isNotEmpty() && ytArtists.isNotEmpty()) {
+                    val interleaved = ArrayList<ItemArtist>(spArtists.size + ytArtists.size)
+                    val maxLen = maxOf(ytArtists.size, spArtists.size)
+                    for (i in 0 until maxLen) {
+                        ytArtists.getOrNull(i)?.let { interleaved.add(it) }
+                        spArtists.getOrNull(i)?.let { interleaved.add(it) }
+                    }
+                    primaryFirst = interleaved
+                    secondaryList = emptyList()
+                } else {
+                    primaryFirst = ytArtists.ifEmpty { spArtists }
+                    secondaryList = if (ytArtists.isNotEmpty()) spArtists else emptyList()
+                }
+            }
+        }
+        val seen = HashSet<String>()
+        val merged = ArrayList<ItemArtist>()
+        (primaryFirst + secondaryList).forEach { artist ->
+            val key = artist.title.trim().lowercase()
+            if (key.isNotEmpty() && seen.add(key)) {
+                merged.add(artist)
+            }
+        }
+        return merged.take(24).mapIndexed { index, item ->
+            item.copy(rank = "${index + 1}")
+        }
+    }
+
+    fun resolveAndOpenArtist(
+        artist: ItemArtist,
+        onResolved: (String) -> Unit,
+    ) {
+        val rawId = artist.browseId.trim()
+        if (rawId.isNotEmpty() && !rawId.startsWith("sp_artist")) {
+            onResolved(rawId)
+            return
+        }
+        viewModelScope.launch {
+            val foundChannelId =
+                withContext(Dispatchers.IO) {
+                    val res =
+                        runCatching {
+                            searchRepository
+                                .getSearchDataArtist(artist.title)
+                                .firstOrNull { it is Resource.Success || it is Resource.Error }
+                        }.getOrNull()
+                    if (res is Resource.Success) {
+                        val candidates = res.data.orEmpty()
+                        candidates
+                            .firstOrNull { it.artist.equals(artist.title, ignoreCase = true) && it.browseId.isNotBlank() }
+                            ?.browseId
+                            ?: candidates.firstOrNull { it.browseId.isNotBlank() }?.browseId
+                    } else {
+                        null
+                    }
+                }
+            if (!foundChannelId.isNullOrBlank()) {
+                onResolved(foundChannelId)
+            } else {
+                showSnackBarErrorState.emit("Could not open artist page for ${artist.title}")
+            }
+        }
+    }
 
     fun loadSpotifyHomeData(forceRefresh: Boolean = false) {
         if (!forceRefresh && spotifyLoadJob?.isActive == true) return
@@ -387,6 +556,7 @@ class HomeViewModel(
         }
         _homeListState.value = ListState.LOADING
         loadSpotifyHomeData(forceRefresh = forceRefreshSpotify)
+        loadSpotifyTopArtists(forceRefresh = forceRefreshSpotify)
         homeJob?.cancel()
         homeJob =
             viewModelScope.launch {

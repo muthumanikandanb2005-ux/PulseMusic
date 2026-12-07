@@ -1,7 +1,7 @@
 [versions]
 # App version
-version-name = "4.2.10"
-version-code = "130"
+version-name = "4.2.11"
+version-code = "131"
 
 android = "9.2.1"
 kotlin = "2.4.10"
@@ -159,6 +159,7 @@ car-app-projected = { group = "androidx.car.app", name = "app-projected", versio
 androidx-media = { group = "androidx.media", name = "media", version.ref = "androidx-media" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil3" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil3" }
+coil-network-ktor3 = { group = "io.coil-kt.coil3", name = "coil-network-ktor3", version.ref = "coil3" }
 kmpalette-core = { module = "com.kmpalette:kmpalette-core", version.ref = "kmpalette" }
 kmpalette-network = { module = "com.kmpalette:extensions-network", version.ref = "kmpalette" }
 materialkolor = { module = "com.materialkolor:material-kolor", version.ref = "materialkolor" }

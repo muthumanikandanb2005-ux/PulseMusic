@@ -2,17 +2,24 @@ package com.pulse.music.ui.component
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,23 +32,22 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.pulse.music.extension.angledGradientBackground
-import com.pulse.music.ui.theme.typo
+import com.pulse.music.ui.theme.PixelTypography
 import org.jetbrains.compose.resources.painterResource
 import pulsemusic.composeapp.generated.resources.Res
 import pulsemusic.composeapp.generated.resources.monochrome
 
 /**
- * A "Moods & Genres" browse category tile: the [playlistTitleGradient] and PulseMusic badge of an
- * artwork-less playlist tile, plus the tilted cover Spotify puts on its browse cards.
- *
- * [artworkUrl] is null until resolved — the category list carries no artwork at all, so the cover
- * costs a separate browse per category and arrives late. The tile is designed to look finished
- * without it.
+ * Pixel / Material 3 Expressive Mood & Genre category tile featuring soft tonal gradients,
+ * expressive corner morphing on press, floating squircle cover art, and a subtle brand badge.
  */
 @Composable
 fun MoodCategoryCard(
@@ -54,39 +60,47 @@ fun MoodCategoryCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val cornerRadius by animateDpAsState(
-        targetValue = if (isPressed) 18.dp else 10.dp,
+        targetValue = if (isPressed) 14.dp else 24.dp,
         animationSpec = PixelMotion.SpringDpBouncy,
         label = "moodCardRadius",
     )
+    val cardShape = RoundedCornerShape(cornerRadius)
+    val baseColors = playlistTitleGradient(title)
+    val pixelSurfaceTint = MaterialTheme.colorScheme.primary
+    val cardGradient =
+        remember(baseColors, pixelSurfaceTint) {
+            baseColors.mapIndexed { idx, color ->
+                val blended = if (idx == 0) lerp(color, pixelSurfaceTint, 0.14f) else color
+                // Ensure sufficient contrast for white genre titles across wallpaper/light palettes.
+                if (blended.luminance() > 0.36f) lerp(blended, Color(0xFF10131C), 0.38f) else blended
+            }
+        }
+
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .aspectRatio(2f)
+                .aspectRatio(1.9f)
                 .pixelTapScale(interactionSource, pressedScale = 0.94f, hoveredScale = 1.025f)
-                .clip(RoundedCornerShape(cornerRadius))
+                .clip(cardShape)
                 .angledGradientBackground(
-                    colors = playlistTitleGradient(title),
-                    degrees = 45f,
+                    colors = cardGradient,
+                    degrees = 135f,
+                ).border(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = 0.16f),
+                    shape = cardShape,
                 ).drawBehind {
-                    // PlaylistThumbnailPainter sizes the badge off the width because its tile is
-                    // square. This one is 2:1, so the same fractions would double it — anchor on
-                    // the height instead to keep the badge the size the eye expects.
-                    val radius = size.height * 0.09f
-                    val centerX = size.width - radius * 2f
-                    val centerY = radius * 2f
-                    drawCircle(
-                        center = Offset(centerX, centerY),
-                        color = Color.White,
-                        radius = radius,
-                    )
-                    val badgeSize = size.copy(width = radius * 3f, height = radius * 3f)
+                    val radius = (size.height * 0.11f).coerceAtMost(14.dp.toPx())
+                    val centerX = size.width - radius * 2.0f
+                    val centerY = radius * 2.0f
+                    val badgeSize = size.copy(width = radius * 2.8f, height = radius * 2.8f)
                     translate(
                         left = centerX - badgeSize.width / 2f,
                         top = centerY - badgeSize.height / 2f,
                     ) {
                         with(badge) {
-                            draw(badgeSize, alpha = 0.2f)
+                            draw(badgeSize, alpha = 0.24f)
                         }
                     }
                 }.clickable(
@@ -104,29 +118,39 @@ fun MoodCategoryCard(
                 modifier =
                     Modifier
                         .align(Alignment.BottomEnd)
-                        // Offset past the corner first, THEN rotate: the tile clips its children,
-                        // so letting the cover run off the edge is what produces the cut-off
-                        // diagonal instead of a square pasted inside the card.
-                        .offset(x = 8.dp, y = 12.dp)
-                        .size(64.dp)
-                        .rotate(25f)
-                        .clip(RoundedCornerShape(2.dp)),
+                        .offset(x = 6.dp, y = 10.dp)
+                        .size(66.dp)
+                        .rotate(-14f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp)),
             )
         }
-        Text(
-            text = title,
-            style = typo().titleSmall,
-            color = Color.White,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        Column(
             modifier =
                 Modifier
                     .align(Alignment.TopStart)
-                    // Safe width ends at the LEFT edge of the tilted cover, not just clear of the
-                    // badge. The cover is 64.dp rotated 25°, so its bounding box grows to
-                    // 64*(cos25+sin25) ≈ 85.dp — about 10.dp wider on each side — and it is offset
-                    // 8.dp past the right edge. That leaves ~66.dp of it inside the tile.
-                    .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 72.dp),
-        )
+                    .padding(
+                        start = 14.dp,
+                        top = 14.dp,
+                        bottom = 12.dp,
+                        end = if (artworkUrl != null) 52.dp else 32.dp,
+                    ),
+        ) {
+            Text(
+                text = title,
+                style = PixelTypography.genreTitle(Color.White),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier =
+                    Modifier
+                        .width(18.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.6f)),
+            )
+        }
     }
 }

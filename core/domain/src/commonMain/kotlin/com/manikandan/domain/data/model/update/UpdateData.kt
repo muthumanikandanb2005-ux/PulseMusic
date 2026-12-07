@@ -19,6 +19,19 @@ data class UpdateData(
             (it.name.contains("windows", ignoreCase = true) && it.name.endsWith(".zip", ignoreCase = true))
         }
 
+    fun getMacDmgAsset(preferredArch: String? = null): UpdateAsset? {
+        val dmgAssets = assets.filter { it.name.endsWith(".dmg", ignoreCase = true) }
+        if (dmgAssets.isEmpty()) return null
+        val isArm =
+            preferredArch?.contains("aarch64", ignoreCase = true) == true ||
+                preferredArch?.contains("arm64", ignoreCase = true) == true
+        val tokens = if (isArm) listOf("arm64", "aarch64") else listOf("x86_64", "x64", "intel", "amd64")
+        return dmgAssets.firstOrNull { asset -> tokens.any { asset.name.contains(it, ignoreCase = true) } }
+            ?: dmgAssets.firstOrNull { !it.name.contains("arm64", ignoreCase = true) && !it.name.contains("aarch64", ignoreCase = true) }
+                .takeIf { !isArm }
+            ?: dmgAssets.firstOrNull()
+    }
+
     fun getAndroidApkAsset(preferredAbi: String? = null): UpdateAsset? {
         val apkAssets = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
         if (apkAssets.isEmpty()) return null

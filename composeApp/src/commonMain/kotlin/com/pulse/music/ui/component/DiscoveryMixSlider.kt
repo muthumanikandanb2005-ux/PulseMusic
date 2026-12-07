@@ -1,7 +1,9 @@
 package com.pulse.music.ui.component
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -52,18 +53,18 @@ fun DiscoveryMixSlider(
     ratio: Float,
     onRatioChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
 ) {
     val familiarPercent = ((1f - ratio) * 100).toInt().coerceIn(0, 100)
     val discoveryPercent = (ratio * 100).toInt().coerceIn(0, 100)
 
-    val lavenderPrimary = Color(0xFFA78BFA)
-    val lavenderSoft = Color(0xFFC4B5FD)
-    val lavenderTrack = Color(0xFF3B354D)
+    val scheme = MaterialTheme.colorScheme
+    val accentPrimary = scheme.primary
+    val accentSecondary = scheme.secondary
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
     ) {
         Column(
@@ -80,15 +81,15 @@ fun DiscoveryMixSlider(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(lavenderPrimary.copy(alpha = 0.2f)),
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(scheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = PulseIcons.Tune,
                             contentDescription = null,
-                            tint = lavenderSoft,
+                            tint = scheme.onPrimaryContainer,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -97,20 +98,21 @@ fun DiscoveryMixSlider(
                         text = stringResource(Res.string.discovery_mix),
                         style = typo().titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = scheme.onSurface,
                     )
                 }
 
                 // Dynamic Ratio Pill
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = lavenderPrimary.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.secondaryContainer,
+                    border = BorderStroke(1.dp, accentSecondary.copy(alpha = 0.25f)),
                 ) {
                     Text(
                         text = "$familiarPercent% Familiar • $discoveryPercent% New",
                         style = typo().labelSmall.copy(fontSize = 11.sp),
                         fontWeight = FontWeight.Bold,
-                        color = lavenderSoft,
+                        color = scheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
@@ -121,21 +123,21 @@ fun DiscoveryMixSlider(
             Text(
                 text = stringResource(Res.string.discovery_mix_description),
                 style = typo().bodySmall.copy(fontSize = 12.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = scheme.onSurfaceVariant,
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // The Smooth Ratio Slider
+            // The Smooth Ratio Slider in Chocolate Truffle accents
             Slider(
                 value = ratio,
                 onValueChange = { onRatioChange(it) },
                 valueRange = 0f..1f,
                 steps = 9,
                 colors = SliderDefaults.colors(
-                    thumbColor = lavenderSoft,
-                    activeTrackColor = lavenderPrimary,
-                    inactiveTrackColor = lavenderTrack,
+                    thumbColor = accentPrimary,
+                    activeTrackColor = accentSecondary,
+                    inactiveTrackColor = scheme.surfaceContainerHighest,
                     activeTickColor = Color.Transparent,
                     inactiveTickColor = Color.Transparent,
                 ),
@@ -150,12 +152,12 @@ fun DiscoveryMixSlider(
                 Text(
                     text = "100% " + stringResource(Res.string.familiar_songs),
                     style = typo().labelSmall.copy(fontSize = 10.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
                 )
                 Text(
                     text = "100% " + stringResource(Res.string.new_discovery),
                     style = typo().labelSmall.copy(fontSize = 10.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
                 )
             }
 
@@ -196,20 +198,22 @@ private fun DiscoveryPresetChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val lavenderPrimary = Color(0xFFA78BFA)
+    val scheme = MaterialTheme.colorScheme
     val bgColor by animateColorAsState(
-        if (isSelected) lavenderPrimary.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.06f),
+        if (isSelected) scheme.primary else scheme.surfaceContainerHigh,
     )
     val textColor by animateColorAsState(
-        if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        if (isSelected) scheme.onPrimary else scheme.onSurface,
     )
+    val borderColor = if (isSelected) Color.Transparent else scheme.outlineVariant.copy(alpha = 0.35f)
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
             .clickable { onClick() }
-            .padding(vertical = 6.dp),
+            .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

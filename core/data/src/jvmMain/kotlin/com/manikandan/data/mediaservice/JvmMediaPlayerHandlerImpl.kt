@@ -1119,11 +1119,13 @@ class JvmMediaPlayerHandlerImpl(
                 while (true) {
                     delay(tickIntervalMs)
                     _simpleMediaState.value = SimpleMediaState.Progress(smoothedPosition(player.currentPosition))
-                    updateMacOSElapsedTime()
                     sinceLastPositionSaveMs += tickIntervalMs
                     if (sinceLastPositionSaveMs >= positionPersistIntervalMs) {
                         sinceLastPositionSaveMs = 0
                         mayBeSaveRecentPosition()
+                        // MPNowPlayingInfoCenter extrapolates elapsed time from playbackRate; updating
+                        // every 5s (plus on play/pause/seek) eliminates 30 Hz XPC/ObjC churn on macOS.
+                        updateMacOSElapsedTime()
                         // Riding the existing 5s tick instead of adding one: the scrobble point is
                         // half the track or four minutes, so five seconds of granularity is plenty
                         // and the 100ms loop stays as cheap as it was.
@@ -2895,6 +2897,7 @@ class JvmMediaPlayerHandlerImpl(
         }
         updateNextPreviousTrackAvailability()
         updateMacOSPlaybackState(isPlaying)
+        updateMacOSElapsedTime()
     }
 
     override fun onMediaItemTransition(
@@ -3291,7 +3294,8 @@ class JvmMediaPlayerHandlerImpl(
      * Update macOS Now Playing elapsed time (called periodically)
      */
     private fun updateMacOSElapsedTime() {
-        macOSMediaIntegration?.updateElapsedTime(player.currentPosition / 1000.0, 1.0)
+        val rate = if (_controlState.value.isPlaying) 1.0 else 0.0
+        macOSMediaIntegration?.updateElapsedTime(player.currentPosition / 1000.0, rate)
     }
 
     /**

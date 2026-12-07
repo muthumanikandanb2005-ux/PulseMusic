@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.window.WindowPlacement
@@ -111,7 +112,17 @@ private data class DesktopAppRuntime(
 private val DEEP_LINK_ARG = Regex("^[A-Za-z][A-Za-z0-9+.\\-]*://.+")
 
 private val sharedDesktopOkHttpClient: OkHttpClient by lazy {
+    val httpCacheDir = java.io.File(System.getProperty("java.io.tmpdir"), "pulse_coil_http_cache")
+    val httpCache = runCatching { okhttp3.Cache(httpCacheDir, 64L * 1024 * 1024) }.getOrNull()
+    val pool = okhttp3.ConnectionPool(12, 5, java.util.concurrent.TimeUnit.MINUTES)
+    val dispatcher = okhttp3.Dispatcher().apply {
+        maxRequests = 64
+        maxRequestsPerHost = 16
+    }
     OkHttpClient.Builder()
+        .connectionPool(pool)
+        .dispatcher(dispatcher)
+        .apply { if (httpCache != null) cache(httpCache) }
         .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
         .build()
@@ -128,6 +139,17 @@ private fun setWindowsAppUserModelId(appId: String = "com.pulse.music") {
 
 @OptIn(ExperimentalMaterial3Api::class)
 fun runDesktopApp(args: Array<String> = emptyArray()) {
+    val isMacOS = System.getProperty("os.name", "").contains("Mac", ignoreCase = true)
+    val isWindowsOS = System.getProperty("os.name", "").contains("Windows", ignoreCase = true)
+
+    if (isMacOS) {
+        // Set Cocoa/Aqua properties before AWT initializes so macOS menu bar & appearance match native apps.
+        System.setProperty("apple.awt.application.name", "Pulse Music")
+        System.setProperty("com.apple.mrj.application.apple.menu.about.name", "Pulse Music")
+        System.setProperty("apple.awt.application.appearance", "system")
+        System.setProperty("apple.laf.useScreenMenuBar", "true")
+    }
+
     // Explicitly identify process to Windows Shell & SMTC
     setWindowsAppUserModelId()
 
@@ -168,14 +190,13 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
     // monitor. With vsync off, skiko paces frames with its refresh-rate frame
     // limiter (skiko.vsync.framelimit.fallback, on by default) instead.
     // Windows renders via DirectX and shows no such freeze — leave it alone.
-    if (!System.getProperty("os.name", "").contains("Windows", ignoreCase = true)) {
+    if (!isWindowsOS) {
         System.setProperty("skiko.vsync.enabled", "false")
     }
 
     // Handle deep link URIs
     // macOS: receives URI via Desktop open URI handler (app already running or launched via scheme)
     // Windows/Linux: receives URI as command-line argument
-    val isMacOS = System.getProperty("os.name", "").contains("Mac", ignoreCase = true)
     if (isMacOS && java.awt.Desktop.isDesktopSupported()) {
         val desktop = java.awt.Desktop.getDesktop()
         try {
@@ -248,6 +269,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         var runtime by remember { mutableStateOf<DesktopAppRuntime?>(null) }
 
         LaunchedEffect(Unit) {
+            val appScope = this
             val initializedRuntime =
                 withContext(Dispatchers.Default) {
                     if (org.koin.core.context.GlobalContext.getOrNull() == null) {
@@ -265,30 +287,30 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
 
                     val mediaPlayerHandler = getKoin().get<MediaPlayerHandler>()
                     mediaPlayerHandler.showToast = { type ->
-                        showToast(
-                            when (type) {
-                                ToastType.ExplicitContent -> {
-                                    runBlocking { getString(Res.string.explicit_content_blocked) }
-                                }
+                        appScope.launch(Dispatchers.Default) {
+                            val message =
+                                when (type) {
+                                    ToastType.ExplicitContent -> {
+                                        getString(Res.string.explicit_content_blocked)
+                                    }
 
-                                is ToastType.PlayerError -> {
-                                    runBlocking {
+                                    is ToastType.PlayerError -> {
                                         getString(
                                             Res.string.time_out_check_internet_connection_or_change_piped_instance_in_settings,
                                             type.error,
                                         )
                                     }
-                                }
 
-                                is ToastType.HearingHealthBreak -> {
-                                    runBlocking { getString(Res.string.break_reminder_toast, type.minutes) }
-                                }
+                                    is ToastType.HearingHealthBreak -> {
+                                        getString(Res.string.break_reminder_toast, type.minutes)
+                                    }
 
-                                ToastType.SaferVolumeLimitActive -> {
-                                    runBlocking { getString(Res.string.safer_volume_limit_toast) }
+                                    ToastType.SaferVolumeLimitActive -> {
+                                        getString(Res.string.safer_volume_limit_toast)
+                                    }
                                 }
-                            },
-                        )
+                            showToast(message)
+                        }
                     }
                     mediaPlayerHandler.pushPlayerError = { error ->
                         Sentry.withScope {
@@ -329,8 +351,10 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                         }
                     }
                 }
-                runCatching { WindowsProtocolRegistrar.register() }
-                runCatching { WindowsShortcutManager.ensureShortcutsCreated() }
+                if (isWindowsOS) {
+                    runCatching { WindowsProtocolRegistrar.register() }
+                    runCatching { WindowsShortcutManager.ensureShortcutsCreated() }
+                }
                 runCatching {
                     if (initializedRuntime.sharedViewModel.shouldCheckForUpdate()) {
                         initializedRuntime.sharedViewModel.checkForUpdate()
@@ -500,7 +524,8 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                             true
                         }
                         Key.DirectionRight -> {
-                            if (keyEvent.isCtrlPressed) {
+                            val modifierPressed = if (isMacOS) (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) else keyEvent.isCtrlPressed
+                            if (modifierPressed) {
                                 activeVm.onUIEvent(UIEvent.Next)
                             } else {
                                 activeVm.onUIEvent(UIEvent.Forward)
@@ -508,7 +533,8 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                             true
                         }
                         Key.DirectionLeft -> {
-                            if (keyEvent.isCtrlPressed) {
+                            val modifierPressed = if (isMacOS) (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) else keyEvent.isCtrlPressed
+                            if (modifierPressed) {
                                 activeVm.onUIEvent(UIEvent.Previous)
                             } else {
                                 activeVm.onUIEvent(UIEvent.Backward)
@@ -528,7 +554,8 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                             true
                         }
                         Key.M -> {
-                            if (keyEvent.isCtrlPressed) {
+                            val modifierPressed = if (isMacOS) (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) else keyEvent.isCtrlPressed
+                            if (modifierPressed) {
                                 MiniPlayerManager.isOpen = !MiniPlayerManager.isOpen
                             } else {
                                 if (controllerVolume > 0f) {
@@ -543,7 +570,8 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                             true
                         }
                         Key.P -> {
-                            if (keyEvent.isCtrlPressed) {
+                            val modifierPressed = if (isMacOS) (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) else keyEvent.isCtrlPressed
+                            if (modifierPressed) {
                                 MiniPlayerManager.isOpen = !MiniPlayerManager.isOpen
                                 true
                             } else false

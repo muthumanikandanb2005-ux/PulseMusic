@@ -1,22 +1,31 @@
 package com.pulse.music.ui.screen.home
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,70 +46,100 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.input.ImeAction
-import kotlinx.coroutines.delay
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.manikandan.domain.data.model.listentogether.ListenTogetherRoom
 import com.manikandan.domain.data.model.listentogether.RoomConnection
 import com.manikandan.domain.data.model.listentogether.RoomJoinRequest
 import com.manikandan.domain.data.model.listentogether.RoomMember
 import com.manikandan.domain.data.model.listentogether.RoomSuggestion
+import com.manikandan.domain.data.model.listentogether.RoomTrack
+import com.manikandan.domain.extension.upgradeArtworkUrl
 import com.pulse.music.expect.shareUrl
-import com.pulse.music.expect.ui.PlatformBackdrop
-import com.pulse.music.expect.ui.layerBackdrop
-import com.pulse.music.expect.ui.rememberBackdrop
-import com.pulse.music.extension.angledGradientBackground
-import com.pulse.music.extension.artworkScrimBrush
-import com.pulse.music.extension.rgbFactor
+import com.pulse.music.extension.formatDuration
 import com.pulse.music.ui.component.EndOfPage
-import com.pulse.music.ui.component.LiquidGlassIconButton
+import com.pulse.music.ui.component.PixelExpressiveSurfaceCard
+import com.pulse.music.ui.component.PixelMotion
+import com.pulse.music.ui.component.PixelSectionHeader
+import com.pulse.music.ui.component.PixelTonalIconButton
+import com.pulse.music.ui.component.pixelTapScale
+import com.pulse.music.ui.component.pixelVerticalOverscroll
+import com.pulse.music.ui.component.rememberHolderPainter
 import com.pulse.music.ui.icon.ArrowBackIosNew
-import com.pulse.music.ui.icon.ArrowForwardIos
 import com.pulse.music.ui.icon.Check
 import com.pulse.music.ui.icon.Close
 import com.pulse.music.ui.icon.ContentCopy
+import com.pulse.music.ui.icon.Edit
+import com.pulse.music.ui.icon.GraphicEq
+import com.pulse.music.ui.icon.Groups
+import com.pulse.music.ui.icon.Headphones
+import com.pulse.music.ui.icon.Info
+import com.pulse.music.ui.icon.LibraryMusic
 import com.pulse.music.ui.icon.Logout
+import com.pulse.music.ui.icon.MoreVert
+import com.pulse.music.ui.icon.Pause
+import com.pulse.music.ui.icon.PersonAdd
+import com.pulse.music.ui.icon.PlayArrow
+import com.pulse.music.ui.icon.PulseIcons
+import com.pulse.music.ui.icon.QueueMusic
+import com.pulse.music.ui.icon.Sensors
 import com.pulse.music.ui.icon.Settings
 import com.pulse.music.ui.icon.Share
-import com.pulse.music.ui.icon.PulseIcons
 import com.pulse.music.ui.navigation.destination.home.ListenTogetherSettingsDestination
+import com.pulse.music.ui.theme.LocalHighPerformanceMode
+import com.pulse.music.ui.theme.PixelTypography
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.ListenTogetherViewModel
 import kotlinx.coroutines.delay
@@ -130,7 +169,6 @@ import pulsemusic.composeapp.generated.resources.lt_kick
 import pulsemusic.composeapp.generated.resources.lt_kick_desc
 import pulsemusic.composeapp.generated.resources.lt_leave_room
 import pulsemusic.composeapp.generated.resources.lt_not_connected
-import pulsemusic.composeapp.generated.resources.lt_or_join_with_code
 import pulsemusic.composeapp.generated.resources.lt_room_code
 import pulsemusic.composeapp.generated.resources.lt_suggestions
 import pulsemusic.composeapp.generated.resources.lt_tagline
@@ -141,37 +179,31 @@ import pulsemusic.composeapp.generated.resources.lt_waiting_approval_desc
 import pulsemusic.composeapp.generated.resources.lt_you
 import pulsemusic.composeapp.generated.resources.settings
 
-/**
- * Listen Together.
- *
- * Colour, type and surface all come from the app's own system — `MaterialTheme.colorScheme`,
- * `typo()`, the colour scheme, and the liquid-glass treatment the Analytics screen uses — rather than a
- * palette of hard-coded hexes. The first version of this screen invented its own #0F1319 dark and
- * its own accent, which is precisely why it read as pasted in from somewhere else.
- */
-private val CARD_SHAPE = RoundedCornerShape(24.dp)
-private val ROW_SHAPE = RoundedCornerShape(18.dp)
-
-/**
- * Below this the screen is one column. Two columns need room for two REAL columns — splitting a
- * 700dp window just makes two cramped ones.
- */
 private const val TWO_COLUMN_MIN_DP = 900
-
-/** How long the copy button shows a tick before going back to the copy glyph. */
 private const val COPIED_FEEDBACK_MS = 1800L
 private const val ROOM_CODE_LENGTH = ListenTogetherViewModel.ROOM_CODE_LENGTH
+private const val SHARE_PREFIX = "Join my Pulse room with code "
 
-/** Avatar tints derived from the theme, so they move with it instead of fighting it. */
+private enum class LoungeEntryMode {
+    HOST,
+    JOIN,
+}
+
+private enum class InRoomTab {
+    LISTENERS,
+    QUEUE,
+}
+
 @Composable
-private fun tintFor(id: String?): Color {
+private fun avatarColorsFor(id: String?): Pair<Color, Color> {
+    val scheme = MaterialTheme.colorScheme
     val palette =
         listOf(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.tertiary,
-            MaterialTheme.colorScheme.secondary,
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.tertiaryContainer,
+            scheme.primary to scheme.onPrimary,
+            scheme.tertiary to scheme.onTertiary,
+            scheme.secondary to scheme.onSecondary,
+            scheme.primaryContainer to scheme.onPrimaryContainer,
+            scheme.tertiaryContainer to scheme.onTertiaryContainer,
         )
     val safeId = id.orEmpty()
     val index = safeId.hashCode().let { if (it == Int.MIN_VALUE) 0 else kotlin.math.abs(it) } % palette.size
@@ -179,6 +211,9 @@ private fun tintFor(id: String?): Color {
 }
 
 private fun initialOf(name: String?): String = name?.trim()?.firstOrNull()?.uppercase() ?: "?"
+
+private fun formatSplitRoomCode(code: String?): String =
+    code?.takeIf { it.isNotBlank() }?.chunked(4)?.joinToString(" · ").orEmpty()
 
 @Composable
 fun ListenTogetherScreen(
@@ -190,7 +225,7 @@ fun ListenTogetherScreen(
     val displayName by viewModel.displayName.collectAsStateWithLifecycle()
     val codeInput by viewModel.roomCodeInput.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
-    var managing by remember { mutableStateOf<RoomMember?>(null) }
+    val shareTitle = stringResource(Res.string.listen_together)
 
     LaunchedEffect(Unit) {
         if (!state.isConnected) {
@@ -198,136 +233,284 @@ fun ListenTogetherScreen(
         }
     }
 
-    // The back button refracts whatever the page has drawn, so the CONTENT is the backdrop source
-    // and the button is its SIBLING — the same arrangement Album/Playlist/Analytics use. Nesting the
-    // button inside the source is the render-feedback loop that kills the RuntimeShader.
-    val backdrop = rememberBackdrop(MaterialTheme.colorScheme.background)
+    ListenTogetherContent(
+        state = state,
+        displayName = displayName,
+        codeInput = codeInput,
+        innerPadding = innerPadding,
+        onBack = { navController.navigateUp() },
+        onSettings = { navController.navigate(ListenTogetherSettingsDestination) },
+        onConnect = { viewModel.connect() },
+        onDisconnect = viewModel::disconnect,
+        onDisplayNameChange = viewModel::onDisplayNameChange,
+        onRoomCodeChange = viewModel::onRoomCodeChange,
+        onCreateRoom = viewModel::createRoom,
+        onJoinRoom = viewModel::joinRoom,
+        onLeaveRoom = viewModel::leaveRoom,
+        onCancelJoin = viewModel::cancelJoin,
+        onCopyCode = { state.roomCode?.let { clipboard.setText(AnnotatedString(it)) } },
+        onShareCode = {
+            state.roomCode?.let { shareUrl(title = shareTitle, url = SHARE_PREFIX + it) }
+        },
+        onPasteClipboard = { clipboard.getText()?.text },
+        onApproveJoin = viewModel::approveJoin,
+        onRejectJoin = viewModel::rejectJoin,
+        onApproveSuggestion = viewModel::approveSuggestion,
+        onRejectSuggestion = viewModel::rejectSuggestion,
+        onTransferHost = viewModel::transferHost,
+        onKickUser = viewModel::kickUser,
+        onBlockAndKick = viewModel::blockAndKick,
+        onClearError = viewModel::clearError,
+    )
+}
+
+@Composable
+fun ListenTogetherContent(
+    state: ListenTogetherRoom,
+    displayName: String,
+    codeInput: String,
+    innerPadding: PaddingValues = PaddingValues(0.dp),
+    onBack: () -> Unit = {},
+    onSettings: () -> Unit = {},
+    onConnect: () -> Unit = {},
+    onDisconnect: () -> Unit = {},
+    onDisplayNameChange: (String) -> Unit = {},
+    onRoomCodeChange: (String) -> Unit = {},
+    onCreateRoom: () -> Unit = {},
+    onJoinRoom: () -> Unit = {},
+    onLeaveRoom: () -> Unit = {},
+    onCancelJoin: () -> Unit = {},
+    onCopyCode: () -> Unit = {},
+    onShareCode: () -> Unit = {},
+    onPasteClipboard: () -> String? = { null },
+    onApproveJoin: (String) -> Unit = {},
+    onRejectJoin: (String) -> Unit = {},
+    onApproveSuggestion: (String) -> Unit = {},
+    onRejectSuggestion: (String) -> Unit = {},
+    onTransferHost: (String) -> Unit = {},
+    onKickUser: (String) -> Unit = {},
+    onBlockAndKick: (String, String) -> Unit = { _, _ -> },
+    onClearError: () -> Unit = {},
+) {
+    var managing by remember { mutableStateOf<RoomMember?>(null) }
+
+    val bg = MaterialTheme.colorScheme.surface
+    val isLight = bg.luminance() > 0.5f
+    val meshPrimary =
+        if (isLight) {
+            lerp(MaterialTheme.colorScheme.primaryContainer, bg, 0.35f)
+        } else {
+            lerp(MaterialTheme.colorScheme.primaryContainer, bg, 0.58f)
+        }
+    val meshTertiary =
+        if (isLight) {
+            lerp(MaterialTheme.colorScheme.tertiaryContainer, bg, 0.50f)
+        } else {
+            lerp(MaterialTheme.colorScheme.tertiaryContainer, bg, 0.72f)
+        }
 
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(bg),
     ) {
-        // Measured from BoxWithConstraints, not the window: this is the space left after the
-        // navigation rail. Two columns only once there is room for two REAL columns — a 560dp
-        // ribbon centred in a 2000dp window is what made this read as a form rather than a page.
         val wide = maxWidth >= TWO_COLUMN_MIN_DP.dp
 
-        val copyCode: () -> Unit = { state.roomCode?.let { clipboard.setText(AnnotatedString(it)) } }
-        val shareTitle = stringResource(Res.string.listen_together)
-        val shareCode: () -> Unit = {
-            state.roomCode?.let { shareUrl(title = shareTitle, url = SHARE_PREFIX + it) }
-        }
-        val openSettings: () -> Unit = { navController.navigate(ListenTogetherSettingsDestination) }
-
-        // Home's ambient top glow, tinted from the THEME rather than artwork — this page has none.
-        // Same recipe as HomeScreen's first item: an angled two-stop gradient with a scrim easing
-        // its tail into the background so there is no seam. Static, since the theme colour does not
-        // move. Drawn first, so both layout branches scroll over it; deliberately NOT inside the
-        // glass backdrop source — the back button is a sibling of that source and nesting order is
-        // what keeps the RuntimeShader from feeding back into itself.
-        val bg = MaterialTheme.colorScheme.background
-        val glow =
-            if (bg.luminance() > 0.5f) {
-                lerp(MaterialTheme.colorScheme.primary, Color.White, 0.85f)
-            } else {
-                MaterialTheme.colorScheme.primary.rgbFactor(0.3f)
-            }
-        // The backdrop SOURCE is this ground box — page colour plus the glow — not the content
-        // columns: glass shows whatever its source recorded, and with the source on the (mostly
-        // transparent) content the back button rendered as a solid black coin over a tinted page.
-        // Same arrangement as AlbumScreen's landscape header: a matchParentSize sibling that takes
-        // part in no measurement, with the button kept OUTSIDE it — nesting the button inside the
-        // source is the render-feedback loop that kills the RuntimeShader.
-        Box(Modifier.matchParentSize().layerBackdrop(backdrop)) {
-            Box(Modifier.matchParentSize().background(bg))
-            Box(
+        // Lightweight atmospheric studio wash (no per-frame Haze blur).
+        Box(
+            modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(360.dp)
-                    .angledGradientBackground(listOf(glow, bg), 25f),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(artworkScrimBrush(bg)),
-                )
-            }
-        }
+                    .height(340.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(meshPrimary, meshTertiary, bg),
+                        ),
+                    ),
+        )
 
-        if (wide) {
-            Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                // The identity side scrolls separately and normally does not move at all: the room
-                // code is what people read aloud, so it stays on screen while the list scrolls.
-                Column(
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(bottom = innerPadding.calculateBottomPadding()),
+        ) {
+            ListenTogetherTopBar(
+                connection = state.connection,
+                topInset = innerPadding.calculateTopPadding(),
+                onBack = onBack,
+                onConnect = onConnect,
+                onDisconnect = onDisconnect,
+                onSettings = onSettings,
+            )
+
+            var lastError by remember { mutableStateOf("") }
+            LaunchedEffect(state.error) { state.error?.let { lastError = it } }
+
+            if (wide) {
+                Row(
                     modifier =
                         Modifier
-                            .weight(0.42f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(start = 24.dp, end = 28.dp, top = 14.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    // Reserves the strip the floating back button is drawn over — it is a sibling of
-                    // this column and takes part in no measurement, so nothing else pushes down for it.
-                    Spacer(Modifier.height(BACK_BUTTON_STRIP))
-                    TitleBlock(inRoom = state.inRoom)
-                    ConnectionLine(state.connection, viewModel::connect, viewModel::disconnect)
-                    AnimatedVisibility(visible = state.inRoom) {
-                        RoomCodePoster(state, copyCode, shareCode)
+                    Column(
+                        modifier =
+                            Modifier
+                                .weight(0.43f)
+                                .fillMaxHeight()
+                                .pixelVerticalOverscroll()
+                                .verticalScroll(rememberScrollState())
+                                .padding(top = 8.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        AnimatedVisibility(visible = state.error != null) {
+                            ErrorBannerCard(message = lastError, onDismiss = onClearError)
+                        }
+                        when {
+                            state.inRoom -> {
+                                PasskeyDeckCard(
+                                    state = state,
+                                    onCopyCode = onCopyCode,
+                                    onShareCode = onShareCode,
+                                )
+                                LiveStageCard(state = state)
+                            }
+                            state.pendingJoinCode != null -> {
+                                LoungeHeroIntro()
+                            }
+                            else -> {
+                                LoungeHeroIntro()
+                                ProfileIdentityCard(
+                                    displayName = displayName,
+                                    onDisplayNameChange = onDisplayNameChange,
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier =
+                            Modifier
+                                .weight(0.57f)
+                                .fillMaxHeight()
+                                .pixelVerticalOverscroll()
+                                .verticalScroll(rememberScrollState())
+                                .padding(top = 8.dp, bottom = 24.dp)
+                                .animateContentSize(),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        when {
+                            state.inRoom -> {
+                                RoomActivitySection(
+                                    state = state,
+                                    onApproveJoin = onApproveJoin,
+                                    onRejectJoin = onRejectJoin,
+                                    onApproveSuggestion = onApproveSuggestion,
+                                    onRejectSuggestion = onRejectSuggestion,
+                                    onManageMember = { managing = it },
+                                    onLeaveRoom = onLeaveRoom,
+                                )
+                            }
+                            state.pendingJoinCode != null -> {
+                                PendingApprovalDeck(
+                                    code = state.pendingJoinCode.orEmpty(),
+                                    onCancel = onCancelJoin,
+                                )
+                            }
+                            else -> {
+                                LoungeSessionSwitcher(
+                                    state = state,
+                                    codeInput = codeInput,
+                                    onRoomCodeChange = onRoomCodeChange,
+                                    onCreateRoom = onCreateRoom,
+                                    onJoinRoom = onJoinRoom,
+                                    onPasteClipboard = onPasteClipboard,
+                                )
+                                BackgroundNoticeBanner()
+                            }
+                        }
+                        ProtocolCreditFooter()
+                        EndOfPage(withoutCredit = true)
                     }
                 }
-
+            } else {
                 Column(
                     modifier =
                         Modifier
-                            .weight(0.58f)
-                            .fillMaxHeight()
+                            .fillMaxSize()
+                            .pixelVerticalOverscroll()
                             .verticalScroll(rememberScrollState())
-                            .padding(start = 4.dp, end = 40.dp, top = 30.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
                             .animateContentSize(),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    WorkArea(state, displayName, codeInput, viewModel, { managing = it }, openSettings)
+                    AnimatedVisibility(visible = state.error != null) {
+                        ErrorBannerCard(message = lastError, onDismiss = onClearError)
+                    }
+                    when {
+                        state.inRoom -> {
+                            LiveStageCard(state = state)
+                            PasskeyDeckCard(
+                                state = state,
+                                onCopyCode = onCopyCode,
+                                onShareCode = onShareCode,
+                            )
+                            RoomActivitySection(
+                                state = state,
+                                onApproveJoin = onApproveJoin,
+                                onRejectJoin = onRejectJoin,
+                                onApproveSuggestion = onApproveSuggestion,
+                                onRejectSuggestion = onRejectSuggestion,
+                                onManageMember = { managing = it },
+                                onLeaveRoom = onLeaveRoom,
+                            )
+                        }
+                        state.pendingJoinCode != null -> {
+                            PendingApprovalDeck(
+                                code = state.pendingJoinCode.orEmpty(),
+                                onCancel = onCancelJoin,
+                            )
+                        }
+                        else -> {
+                            LoungeHeroIntro()
+                            ProfileIdentityCard(
+                                displayName = displayName,
+                                onDisplayNameChange = onDisplayNameChange,
+                            )
+                            LoungeSessionSwitcher(
+                                state = state,
+                                codeInput = codeInput,
+                                onRoomCodeChange = onRoomCodeChange,
+                                onCreateRoom = onCreateRoom,
+                                onJoinRoom = onJoinRoom,
+                                onPasteClipboard = onPasteClipboard,
+                            )
+                            BackgroundNoticeBanner()
+                        }
+                    }
+                    ProtocolCreditFooter()
+                    EndOfPage(withoutCredit = true)
                 }
-            }
-        } else {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(innerPadding)
-                        .padding(horizontal = 24.dp, vertical = 14.dp)
-                        .animateContentSize(),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                Spacer(Modifier.height(BACK_BUTTON_STRIP))
-                TitleBlock(inRoom = state.inRoom)
-                ConnectionLine(state.connection, viewModel::connect, viewModel::disconnect)
-                AnimatedVisibility(visible = state.inRoom) {
-                    RoomCodePoster(state, copyCode, shareCode)
-                }
-                WorkArea(state, displayName, codeInput, viewModel, { managing = it }, openSettings)
             }
         }
-
-        BackButton(backdrop) { navController.navigateUp() }
     }
 
     managing?.let { member ->
         MemberActionDialog(
             member = member,
             onTransferHost = {
-                viewModel.transferHost(member.userId)
+                onTransferHost(member.userId)
                 managing = null
             },
             onKick = {
-                viewModel.kickUser(member.userId)
+                onKickUser(member.userId)
                 managing = null
             },
             onBlock = {
-                viewModel.blockAndKick(member.userId, member.username)
+                onBlockAndKick(member.userId, member.username)
                 managing = null
             },
             onDismiss = { managing = null },
@@ -335,361 +518,720 @@ fun ListenTogetherScreen(
     }
 }
 
-/**
- * Everything that changes as you use the screen: the form before a room, the people inside one.
- *
- * A `ColumnScope` extension so the two-column and one-column skeletons share it verbatim instead
- * of drifting apart — the bug where a fix lands on one layout only.
- */
 @Composable
-private fun ColumnScope.WorkArea(
-    state: ListenTogetherRoom,
-    displayName: String,
-    codeInput: String,
-    viewModel: ListenTogetherViewModel,
-    onManage: (RoomMember) -> Unit,
-    onSettings: () -> Unit,
-) {
-    // Held so the card keeps its text while it animates out — `state.error` is already null by then
-    // and the card would collapse through a frame of empty space.
-    var lastError by remember { mutableStateOf("") }
-    LaunchedEffect(state.error) { state.error?.let { lastError = it } }
-    AnimatedVisibility(visible = state.error != null) {
-        ErrorCard(message = lastError, onDismiss = viewModel::clearError)
-    }
-
-    when {
-        state.inRoom -> {
-            AnimatedVisibility(visible = state.waitingFor.isNotEmpty()) {
-                BufferBanner(state.waitingForNames)
-            }
-            AnimatedVisibility(visible = state.isHost && state.joinRequests.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    JoinRequests(state.joinRequests, viewModel::approveJoin, viewModel::rejectJoin)
-                }
-            }
-            AnimatedVisibility(visible = state.isHost && state.suggestions.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Suggestions(state.suggestions, viewModel::approveSuggestion, viewModel::rejectSuggestion)
-                }
-            }
-            Members(
-                members = state.members,
-                selfId = state.selfUserId,
-                canManage = state.isHost,
-                onManage = onManage,
-            )
-            FooterActions(onLeave = viewModel::leaveRoom, onSettings = onSettings)
-        }
-
-        state.pendingJoinCode != null -> {
-            WaitingForApproval(state.pendingJoinCode.orEmpty(), viewModel::cancelJoin)
-            FooterActions(onLeave = null, onSettings = onSettings)
-        }
-
-        else -> {
-            NameField(displayName, viewModel::onDisplayNameChange)
-
-            val isConnecting = state.connection is RoomConnection.Connecting
-            PrimaryButton(
-                text = if (isConnecting) "Connecting..." else stringResource(Res.string.lt_create_room),
-                enabled = !isConnecting,
-                onClick = viewModel::createRoom,
-            )
-
-            DividerLabel(stringResource(Res.string.lt_or_join_with_code))
-
-            CodeInput(codeInput, viewModel::onRoomCodeChange, onJoin = viewModel::joinRoom)
-
-            val canJoin = codeInput.length >= 4 && !isConnecting
-            SecondaryButton(
-                text = if (isConnecting) "Connecting..." else stringResource(Res.string.lt_join_room),
-                enabled = canJoin,
-                onClick = viewModel::joinRoom,
-            )
-
-            Text(
-                text = stringResource(Res.string.lt_background_warning),
-                style = typo().bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            )
-
-            FooterActions(onLeave = null, onSettings = onSettings)
-        }
-    }
-
-    CreditFooter()
-    EndOfPage(withoutCredit = true)
-}
-
-/**
- * Where the protocol came from.
- *
- * Left-aligned with everything else: EndOfPage centres its own credit, which reads as misaligned
- * the moment the page stops being a single centred column.
- */
-@Composable
-private fun CreditFooter() {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(
-            text = stringResource(Res.string.lt_credit_protocol),
-            style = typo().bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = stringResource(Res.string.lt_credit_compatible),
-            style = typo().bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** Prefix for the share button; the code alone means nothing to the recipient. */
-private const val SHARE_PREFIX = "Join my Pulse room with code "
-
-// ───────────────────────────────── structure ─────────────────────────────────
-
-/** Status-bar inset + the 8.dp above the button + its own 48.dp. */
-private val BACK_BUTTON_STRIP = 56.dp
-
-@Composable
-private fun BoxScope.BackButton(
-    backdrop: PlatformBackdrop,
-    onBack: () -> Unit,
-) {
-    // Glass, like every other back button in the app. It only works as an OVERLAY: in the scrolling
-    // column it used to sit in, what is behind it is the flat page background, and glass with
-    // nothing to refract renders as a grey coin. Floating it over the content gives it the page to
-    // refract — and keeps it reachable once the page has scrolled, which the in-flow one did not.
-    LiquidGlassIconButton(
-        backdrop = backdrop,
-        imageVector = PulseIcons.ArrowBackIosNew,
-        // NOT the default Color.White: every other caller sits on a ForceDark screen, but this page
-        // follows the theme — at light theme a white glyph sits on light glass (or on the light
-        // fallback pill) and disappears. onSurface flips with the scheme.
-        tint = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(24.dp),
-        modifier =
-            Modifier
-                .align(Alignment.TopStart)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(start = 12.dp, top = 8.dp)
-                .size(48.dp),
-        onClick = onBack,
-    )
-}
-
-/**
- * The page title, left-aligned and large enough to be the biggest thing on screen after the room
- * code. It was a centred `titleMedium` in a top bar over a decorative circle icon — which is the
- * layout every generated screen has, and it left nothing on the page holding rank.
- */
-@Composable
-private fun TitleBlock(inRoom: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = stringResource(Res.string.listen_together),
-            style = typo().titleLarge.copy(fontSize = 32.sp, lineHeight = 36.sp),
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        if (!inRoom) {
-            Text(
-                text = stringResource(Res.string.lt_tagline),
-                style = typo().bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/**
- * Connection state as one line of text, not a bordered card with a filled pill in it.
- *
- * It is ambient information — you glance at it and move on — so giving it the same card treatment
- * as the room itself was what made every block on this screen look equally important.
- */
-@Composable
-private fun ConnectionLine(
+private fun ListenTogetherTopBar(
     connection: RoomConnection,
+    topInset: Dp,
+    onBack: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val connected = connection is RoomConnection.Connected
-    val accent =
+    val connecting = connection is RoomConnection.Connecting
+    val highPerf = LocalHighPerformanceMode.current
+    val pulseAlpha =
+        if (connecting && !highPerf) {
+            val transition = rememberInfiniteTransition(label = "ltStatusPulse")
+            transition.animateFloat(
+                initialValue = 1f,
+                targetValue = 0.25f,
+                animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+                label = "ltStatusAlpha",
+            ).value
+        } else {
+            1f
+        }
+
+    val statusDotColor =
         when (connection) {
             is RoomConnection.Connected -> MaterialTheme.colorScheme.primary
             is RoomConnection.Connecting -> MaterialTheme.colorScheme.tertiary
             is RoomConnection.Failed -> MaterialTheme.colorScheme.error
             RoomConnection.Disconnected -> MaterialTheme.colorScheme.onSurfaceVariant
         }
-    val label =
+    val statusText =
         when (connection) {
             is RoomConnection.Connected -> stringResource(Res.string.lt_connected)
             is RoomConnection.Connecting -> stringResource(Res.string.lt_connecting)
             is RoomConnection.Failed -> connection.reason
             RoomConnection.Disconnected -> stringResource(Res.string.lt_not_connected)
         }
-
-    // Connecting is the one state the user is waiting on, and a static dot is indistinguishable
-    // from a stuck one.
-    val pulse = rememberInfiniteTransition(label = "ltConnecting")
-    val dotAlpha by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.2f,
-        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
-        label = "ltConnectingAlpha",
-    )
+    val interactionSource = remember { MutableInteractionSource() }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
+        modifier =
             Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(
-                    if (connection is RoomConnection.Connecting) accent.copy(alpha = dotAlpha) else accent,
-                ),
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = topInset.coerceAtLeast(8.dp), bottom = 8.dp, start = 16.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PixelTonalIconButton(
+            icon = PulseIcons.ArrowBackIosNew,
+            contentDescription = "Navigate back",
+            onClick = onBack,
         )
-        Column(Modifier.weight(1f)) {
-            Text(label, style = typo().bodyMedium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                "The Meowery · Poland",
-                style = typo().bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            text =
-                if (connected) {
-                    stringResource(Res.string.lt_disconnect)
-                } else {
-                    stringResource(Res.string.lt_connect)
-                },
-            style = typo().labelMedium,
-            color = if (connected) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+
+        Surface(
+            onClick = { if (connected) onDisconnect() else onConnect() },
+            interactionSource = interactionSource,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
             modifier =
                 Modifier
-                    .clip(CircleShape)
-                    .clickable { if (connected) onDisconnect() else onConnect() }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .weight(1f)
+                    .pixelTapScale(interactionSource, pressedScale = 0.96f, hoveredScale = 1.01f),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .width(4.dp)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(statusDotColor.copy(alpha = pulseAlpha)),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = statusText,
+                        style = PixelTypography.chipLabel(MaterialTheme.colorScheme.onSurface).copy(
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "The Meowery · PL",
+                        style = PixelTypography.cardSubtitle(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (connected) {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                            ).padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text =
+                            if (connected) {
+                                stringResource(Res.string.lt_disconnect)
+                            } else {
+                                stringResource(Res.string.lt_connect)
+                            },
+                        style =
+                            PixelTypography.eyebrow(
+                                if (connected) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                            ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        PixelTonalIconButton(
+            icon = PulseIcons.Settings,
+            contentDescription = stringResource(Res.string.settings),
+            onClick = onSettings,
         )
     }
 }
 
-/**
- * The room code, as a poster.
- *
- * This is the one thing on the screen a person reads out loud to someone sitting next to them, so
- * it is the one thing allowed to be outsized — and it sits directly on the background rather than
- * inside a card, because a card would rank it level with the Settings row.
- */
 @Composable
-private fun RoomCodePoster(
-    state: ListenTogetherRoom,
-    onCopyCode: () -> Unit,
-    onShareCode: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text =
-                if (state.isHost) {
-                    stringResource(Res.string.lt_room_code)
-                } else {
-                    stringResource(Res.string.lt_in_room)
-                },
-            style = typo().labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-            text =
-                state.roomCode
-                    ?.chunked(4)
-                    ?.joinToString(" ")
-                    .orEmpty(),
-            // The app's scale stops at 25sp because nothing else has to carry across a room. Sized
-            // so eight monospace characters still fit a 390dp phone once padding is taken out.
-            style =
-                typo().titleLarge.copy(
-                    fontSize = 40.sp,
-                    lineHeight = 46.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                ),
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+private fun LoungeHeroIntro() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(
-                text =
-                    if (state.isHost) {
-                        "You are the host · ${state.members.size} listening"
-                    } else {
-                        "${state.members.firstOrNull { it.isHost }?.username.orEmpty()} is controlling playback"
-                    },
-                style = typo().bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "SPATIAL AUDIO LOUNGE",
+                style = PixelTypography.eyebrow(),
+                maxLines = 1,
             )
         }
-        if (state.isHost) {
-            var copied by remember { mutableStateOf(false) }
-            LaunchedEffect(copied) {
-                if (copied) {
-                    delay(COPIED_FEEDBACK_MS)
-                    copied = false
-                }
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 2.dp),
-            ) {
-                // A silent clipboard write is indistinguishable from a dead button, and this one
-                // is the whole point of the screen — the tick is the only proof it did anything.
-                Crossfade(targetState = copied, label = "ltCopied") { done ->
-                    GlyphButton(if (done) PulseIcons.Check else PulseIcons.ContentCopy) {
-                        onCopyCode()
-                        copied = true
+        Text(
+            text = stringResource(Res.string.listen_together),
+            style = PixelTypography.heroTitle(),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = stringResource(Res.string.lt_tagline),
+            style = PixelTypography.sectionSubtitle(),
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ProfileIdentityCard(
+    displayName: String,
+    onDisplayNameChange: (String) -> Unit,
+) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val resolvedName = displayName.ifBlank { "Pulse User" }
+
+    PixelExpressiveSurfaceCard(
+        cornerRadius = 24.dp,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        AnimatedContent(
+            targetState = editing,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+            label = "ltProfileEdit",
+        ) { isEditing ->
+            if (!isEditing) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LoungeAvatar(
+                        letter = initialOf(resolvedName),
+                        colors = avatarColorsFor(resolvedName),
+                        size = 44.dp,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(Res.string.lt_display_name),
+                            style = PixelTypography.cardSubtitle(),
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = resolvedName,
+                            style = PixelTypography.cardTitle(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Surface(
+                        onClick = { editing = true },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = PulseIcons.Edit,
+                                contentDescription = "Edit display name",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Rename",
+                                style = PixelTypography.chipLabel(MaterialTheme.colorScheme.onSurface),
+                            )
+                        }
                     }
                 }
-                GlyphButton(PulseIcons.Share, onShareCode)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.lt_display_name),
+                            style = PixelTypography.chipLabel(MaterialTheme.colorScheme.primary),
+                        )
+                        TextButton(
+                            onClick = { editing = false },
+                            shape = CircleShape,
+                        ) {
+                            Icon(
+                                imageVector = PulseIcons.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Done",
+                                style = PixelTypography.chipLabel(),
+                            )
+                        }
+                    }
+                    BasicTextField(
+                        value = displayName,
+                        onValueChange = onDisplayNameChange,
+                        singleLine = true,
+                        textStyle = PixelTypography.cardTitle().copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
+                        decorationBox = { inner ->
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                inner()
+                            }
+                        },
+                    )
+                    Text(
+                        text = stringResource(Res.string.lt_display_name_hint),
+                        style = PixelTypography.cardSubtitle(),
+                    )
+                }
             }
         }
     }
 }
 
-/**
- * The buffer barrier, said out loud.
- *
- * Playback genuinely stops until the slowest device is ready; naming who is being waited for is
- * what stops the silence reading as the app having hung.
- */
 @Composable
-private fun BufferBanner(names: List<String>) {
-    Surface(tint = MaterialTheme.colorScheme.tertiary) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(
-                text = if (names.isEmpty()) "Waiting for everyone" else "Waiting for ${names.joinToString(", ")}",
-                style = typo().bodyMedium,
-                color = MaterialTheme.colorScheme.tertiary,
+private fun LoungeSessionSwitcher(
+    state: ListenTogetherRoom,
+    codeInput: String,
+    onRoomCodeChange: (String) -> Unit,
+    onCreateRoom: () -> Unit,
+    onJoinRoom: () -> Unit,
+    onPasteClipboard: () -> String?,
+) {
+    var mode by rememberSaveable { mutableStateOf(LoungeEntryMode.HOST) }
+    val isConnecting = state.connection is RoomConnection.Connecting
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Segmented M3 Expressive Pill Selector
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ModeSegmentPill(
+                    selected = mode == LoungeEntryMode.HOST,
+                    icon = PulseIcons.Sensors,
+                    label = stringResource(Res.string.lt_create_room),
+                    modifier = Modifier.weight(1f),
+                    onClick = { mode = LoungeEntryMode.HOST },
+                )
+                ModeSegmentPill(
+                    selected = mode == LoungeEntryMode.JOIN,
+                    icon = PulseIcons.PersonAdd,
+                    label = stringResource(Res.string.lt_join_room),
+                    modifier = Modifier.weight(1f),
+                    onClick = { mode = LoungeEntryMode.JOIN },
+                )
+            }
+        }
+
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = { PixelMotion.fadeThroughContentTransform() },
+            label = "loungeModePanel",
+        ) { currentMode ->
+            when (currentMode) {
+                LoungeEntryMode.HOST -> {
+                    HostRoomDeck(
+                        isConnecting = isConnecting,
+                        onCreateRoom = onCreateRoom,
+                    )
+                }
+                LoungeEntryMode.JOIN -> {
+                    JoinRoomDeck(
+                        code = codeInput,
+                        isConnecting = isConnecting,
+                        onCodeChange = onRoomCodeChange,
+                        onJoin = onJoinRoom,
+                        onPasteClipboard = onPasteClipboard,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeSegmentPill(
+    selected: Boolean,
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        animationSpec = tween(220, easing = PixelMotion.EmphasizedDecelerate),
+        label = "segmentBg",
+    )
+    val fg =
+        if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    val interaction = remember { MutableInteractionSource() }
+
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = CircleShape,
+        color = bg,
+        modifier = modifier.pixelTapScale(interaction, pressedScale = 0.96f, hoveredScale = 1.01f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(16.dp),
             )
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
-                "Playback resumes when everyone is ready",
-                style = typo().bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = label,
+                style = PixelTypography.chipLabel(fg).copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
 @Composable
-private fun WaitingForApproval(
+private fun HostRoomDeck(
+    isConnecting: Boolean,
+    onCreateRoom: () -> Unit,
+) {
+    PixelExpressiveSurfaceCard(
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(20.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = PulseIcons.Headphones,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "START A LIVE STUDIO",
+                    style = PixelTypography.eyebrow(),
+                )
+                Text(
+                    text = "Broadcast playback & queue",
+                    style = PixelTypography.sectionTitle(),
+                    maxLines = 2,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LoungeFeatureTag(icon = PulseIcons.GraphicEq, label = "Synced Playhead")
+            LoungeFeatureTag(icon = PulseIcons.Groups, label = "Shared Passkey")
+            LoungeFeatureTag(icon = PulseIcons.QueueMusic, label = "Host Queue Approval")
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Button(
+            onClick = onCreateRoom,
+            enabled = !isConnecting,
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors =
+                ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+        ) {
+            Icon(
+                imageVector = PulseIcons.Sensors,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (isConnecting) "Connecting..." else stringResource(Res.string.lt_create_room),
+                style = PixelTypography.cardTitle(MaterialTheme.colorScheme.onPrimary),
+            )
+        }
+    }
+}
+
+@Composable
+private fun JoinRoomDeck(
+    code: String,
+    isConnecting: Boolean,
+    onCodeChange: (String) -> Unit,
+    onJoin: () -> Unit,
+    onPasteClipboard: () -> String?,
+) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val fieldValue = TextFieldValue(text = code, selection = TextRange(code.length))
+
+    PixelExpressiveSurfaceCard(
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(20.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "ROOM PASSKEY",
+                    style = PixelTypography.eyebrow(),
+                )
+                Text(
+                    text = "Enter host code",
+                    style = PixelTypography.sectionTitle(),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (code.isNotEmpty()) {
+                    Surface(
+                        onClick = { onCodeChange("") },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            text = "Clear",
+                            style = PixelTypography.chipLabel(MaterialTheme.colorScheme.onSurfaceVariant),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+                Surface(
+                    onClick = { onPasteClipboard()?.let(onCodeChange) },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = "Paste",
+                        style = PixelTypography.chipLabel(MaterialTheme.colorScheme.onPrimaryContainer),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        focusRequester.requestFocus()
+                        keyboardController?.show()
+                    },
+        ) {
+            BasicTextField(
+                value = fieldValue,
+                onValueChange = { onCodeChange(it.text) },
+                singleLine = true,
+                textStyle = LocalTextStyle.current.copy(color = Color.Transparent),
+                cursorBrush = SolidColor(Color.Transparent),
+                keyboardOptions =
+                    KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Done,
+                    ),
+                keyboardActions =
+                    KeyboardActions(
+                        onDone = {
+                            if (code.length >= 4 && !isConnecting) {
+                                keyboardController?.hide()
+                                onJoin()
+                            }
+                        },
+                    ),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                decorationBox = { innerTextField ->
+                    Box(Modifier.size(1.dp).alpha(0f)) { innerTextField() }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        repeat(ROOM_CODE_LENGTH) { index ->
+                            if (index == 4) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .width(8.dp)
+                                            .height(3.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+                                )
+                            }
+                            val filled = index < code.length
+                            val isCaret = index == code.length
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .height(52.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (filled) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                            },
+                                        ).then(
+                                            if (isCaret) {
+                                                Modifier.border(
+                                                    2.dp,
+                                                    MaterialTheme.colorScheme.primary,
+                                                    RoundedCornerShape(14.dp),
+                                                )
+                                            } else {
+                                                Modifier.border(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                                                    RoundedCornerShape(14.dp),
+                                                )
+                                            },
+                                        ).clickable {
+                                            focusRequester.requestFocus()
+                                            keyboardController?.show()
+                                        },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (filled) code[index].toString() else "•",
+                                    style =
+                                        typo().titleSmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                    color =
+                                        if (filled) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        val canJoin = code.length >= 4 && !isConnecting
+        Button(
+            onClick = onJoin,
+            enabled = canJoin,
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors =
+                ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+        ) {
+            Icon(
+                imageVector = PulseIcons.PersonAdd,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (isConnecting) "Connecting..." else stringResource(Res.string.lt_join_room),
+                style = PixelTypography.cardTitle(if (canJoin) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoungeFeatureTag(
+    icon: ImageVector,
+    label: String,
+) {
+    Row(
+        modifier =
+            Modifier
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f), CircleShape)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = label,
+            style = PixelTypography.cardSubtitle(MaterialTheme.colorScheme.onSurface),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PendingApprovalDeck(
     code: String,
     onCancel: () -> Unit,
 ) {
@@ -702,213 +1244,398 @@ private fun WaitingForApproval(
         }
     }
 
-    Surface(tint = MaterialTheme.colorScheme.tertiary) {
+    val highPerf = LocalHighPerformanceMode.current
+    val ringScale =
+        if (!highPerf) {
+            val transition = rememberInfiniteTransition(label = "ltLobbyRadar")
+            transition.animateFloat(
+                initialValue = 0.55f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(tween(1300), RepeatMode.Reverse),
+                label = "ltRadarScale",
+            ).value
+        } else {
+            0.85f
+        }
+
+    val ringColor = MaterialTheme.colorScheme.tertiary
+
+    PixelExpressiveSurfaceCard(
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(24.dp),
+    ) {
         Column(
-            Modifier.fillMaxWidth().padding(20.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(72.dp)
+                        .drawBehind {
+                            drawCircle(
+                                color = ringColor.copy(alpha = 0.22f),
+                                radius = (size.minDimension / 2f) * ringScale,
+                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                            )
+                        }.clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.tertiaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = PulseIcons.Sensors,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+
             Text(
-                stringResource(Res.string.lt_waiting_approval),
-                style = typo().titleSmall,
-                color = MaterialTheme.colorScheme.tertiary,
-            )
-            Text(
-                code.chunked(4).joinToString("  "),
-                style = typo().titleMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = 3.sp),
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                if (elapsedSeconds >= 10) {
-                    "Connecting to host... If host hasn't auto-accepted, ensure both devices are online."
-                } else {
-                    stringResource(Res.string.lt_waiting_approval_desc)
-                },
-                style = typo().bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = stringResource(Res.string.lt_waiting_approval),
+                style = PixelTypography.sectionTitle(),
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(4.dp))
-            Chip(stringResource(Res.string.lt_cancel_join), onClick = onCancel)
-        }
-    }
-}
 
-@Composable
-private fun ErrorCard(
-    message: String,
-    onDismiss: () -> Unit,
-) {
-    Surface(tint = MaterialTheme.colorScheme.error) {
-        Row(
-            Modifier.fillMaxWidth().clickable { onDismiss() }.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(message, style = typo().bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-            Icon(PulseIcons.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-        }
-    }
-}
-
-@Composable
-private fun JoinRequests(
-    requests: List<RoomJoinRequest>,
-    onApprove: (String) -> Unit,
-    onReject: (String) -> Unit,
-) {
-    SectionHeader(stringResource(Res.string.lt_join_requests), requests.size)
-    requests.forEach { request ->
-        Surface {
-            Row(
-                Modifier.fillMaxWidth().padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Box(
+                modifier =
+                    Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                Avatar(initialOf(request.username), tintFor(request.userId), 40.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(request.username, style = typo().bodyMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
-                    Text(
-                        stringResource(Res.string.lt_just_asked),
-                        style = typo().bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                ActionGlyph(PulseIcons.Check, MaterialTheme.colorScheme.primary) { onApprove(request.userId) }
-                ActionGlyph(PulseIcons.Close, MaterialTheme.colorScheme.error) { onReject(request.userId) }
+                Text(
+                    text = formatSplitRoomCode(code),
+                    style =
+                        typo().titleMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp,
+                        ),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            Text(
+                text =
+                    if (elapsedSeconds >= 10) {
+                        "Still connecting (${elapsedSeconds}s)... Make sure the host has the room open and auto-approve or accept enabled."
+                    } else {
+                        "${stringResource(Res.string.lt_waiting_approval_desc)} · ${elapsedSeconds}s"
+                    },
+                style = PixelTypography.sectionSubtitle(),
+                textAlign = TextAlign.Center,
+            )
+
+            FilledTonalButton(
+                onClick = onCancel,
+                shape = CircleShape,
+            ) {
+                Icon(
+                    imageVector = PulseIcons.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(Res.string.lt_cancel_join),
+                    style = PixelTypography.chipLabel(),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun Suggestions(
-    suggestions: List<RoomSuggestion>,
-    onApprove: (String) -> Unit,
-    onReject: (String) -> Unit,
-) {
-    SectionHeader(stringResource(Res.string.lt_suggestions), suggestions.size)
-    suggestions.forEach { suggestion ->
-        Surface {
+private fun LiveStageCard(state: ListenTogetherRoom) {
+    val track = state.currentTrack
+    val roleLabel =
+        if (state.isHost) {
+            "BROADCASTING LIVE"
+        } else {
+            val hostName = state.members.firstOrNull { it.isHost }?.username?.ifBlank { "Host" } ?: "Host"
+            "SYNCED TO ${hostName.uppercase()}"
+        }
+
+    PixelExpressiveSurfaceCard(
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Row(
-                Modifier.fillMaxWidth().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)),
+                    modifier =
+                        Modifier
+                            .width(4.dp)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(
+                                if (state.isPlaying) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            ),
                 )
-                Column(Modifier.weight(1f)) {
+                Text(
+                    text = roleLabel,
+                    style = PixelTypography.eyebrow(),
+                    maxLines = 1,
+                )
+            }
+
+            Box(
+                modifier =
+                    Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (state.isPlaying) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                        ).padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = if (state.isPlaying) PulseIcons.PlayArrow else PulseIcons.Pause,
+                        contentDescription = null,
+                        tint =
+                            if (state.isPlaying) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        modifier = Modifier.size(14.dp),
+                    )
                     Text(
-                        suggestion.track.title,
-                        style = typo().bodyMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        text = if (state.isPlaying) "Playing" else "Paused",
+                        style =
+                            PixelTypography.eyebrow(
+                                if (state.isPlaying) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            ),
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        if (track == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = PulseIcons.Headphones,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Stage ready",
+                        style = PixelTypography.sectionTitle(),
+                    )
+                    Text(
+                        text =
+                            if (state.isHost) {
+                                "Play any song in Pulse to start synchronized listening with your room."
+                            } else {
+                                "Waiting for the host to start playback."
+                            },
+                        style = PixelTypography.sectionSubtitle(),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                TrackThumb(
+                    url = track.thumbnail,
+                    contentDescription = track.title,
+                    size = 72.dp,
+                    cornerRadius = 18.dp,
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = track.title.ifBlank { "Untitled Track" },
+                        style = PixelTypography.sectionTitle().copy(fontSize = 18.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "${suggestion.fromUsername} suggested",
-                        style = typo().bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { "Pulse Audio" },
+                        style = PixelTypography.sectionSubtitle(),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                ActionGlyph(PulseIcons.Check, MaterialTheme.colorScheme.primary) { onApprove(suggestion.suggestionId) }
-                ActionGlyph(PulseIcons.Close, MaterialTheme.colorScheme.error) { onReject(suggestion.suggestionId) }
+            }
+
+            if (track.durationMs > 0L) {
+                Spacer(modifier = Modifier.height(14.dp))
+                val fraction = (state.position.toFloat() / track.durationMs.toFloat()).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = formatDuration(state.position.coerceAtLeast(0L)),
+                        style = PixelTypography.cardSubtitle().copy(fontFamily = FontFamily.Monospace),
+                    )
+                    Text(
+                        text = formatDuration(track.durationMs),
+                        style = PixelTypography.cardSubtitle().copy(fontFamily = FontFamily.Monospace),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Members(
-    members: List<RoomMember>,
-    selfId: String?,
-    canManage: Boolean,
-    onManage: (RoomMember) -> Unit,
+private fun PasskeyDeckCard(
+    state: ListenTogetherRoom,
+    onCopyCode: () -> Unit,
+    onShareCode: () -> Unit,
 ) {
-    SectionHeader(stringResource(Res.string.lt_in_room), members.size)
-    // A plain divided list, not one card per person: a room of five people was five identical
-    // rounded rectangles, which reads as five unrelated objects rather than one list.
-    Column(Modifier.fillMaxWidth()) {
-        members.forEachIndexed { index, member ->
-            if (index > 0) {
-                Box(
-                    Modifier
-                        .padding(start = 52.dp)
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f)),
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(COPIED_FEEDBACK_MS)
+            copied = false
+        }
+    }
+
+    PixelExpressiveSurfaceCard(
+        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(18.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text =
+                        if (state.isHost) {
+                            stringResource(Res.string.lt_room_code).uppercase()
+                        } else {
+                            stringResource(Res.string.lt_in_room).uppercase()
+                        },
+                    style = PixelTypography.eyebrow(MaterialTheme.colorScheme.primary),
+                )
+                Text(
+                    text = formatSplitRoomCode(state.roomCode),
+                    style =
+                        PixelTypography.heroTitle(MaterialTheme.colorScheme.onSurface).copy(
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.sp,
+                        ),
+                    maxLines = 1,
+                )
+                Text(
+                    text = "${state.members.size} listening together",
+                    style = PixelTypography.cardSubtitle(),
                 )
             }
-            val memberUserId = member.userId ?: ""
-            val manageable = canManage && memberUserId.isNotBlank() && memberUserId != (selfId ?: "")
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .then(if (manageable) Modifier.clickable { onManage(member) } else Modifier)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Avatar(initialOf(member.username), tintFor(member.userId), 40.dp)
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            member.username,
-                            style = typo().bodyMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (member.isHost) {
-                            Box(
-                                Modifier
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    stringResource(Res.string.lt_host_badge),
-                                    style = typo().labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Crossfade(targetState = copied, label = "ltCopiedPill") { done ->
+                    Surface(
+                        onClick = {
+                            onCopyCode()
+                            copied = true
+                        },
+                        shape = CircleShape,
+                        color =
+                            if (done) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (done) PulseIcons.Check else PulseIcons.ContentCopy,
+                                contentDescription = "Copy room code",
+                                tint =
+                                    if (done) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (done) "Copied" else "Copy",
+                                style =
+                                    PixelTypography.chipLabel(
+                                        if (done) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    ),
+                            )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(
-                            Modifier.size(6.dp).clip(CircleShape).background(
-                                when {
-                                    member.isBuffering -> MaterialTheme.colorScheme.tertiary
-                                    member.isConnected -> MaterialTheme.colorScheme.primary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            ),
-                        )
-                        Text(
-                            text =
-                                when {
-                                    member.userId == selfId -> stringResource(Res.string.lt_you)
-                                    member.isBuffering -> "loading…"
-                                    member.isConnected -> "in sync"
-                                    else -> "disconnected"
-                                },
-                            style = typo().bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                 }
-                if (manageable) {
-                    Icon(
-                        PulseIcons.ArrowForwardIos,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp),
+
+                if (state.isHost) {
+                    PixelTonalIconButton(
+                        icon = PulseIcons.Share,
+                        contentDescription = "Share room code",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        onClick = onShareCode,
                     )
                 }
             }
@@ -916,60 +1643,604 @@ private fun Members(
     }
 }
 
-/**
- * Leaving and settings, as quiet text actions on one line.
- *
- * They were two full-width cards, which gave "Settings" the same visual weight as the room itself.
- */
 @Composable
-private fun FooterActions(
-    onLeave: (() -> Unit)?,
-    onSettings: () -> Unit,
+private fun RoomActivitySection(
+    state: ListenTogetherRoom,
+    onApproveJoin: (String) -> Unit,
+    onRejectJoin: (String) -> Unit,
+    onApproveSuggestion: (String) -> Unit,
+    onRejectSuggestion: (String) -> Unit,
+    onManageMember: (RoomMember) -> Unit,
+    onLeaveRoom: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    var selectedTab by rememberSaveable { mutableStateOf(InRoomTab.LISTENERS) }
+
+    AnimatedVisibility(visible = state.waitingFor.isNotEmpty()) {
+        BufferBannerCard(state.waitingForNames)
+    }
+
+    AnimatedVisibility(visible = state.isHost && state.joinRequests.isNotEmpty()) {
+        JoinRequestsDeck(
+            requests = state.joinRequests,
+            onApprove = onApproveJoin,
+            onReject = onRejectJoin,
+        )
+    }
+
+    AnimatedVisibility(visible = state.isHost && state.suggestions.isNotEmpty()) {
+        SuggestionsDeck(
+            suggestions = state.suggestions,
+            onApprove = onApproveSuggestion,
+            onReject = onRejectSuggestion,
+        )
+    }
+
+    // Segmented Listeners vs Synced Up-Next Queue Switcher
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
     ) {
-        if (onLeave != null) {
-            TextAction(
-                icon = PulseIcons.Logout,
-                text = stringResource(Res.string.lt_leave_room),
-                color = MaterialTheme.colorScheme.error,
-                onClick = onLeave,
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ModeSegmentPill(
+                selected = selectedTab == InRoomTab.LISTENERS,
+                icon = PulseIcons.Groups,
+                label = "${stringResource(Res.string.lt_in_room)} (${state.members.size})",
+                modifier = Modifier.weight(1f),
+                onClick = { selectedTab = InRoomTab.LISTENERS },
+            )
+            ModeSegmentPill(
+                selected = selectedTab == InRoomTab.QUEUE,
+                icon = PulseIcons.QueueMusic,
+                label = "Up Next (${state.queue.size})",
+                modifier = Modifier.weight(1f),
+                onClick = { selectedTab = InRoomTab.QUEUE },
             )
         }
-        TextAction(
-            icon = PulseIcons.Settings,
-            text = stringResource(Res.string.settings),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            onClick = onSettings,
+    }
+
+    AnimatedContent(
+        targetState = selectedTab,
+        transitionSpec = { PixelMotion.fadeThroughContentTransform() },
+        label = "roomActivityTab",
+    ) { tab ->
+        when (tab) {
+            InRoomTab.LISTENERS -> {
+                ListenersRosterCard(
+                    members = state.members,
+                    selfId = state.selfUserId,
+                    canManage = state.isHost,
+                    onManage = onManageMember,
+                )
+            }
+            InRoomTab.QUEUE -> {
+                SyncedQueueCard(queue = state.queue)
+            }
+        }
+    }
+
+    FilledTonalButton(
+        onClick = onLeaveRoom,
+        shape = CircleShape,
+        modifier = Modifier.fillMaxWidth().height(50.dp),
+        colors =
+            ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ),
+    ) {
+        Icon(
+            imageVector = PulseIcons.Logout,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(Res.string.lt_leave_room),
+            style = PixelTypography.cardTitle(MaterialTheme.colorScheme.onErrorContainer),
         )
     }
 }
 
 @Composable
-private fun TextAction(
-    icon: ImageVector,
-    text: String,
-    color: Color,
-    onClick: () -> Unit,
-) {
-    // A real Material button, not a Row with clickable on it: that hand-rolled version had no
-    // ripple, no pressed state and no guaranteed minimum touch target.
-    FilledTonalButton(
-        onClick = onClick,
-        shape = CircleShape,
-        colors =
-            ButtonDefaults.filledTonalButtonColors(
-                containerColor = color.copy(alpha = 0.12f),
-                contentColor = color,
-            ),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+private fun BufferBannerCard(names: List<String>) {
+    PixelExpressiveSurfaceCard(
+        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+        borderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f),
+        cornerRadius = 24.dp,
+        contentPadding = PaddingValues(16.dp),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = typo().bodyMedium)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = PulseIcons.GraphicEq,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (names.isEmpty()) "Waiting for everyone" else "Waiting for ${names.joinToString(", ")}",
+                    style = PixelTypography.cardTitle(MaterialTheme.colorScheme.onTertiaryContainer),
+                )
+                Text(
+                    text = "Playback resumes automatically once everyone is ready",
+                    style = PixelTypography.cardSubtitle(MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrorBannerCard(
+    message: String,
+    onDismiss: () -> Unit,
+) {
+    PixelExpressiveSurfaceCard(
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+        cornerRadius = 24.dp,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = message,
+                style = PixelTypography.cardTitle(MaterialTheme.colorScheme.onErrorContainer),
+                modifier = Modifier.weight(1f),
+            )
+            PixelTonalIconButton(
+                icon = PulseIcons.Close,
+                contentDescription = "Dismiss error",
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.25f),
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                size = 36.dp,
+                iconSize = 18.dp,
+                onClick = onDismiss,
+            )
+        }
+    }
+}
+
+@Composable
+private fun JoinRequestsDeck(
+    requests: List<RoomJoinRequest>,
+    onApprove: (String) -> Unit,
+    onReject: (String) -> Unit,
+) {
+    PixelExpressiveSurfaceCard(
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        PixelSectionHeader(
+            eyebrow = "APPROVAL QUEUE",
+            title = "${stringResource(Res.string.lt_join_requests)} (${requests.size})",
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            requests.forEach { request ->
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LoungeAvatar(
+                        letter = initialOf(request.username),
+                        colors = avatarColorsFor(request.userId),
+                        size = 40.dp,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = request.username,
+                            style = PixelTypography.cardTitle(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(Res.string.lt_just_asked),
+                            style = PixelTypography.cardSubtitle(),
+                        )
+                    }
+                    PixelTonalIconButton(
+                        icon = PulseIcons.Check,
+                        contentDescription = "Approve join",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        size = 36.dp,
+                        iconSize = 18.dp,
+                        onClick = { onApprove(request.userId) },
+                    )
+                    PixelTonalIconButton(
+                        icon = PulseIcons.Close,
+                        contentDescription = "Decline join",
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        size = 36.dp,
+                        iconSize = 18.dp,
+                        onClick = { onReject(request.userId) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionsDeck(
+    suggestions: List<RoomSuggestion>,
+    onApprove: (String) -> Unit,
+    onReject: (String) -> Unit,
+) {
+    PixelExpressiveSurfaceCard(
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        PixelSectionHeader(
+            eyebrow = "INCOMING TRACKS",
+            title = "${stringResource(Res.string.lt_suggestions)} (${suggestions.size})",
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            suggestions.forEach { suggestion ->
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TrackThumb(
+                        url = suggestion.track.thumbnail,
+                        contentDescription = suggestion.track.title,
+                        size = 46.dp,
+                        cornerRadius = 12.dp,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = suggestion.track.title,
+                            style = PixelTypography.cardTitle(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${suggestion.track.artist} · from ${suggestion.fromUsername}",
+                            style = PixelTypography.cardSubtitle(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    PixelTonalIconButton(
+                        icon = PulseIcons.Check,
+                        contentDescription = "Accept track",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        size = 36.dp,
+                        iconSize = 18.dp,
+                        onClick = { onApprove(suggestion.suggestionId) },
+                    )
+                    PixelTonalIconButton(
+                        icon = PulseIcons.Close,
+                        contentDescription = "Reject track",
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        size = 36.dp,
+                        iconSize = 18.dp,
+                        onClick = { onReject(suggestion.suggestionId) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListenersRosterCard(
+    members: List<RoomMember>,
+    selfId: String?,
+    canManage: Boolean,
+    onManage: (RoomMember) -> Unit,
+) {
+    PixelExpressiveSurfaceCard(
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        if (members.isEmpty()) {
+            Text(
+                text = "Waiting for listeners to join...",
+                style = PixelTypography.sectionSubtitle(),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                members.forEach { member ->
+                    val memberUserId = member.userId
+                    val manageable = canManage && memberUserId.isNotBlank() && memberUserId != (selfId ?: "")
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
+                                .then(if (manageable) Modifier.clickable { onManage(member) } else Modifier)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        LoungeAvatar(
+                            letter = initialOf(member.username),
+                            colors = avatarColorsFor(member.userId),
+                            size = 42.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = member.username,
+                                    style = PixelTypography.cardTitle(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (member.isHost) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(Res.string.lt_host_badge),
+                                            style = PixelTypography.eyebrow(MaterialTheme.colorScheme.onPrimaryContainer),
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .width(10.dp)
+                                            .height(3.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(
+                                                when {
+                                                    member.isBuffering -> MaterialTheme.colorScheme.tertiary
+                                                    member.isConnected -> MaterialTheme.colorScheme.primary
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            ),
+                                )
+                                Text(
+                                    text =
+                                        when {
+                                            member.userId == selfId -> stringResource(Res.string.lt_you)
+                                            member.isBuffering -> "Buffering…"
+                                            member.isConnected -> "In sync"
+                                            else -> "Disconnected"
+                                        },
+                                    style = PixelTypography.cardSubtitle(),
+                                )
+                            }
+                        }
+                        if (manageable) {
+                            Icon(
+                                imageVector = PulseIcons.MoreVert,
+                                contentDescription = "Manage listener",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncedQueueCard(queue: List<RoomTrack>) {
+    PixelExpressiveSurfaceCard(
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        if (queue.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = PulseIcons.QueueMusic,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp),
+                )
+                Text(
+                    text = "Room queue is empty",
+                    style = PixelTypography.cardTitle(),
+                )
+                Text(
+                    text = "Add tracks or playlists as the host to build the shared queue.",
+                    style = PixelTypography.cardSubtitle(),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                queue.forEachIndexed { index, track ->
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "${index + 1}",
+                            style = PixelTypography.eyebrow(MaterialTheme.colorScheme.onSurfaceVariant).copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier.width(20.dp),
+                            textAlign = TextAlign.Center,
+                        )
+                        TrackThumb(
+                            url = track.thumbnail,
+                            contentDescription = track.title,
+                            size = 42.dp,
+                            cornerRadius = 10.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                style = PixelTypography.cardTitle(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = track.artist.ifBlank { "Pulse Track" },
+                                style = PixelTypography.cardSubtitle(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (track.durationMs > 0L) {
+                            Text(
+                                text = formatDuration(track.durationMs),
+                                style = PixelTypography.cardSubtitle().copy(fontFamily = FontFamily.Monospace),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundNoticeBanner() {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = PulseIcons.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = stringResource(Res.string.lt_background_warning),
+            style = PixelTypography.cardSubtitle(),
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun ProtocolCreditFooter() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.lt_credit_protocol),
+            style = PixelTypography.cardSubtitle(),
+        )
+        Text(
+            text = stringResource(Res.string.lt_credit_compatible),
+            style = PixelTypography.cardSubtitle(),
+        )
+    }
+}
+
+@Composable
+private fun TrackThumb(
+    url: String,
+    contentDescription: String?,
+    size: Dp,
+    cornerRadius: Dp,
+) {
+    val cleanUrl = upgradeArtworkUrl(url.takeIf { it.isNotBlank() })
+    Box(
+        modifier =
+            Modifier
+                .size(size)
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!cleanUrl.isNullOrBlank()) {
+            AsyncImage(
+                model =
+                    ImageRequest
+                        .Builder(LocalPlatformContext.current)
+                        .data(cleanUrl)
+                        .crossfade(false)
+                        .build(),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                placeholder = rememberHolderPainter(),
+                error = rememberHolderPainter(),
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = PulseIcons.LibraryMusic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(size * 0.45f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoungeAvatar(
+    letter: String,
+    colors: Pair<Color, Color>,
+    size: Dp,
+) {
+    val (bgColor, fgColor) = colors
+    Box(
+        modifier = Modifier.size(size).clip(CircleShape).background(bgColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = letter,
+            style = PixelTypography.cardTitle(fgColor),
+        )
     }
 }
 
@@ -982,260 +2253,53 @@ private fun MemberActionDialog(
     onDismiss: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier =
-                Modifier
-                    .width(320.dp)
-                    .clip(CARD_SHAPE)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .padding(20.dp),
+        Surface(
+            modifier = Modifier.width(320.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Avatar(initialOf(member.username), tintFor(member.userId), 40.dp)
-                Text(
-                    member.username,
-                    style = typo().titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DialogAction(
-                    stringResource(Res.string.lt_transfer_host),
-                    stringResource(Res.string.lt_transfer_host_desc),
-                    MaterialTheme.colorScheme.onSurface,
-                    onTransferHost,
-                )
-                DialogAction(
-                    stringResource(Res.string.lt_kick),
-                    stringResource(Res.string.lt_kick_desc),
-                    MaterialTheme.colorScheme.error,
-                    onKick,
-                )
-                DialogAction(
-                    stringResource(Res.string.lt_block),
-                    stringResource(Res.string.lt_block_desc),
-                    MaterialTheme.colorScheme.error,
-                    onBlock,
-                )
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LoungeAvatar(initialOf(member.username), avatarColorsFor(member.userId), 42.dp)
+                    Text(
+                        text = member.username,
+                        style = PixelTypography.sectionTitle(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DialogActionTile(
+                        title = stringResource(Res.string.lt_transfer_host),
+                        subtitle = stringResource(Res.string.lt_transfer_host_desc),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = onTransferHost,
+                    )
+                    DialogActionTile(
+                        title = stringResource(Res.string.lt_kick),
+                        subtitle = stringResource(Res.string.lt_kick_desc),
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = onKick,
+                    )
+                    DialogActionTile(
+                        title = stringResource(Res.string.lt_block),
+                        subtitle = stringResource(Res.string.lt_block_desc),
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = onBlock,
+                    )
+                }
             }
         }
     }
 }
 
-// ───────────────────────────────── building blocks ─────────────────────────────────
-
-/** One card. Every panel on this screen is one of these, so they cannot drift apart. */
 @Composable
-private fun Surface(
-    tint: Color? = null,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(CARD_SHAPE)
-                .background(
-                    tint?.copy(alpha = 0.07f) ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f),
-                ).border(
-                    1.dp,
-                    tint?.copy(alpha = 0.22f) ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
-                    CARD_SHAPE,
-                ),
-    ) { content() }
-}
-
-@Composable
-private fun SectionHeader(
-    title: String,
-    count: Int,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(title, style = typo().titleSmall, color = MaterialTheme.colorScheme.onBackground)
-        Box(
-            Modifier
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-                .padding(horizontal = 8.dp, vertical = 1.dp),
-        ) {
-            Text("$count", style = typo().labelSmall, color = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-@Composable
-private fun Avatar(
-    letter: String,
-    background: Color,
-    size: androidx.compose.ui.unit.Dp,
-) {
-    Box(
-        modifier = Modifier.size(size).clip(CircleShape).background(background.copy(alpha = 0.9f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(letter, style = typo().titleSmall, color = MaterialTheme.colorScheme.surface)
-    }
-}
-
-@Composable
-private fun Chip(
-    text: String,
-    filled: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier =
-            Modifier
-                .height(36.dp)
-                .clip(CircleShape)
-                .then(
-                    if (filled) {
-                        Modifier.background(MaterialTheme.colorScheme.primary)
-                    } else {
-                        Modifier.border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f), CircleShape)
-                    },
-                ).clickable { onClick() }
-                .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            style = typo().labelMedium,
-            color = if (filled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun GlyphButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier =
-            Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f))
-                .clickable { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
-private fun ActionGlyph(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tint: Color,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier =
-            Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(tint.copy(alpha = 0.16f))
-                .clickable { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-    }
-}
-
-@Composable
-private fun PrimaryButton(
-    text: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(CircleShape)
-                // primary/onPrimary, never primary/surface: on the light theme `surface` is nearly
-                // white and the filled button became white text on pale cyan. onPrimary is generated
-                // against primary, so it is the only text colour guaranteed to survive both themes.
-                .background(
-                    if (enabled) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
-                    },
-                ).clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            style = typo().titleSmall,
-            color =
-                if (enabled) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-        )
-    }
-}
-
-@Composable
-private fun SecondaryButton(
-    text: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(CircleShape)
-                .border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 0.35f else 0.15f), CircleShape)
-                .clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            style = typo().titleSmall,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 1f else 0.4f),
-        )
-    }
-}
-
-@Composable
-private fun DangerButton(
-    text: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(CircleShape)
-                .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f), CircleShape)
-                .clickable { onClick() },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = typo().titleSmall, color = MaterialTheme.colorScheme.error)
-    }
-}
-
-@Composable
-private fun DialogAction(
+private fun DialogActionTile(
     title: String,
     subtitle: String,
     tint: Color,
@@ -1245,154 +2309,13 @@ private fun DialogAction(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clip(ROW_SHAPE)
-                .border(1.dp, tint.copy(alpha = 0.25f), ROW_SHAPE)
-                .clickable { onClick() }
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(1.dp, tint.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Text(title, style = typo().bodyMedium, color = tint)
-        Text(subtitle, style = typo().bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun DividerLabel(text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.weight(1f).height(1.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f)))
-        Text(text, style = typo().bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box(Modifier.weight(1f).height(1.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f)))
-    }
-}
-
-@Composable
-private fun NameField(
-    value: String,
-    onValueChange: (String) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(Res.string.lt_display_name), style = typo().bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = typo().bodyMedium.copy(color = MaterialTheme.colorScheme.onBackground),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .clip(ROW_SHAPE)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f)),
-            decorationBox = { inner ->
-                Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) { inner() }
-            },
-        )
-        Text(stringResource(Res.string.lt_display_name_hint), style = typo().bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun CodeInput(
-    code: String,
-    onCodeChange: (String) -> Unit,
-    onJoin: () -> Unit = {},
-) {
-    val focusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val clipboard = LocalClipboardManager.current
-    val fieldValue = TextFieldValue(text = code, selection = TextRange(code.length))
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            modifier = Modifier.fillMaxWidth().clickable {
-                focusRequester.requestFocus()
-                keyboardController?.show()
-            },
-        ) {
-            BasicTextField(
-                value = fieldValue,
-                onValueChange = { onCodeChange(it.text) },
-                singleLine = true,
-                textStyle = LocalTextStyle.current.copy(color = Color.Transparent),
-                cursorBrush = SolidColor(Color.Transparent),
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Characters,
-                    autoCorrectEnabled = false,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        if (code.length >= 4) {
-                            keyboardController?.hide()
-                            onJoin()
-                        }
-                    },
-                ),
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                decorationBox = { innerTextField ->
-                    Box(Modifier.size(1.dp).alpha(0f)) { innerTextField() }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        repeat(ROOM_CODE_LENGTH) { index ->
-                            val filled = index < code.length
-                            val isCaret = index == code.length
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .weight(1f)
-                                        .height(52.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f))
-                                        .clickable {
-                                            focusRequester.requestFocus()
-                                            keyboardController?.show()
-                                        }
-                                        .then(
-                                            if (isCaret) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)) else Modifier,
-                                        ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = if (filled) code[index].toString() else "",
-                                    style = typo().titleSmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                )
-                            }
-                        }
-                    }
-                },
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (code.isNotEmpty()) {
-                Text(
-                    text = "Clear",
-                    style = typo().labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier =
-                        Modifier
-                            .clip(CircleShape)
-                            .clickable { onCodeChange("") }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(
-                text = "Paste Code",
-                style = typo().labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier =
-                    Modifier
-                        .clip(CircleShape)
-                        .clickable {
-                            clipboard.getText()?.text?.let { onCodeChange(it) }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-        }
+        Text(title, style = PixelTypography.cardTitle(tint))
+        Text(subtitle, style = PixelTypography.cardSubtitle())
     }
 }

@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -198,9 +199,12 @@ internal class CrossfadeExoPlayerAdapter(
     @Volatile
     private var internalSkipSilence = false
 
-    // Position tracking - updated periodically, not on every query
+    // Position tracking - sample-accurate on Main looper, wall-clock interpolated off-Main
     @Volatile
     private var cachedPosition = 0L
+
+    @Volatile
+    private var cachedPositionAtElapsedMs = 0L
 
     @Volatile
     private var cachedDuration = 0L
@@ -999,10 +1003,12 @@ internal class CrossfadeExoPlayerAdapter(
         castRemotePlayer?.let { remote ->
             remote.seekTo(positionMs)
             cachedPosition = positionMs
+            cachedPositionAtElapsedMs = SystemClock.elapsedRealtime()
             return
         }
-        // Reflected immediately so the progress bar does not snap back while the seek is queued.
+        // Reflected immediately so the progress bar and lyrics sync do not snap back while queued.
         cachedPosition = positionMs
+        cachedPositionAtElapsedMs = SystemClock.elapsedRealtime()
         coroutineScope.launch {
             // Seeking mid-crossfade: commit the incoming track (A+1) as current first, the same way
             // pause() does. The progress bar the user just dragged belongs to A+1 — that is the
@@ -1376,7 +1382,28 @@ internal class CrossfadeExoPlayerAdapter(
         get() = castRemotePlayer?.isPlaying ?: (internalState == InternalState.PLAYING)
 
     override val currentPosition: Long
-        get() = castRemotePlayer?.currentPosition ?: cachedPosition
+        get() {
+            castRemotePlayer?.let { return it.currentPosition }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                val activePlayer = if (isCrossfading) secondaryPlayer ?: currentPlayer else currentPlayer
+                if (activePlayer != null) {
+                    val livePos = runCatching { activePlayer.currentPosition }.getOrDefault(-1L)
+                    if (livePos >= 0L) {
+                        cachedPosition = livePos
+                        cachedPositionAtElapsedMs = SystemClock.elapsedRealtime()
+                        return livePos
+                    }
+                }
+            }
+            val base = cachedPosition
+            val updatedAt = cachedPositionAtElapsedMs
+            return if (internalState == InternalState.PLAYING && updatedAt > 0L) {
+                val elapsed = (SystemClock.elapsedRealtime() - updatedAt).coerceIn(0L, 120L)
+                base + (elapsed * internalPlaybackSpeed.coerceAtLeast(0.1f)).toLong()
+            } else {
+                base
+            }
+        }
 
     override val duration: Long
         get() {
@@ -1946,6 +1973,7 @@ internal class CrossfadeExoPlayerAdapter(
                         player.seekTo(0L)
                         cachedPosition = 0L
                     }
+                    cachedPositionAtElapsedMs = SystemClock.elapsedRealtime()
 
                     // Auto-play if requested (respecting if user paused during prepare)
                     val shouldAutoPlay = shouldPlay && internalPlayWhenReady
@@ -3223,7 +3251,7 @@ internal class CrossfadeExoPlayerAdapter(
         positionUpdateJob =
             coroutineScope.launch {
                 while (isActive && currentPlayer != null) {
-                    var pollDelayMs = 100L
+                    var pollDelayMs = if (internalState == InternalState.PLAYING) 33L else 120L
                     try {
                         currentPlayer?.let { player ->
                             if (internalState == InternalState.PLAYING ||
@@ -3236,12 +3264,15 @@ internal class CrossfadeExoPlayerAdapter(
                                 val dur = timelinePlayer.duration
                                 val buf = timelinePlayer.bufferedPosition
 
-                                if (pos >= 0) cachedPosition = pos
+                                if (pos >= 0) {
+                                    cachedPosition = pos
+                                    cachedPositionAtElapsedMs = SystemClock.elapsedRealtime()
+                                }
                                 if (dur > 0) cachedDuration = dur
                                 if (buf >= 0) cachedBufferedPosition = buf
 
                                 if (isCrossfading) {
-                                    pollDelayMs = 50L
+                                    pollDelayMs = 33L
                                 } else if (crossfadeEnabled &&
                                     !crossfadeSuppressed &&
                                     player.isPlaying &&

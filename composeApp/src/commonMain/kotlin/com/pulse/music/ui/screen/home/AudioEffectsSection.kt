@@ -2,6 +2,7 @@ package com.pulse.music.ui.screen.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -32,9 +34,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pulse.music.ui.theme.PixelTypography
 import com.manikandan.domain.data.player.DelayEffect
 import com.manikandan.domain.data.player.DolbyAtmosProfile
 import com.manikandan.domain.data.player.ReverbPreset
@@ -261,7 +265,7 @@ fun ReverbSection(viewModel: SettingsViewModel = koinViewModel()) {
             }
             RippleIconButton(
                 imageVector = PulseIcons.Help,
-                tint = Color(0xFF8E8E93),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 onClick = { showHelp = true },
             )
         }
@@ -314,8 +318,44 @@ fun CinematicAudioSection(viewModel: SettingsViewModel = koinViewModel()) {
     LaunchedEffect(Unit) { viewModel.getAudioEffects() }
 
     val activePreset = remember(speedSeconds, depth) { cinematicPresetFor(speedSeconds, depth) }
+    val scheme = MaterialTheme.colorScheme
+    val stationaryText = stringResource(Res.string.cinematic_rotation_stationary)
+    val stageSummary = if (speedSeconds == 0) {
+        "$stationaryText · ${(depth * 100).roundToInt()}% Depth"
+    } else {
+        "${speedSeconds}s Orbit · ${(depth * 100).roundToInt()}% Depth"
+    }
 
     EffectCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "SPATIAL 8D SOUNDSTAGE",
+                    style = PixelTypography.eyebrow(scheme.primary),
+                    maxLines = 1,
+                )
+                Text(
+                    text = if (activePreset != null) stringResource(activePreset.label) else "Custom Spatial Orbit",
+                    style = typo().titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = scheme.secondaryContainer,
+            ) {
+                Text(
+                    text = stageSummary,
+                    style = PixelTypography.chipLabel(scheme.onSecondaryContainer).copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        }
         EffectPresetRow {
             CINEMATIC_PRESETS.forEach { preset ->
                 EffectChip(
@@ -325,7 +365,6 @@ fun CinematicAudioSection(viewModel: SettingsViewModel = koinViewModel()) {
                 )
             }
         }
-        val stationaryText = stringResource(Res.string.cinematic_rotation_stationary)
         EffectSlider(
             label = stringResource(Res.string.effect_rotation_speed),
             value = speedSeconds.toFloat(),
@@ -346,6 +385,12 @@ fun CinematicAudioSection(viewModel: SettingsViewModel = koinViewModel()) {
             onCommit = { viewModel.setCinematicAudioDepth(it) },
             modifier = Modifier.padding(top = 12.dp),
         )
+        Text(
+            text = "Best experienced with wired or low-latency headphones. Lower rotation seconds produce faster 360° panning.",
+            style = typo().bodySmall,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
     }
 }
 
@@ -355,6 +400,7 @@ fun CinematicAudioSection(viewModel: SettingsViewModel = koinViewModel()) {
 @Composable
 fun DolbyAtmosSection(viewModel: SettingsViewModel = koinViewModel()) {
     val currentProfile by viewModel.dolbyAtmosProfile.collectAsStateWithLifecycle()
+    val scheme = MaterialTheme.colorScheme
 
     LaunchedEffect(Unit) { viewModel.getAudioEffects() }
 
@@ -362,7 +408,7 @@ fun DolbyAtmosSection(viewModel: SettingsViewModel = koinViewModel()) {
         Text(
             text = stringResource(Res.string.dolby_atmos_description),
             style = typo().bodySmall,
-            color = Color(0xFF9E9EA7),
+            color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 12.dp),
         )
         EffectPresetRow {
@@ -381,15 +427,15 @@ fun DolbyAtmosSection(viewModel: SettingsViewModel = koinViewModel()) {
             }
         }
         val profileDetail = when (currentProfile) {
-            DolbyAtmosProfile.DYNAMIC -> "✨ Dynamic: Automatically balances spatial depth and frequency clarity based on the song."
-            DolbyAtmosProfile.MUSIC -> "🎵 Music: Multi-dimensional spatial stage tailored for rich vocals and instrument separation."
-            DolbyAtmosProfile.CINEMA -> "🎬 Cinema: Expansive cinematic virtual soundstage with enhanced surround acoustics."
-            DolbyAtmosProfile.VOICE -> "🎙️ Voice: Crisp vocal isolation and acoustic dialogue enhancement."
+            DolbyAtmosProfile.DYNAMIC -> "Dynamic: Automatically balances spatial depth and frequency clarity based on the track."
+            DolbyAtmosProfile.MUSIC -> "Music: Multi-dimensional spatial stage tailored for rich vocals and instrument separation."
+            DolbyAtmosProfile.CINEMA -> "Cinema: Expansive cinematic virtual soundstage with enhanced surround acoustics."
+            DolbyAtmosProfile.VOICE -> "Voice: Crisp vocal isolation and acoustic dialogue enhancement."
         }
         Text(
             text = profileDetail,
-            style = typo().bodySmall,
-            color = Color(0xFFA788FA),
+            style = typo().bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = scheme.primary,
             modifier = Modifier.padding(top = 10.dp),
         )
     }
@@ -405,16 +451,17 @@ fun DolbyAtmosSection(viewModel: SettingsViewModel = koinViewModel()) {
  */
 @Composable
 private fun ReverbHelpDialog(onDismiss: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF161618),
-        titleContentColor = Color.White,
-        textContentColor = Color(0xFF8E8E93),
+        containerColor = scheme.surfaceContainerLow,
+        titleContentColor = scheme.onSurface,
+        textContentColor = scheme.onSurfaceVariant,
         title = {
             Text(
                 text = stringResource(Res.string.reverb_help_title),
                 style = typo().titleSmall,
-                color = Color.White,
+                color = scheme.onSurface,
             )
         },
         text = {
@@ -422,13 +469,13 @@ private fun ReverbHelpDialog(onDismiss: () -> Unit) {
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(text = stringResource(Res.string.reverb_help_intro), style = typo().bodySmall, color = Color(0xFF8E8E93))
+                Text(text = stringResource(Res.string.reverb_help_intro), style = typo().bodySmall, color = scheme.onSurfaceVariant)
                 ReverbPreset.entries.forEach { preset ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = stringResource(reverbPresetLabel(preset)),
                             style = typo().labelMedium,
-                            color = Color.White,
+                            color = scheme.onSurface,
                         )
                         Text(
                             text =
@@ -436,20 +483,20 @@ private fun ReverbHelpDialog(onDismiss: () -> Unit) {
                                     stringResource(Res.string.reverb_help_predelay, "${preset.preDelayMs} ms") + " · " +
                                     stringResource(Res.string.reverb_help_damping, formatKiloHertz(preset.dampingHz)),
                             style = typo().bodySmall,
-                            color = Color(0xFF8E8E93),
+                            color = scheme.onSurfaceVariant,
                         )
-                        Text(text = stringResource(reverbPresetHelp(preset)), style = typo().bodySmall, color = Color(0xFF8E8E93))
+                        Text(text = stringResource(reverbPresetHelp(preset)), style = typo().bodySmall, color = scheme.onSurfaceVariant)
                     }
                 }
-                Text(text = stringResource(Res.string.reverb_help_rt60_meaning), style = typo().bodySmall, color = Color(0xFF8E8E93))
-                Text(text = stringResource(Res.string.reverb_help_predelay_meaning), style = typo().bodySmall, color = Color(0xFF8E8E93))
-                Text(text = stringResource(Res.string.reverb_help_damping_meaning), style = typo().bodySmall, color = Color(0xFF8E8E93))
-                Text(text = stringResource(Res.string.reverb_help_mix), style = typo().bodySmall, color = Color(0xFF8E8E93))
+                Text(text = stringResource(Res.string.reverb_help_rt60_meaning), style = typo().bodySmall, color = scheme.onSurfaceVariant)
+                Text(text = stringResource(Res.string.reverb_help_predelay_meaning), style = typo().bodySmall, color = scheme.onSurfaceVariant)
+                Text(text = stringResource(Res.string.reverb_help_damping_meaning), style = typo().bodySmall, color = scheme.onSurfaceVariant)
+                Text(text = stringResource(Res.string.reverb_help_mix), style = typo().bodySmall, color = scheme.onSurfaceVariant)
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = stringResource(Res.string.ok), color = Color.White)
+                Text(text = stringResource(Res.string.ok), color = scheme.primary)
             }
         },
     )
@@ -487,33 +534,37 @@ private fun EffectChip(
     text: String,
     onClick: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (isSelected) Color.White else Color(0xFF2C2C2E))
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isSelected) scheme.primary else scheme.surfaceContainerHigh)
+            .border(
+                width = 1.dp,
+                color = if (isSelected) Color.Transparent else scheme.outlineVariant.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(14.dp),
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            style = typo().labelMedium,
-            color = if (isSelected) Color.Black else Color(0xFF8E8E93),
+            style = typo().labelMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium),
+            color = if (isSelected) scheme.onPrimary else scheme.onSurface,
             maxLines = 1,
         )
     }
 }
 
-/**
- * The surface both blocks sit on — the equalizer card's treatment, kept identical on purpose.
- */
 @Composable
 private fun EffectCard(content: @Composable ColumnScope.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF161618),
-        border = BorderStroke(1.dp, Color(0xFF222226)),
+        shape = RoundedCornerShape(20.dp),
+        color = scheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.28f)),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -549,6 +600,7 @@ private fun EffectSlider(
     modifier: Modifier = Modifier,
     snap: (Float) -> Float = { it },
 ) {
+    val scheme = MaterialTheme.colorScheme
     var draft by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(value) { draft = null }
     val shown = draft ?: value
@@ -556,8 +608,8 @@ private fun EffectSlider(
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = label,
-            style = typo().bodySmall,
-            color = Color.White,
+            style = typo().bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = scheme.onSurface,
             modifier = Modifier.padding(bottom = 4.dp),
         )
         Row(
@@ -571,16 +623,16 @@ private fun EffectSlider(
                 onValueChangeFinished = { draft?.let(onCommit) },
                 valueRange = valueRange,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color(0xFF2C2C2E),
+                    thumbColor = scheme.primary,
+                    activeTrackColor = scheme.secondary,
+                    inactiveTrackColor = scheme.surfaceContainerHighest,
                 ),
                 modifier = Modifier.weight(1f),
             )
             Text(
                 text = readout(shown),
-                style = typo().bodySmall,
-                color = Color(0xFF8E8E93),
+                style = typo().bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.primary,
                 textAlign = TextAlign.End,
                 modifier = Modifier.width(EFFECT_READOUT_WIDTH),
             )

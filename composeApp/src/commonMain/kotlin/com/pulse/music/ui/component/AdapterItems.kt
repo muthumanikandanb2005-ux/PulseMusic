@@ -2,6 +2,8 @@
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,9 +11,12 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -30,9 +35,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,11 +48,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -86,11 +94,14 @@ import com.manikandan.logger.Logger
 import com.pulse.music.Platform
 import com.pulse.music.expect.ui.HorizontalScrollBar
 import com.pulse.music.getPlatform
+import com.pulse.music.ui.icon.ArrowForwardIos
+import com.pulse.music.ui.icon.PulseIcons
 import com.pulse.music.ui.navigation.destination.list.AlbumDestination
 import com.pulse.music.ui.navigation.destination.list.ArtistDestination
 import com.pulse.music.ui.navigation.destination.list.PlaylistDestination
 import com.pulse.music.ui.navigation.destination.list.PodcastDestination
 import com.pulse.music.ui.theme.LocalForceDarkText
+import com.pulse.music.ui.theme.PixelTypography
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.HomeViewModel
 import org.jetbrains.compose.resources.painterResource
@@ -133,20 +144,23 @@ fun HomeItem(
     Column {
         Row(
             modifier =
-                if (channelId != null) {
-                    Modifier
-                        .focusable(true)
-                        .clip(RoundedCornerShape(8.dp))
-                        .pixelClickable(pressedScale = 0.96f, hoveredScale = 1.02f) {
-                            navController.navigate(
-                                ArtistDestination(
-                                    channelId = channelId,
-                                ),
-                            )
-                        }
-                } else {
-                    Modifier
-                },
+                (
+                    if (channelId != null) {
+                        Modifier
+                            .focusable(true)
+                            .clip(RoundedCornerShape(16.dp))
+                            .pixelClickable(pressedScale = 0.96f, hoveredScale = 1.02f) {
+                                navController.navigate(
+                                    ArtistDestination(
+                                        channelId = channelId,
+                                    ),
+                                )
+                            }
+                    } else {
+                        Modifier
+                    }
+                ).fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AnimatedVisibility(
@@ -167,31 +181,54 @@ fun HomeItem(
                     error = rememberHolderPainter(),
                     modifier =
                         Modifier
-                            .size(36.dp)
-                            .clip(
+                            .padding(end = 10.dp)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .border(
+                                1.5.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
                                 CircleShape,
                             ),
                 )
             }
-            Column(
-                Modifier
-                    .padding(start = 10.dp),
-            ) {
-                AnimatedVisibility(visible = (data.subtitle != null && data.subtitle != "")) {
-                    Text(
-                        text = data.subtitle ?: "",
-                        style = typo().bodySmall,
-                    )
+            Column(modifier = Modifier.weight(1f)) {
+                AnimatedVisibility(visible = !data.subtitle.isNullOrBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    ) {
+                        Text(
+                            text = (data.subtitle ?: "").uppercase(),
+                            style = PixelTypography.eyebrow(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Text(
                     text = data.title,
-                    style = typo().headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = PixelTypography.sectionTitle(),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            if (channelId != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                ) {
+                    Icon(
+                        imageVector = PulseIcons.ArrowForwardIos,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(7.dp).size(12.dp),
+                    )
+                }
+            }
         }
+        Spacer(modifier = Modifier.height(4.dp))
         LazyRow(
             state = lazyListState,
             flingBehavior = snapperFlingBehavior,
@@ -346,11 +383,12 @@ fun HomeItemContentPlaylist(
     forceDark: Boolean = LocalForceDarkText.current,
 ) {
     val titleColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
+    val subtitleColor = if (forceDark) Color(0xFFA8A8A8) else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         Modifier
             .wrapContentSize()
             .focusable(true)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(18.dp))
             .pixelClickable(pressedScale = 0.94f, hoveredScale = 1.025f) {
                 onClick()
             },
@@ -466,11 +504,11 @@ fun HomeItemContentPlaylist(
                         .size(thumbSize)
                         .aspectRatio(1f)
                         .clip(
-                            RoundedCornerShape(16.dp),
+                            RoundedCornerShape(20.dp),
                         ).border(
                             1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                            RoundedCornerShape(16.dp),
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                            RoundedCornerShape(20.dp),
                         ),
             )
             Text(
@@ -492,7 +530,7 @@ fun HomeItemContentPlaylist(
                         is MonthlyRecapItem -> data.title
                         else -> ""
                     },
-                style = typo().titleSmall,
+                style = PixelTypography.cardTitle(titleColor),
                 color = titleColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -578,14 +616,15 @@ fun HomeItemContentPlaylist(
                             ""
                         }
                     },
-                style = typo().bodySmall,
+                style = PixelTypography.cardSubtitle(subtitleColor),
                 minLines = 1,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier =
                     Modifier
                         .width(thumbSize)
-                        .wrapContentHeight(align = Alignment.CenterVertically),
+                        .wrapContentHeight(align = Alignment.CenterVertically)
+                        .padding(top = 2.dp),
             )
         }
     }
@@ -599,14 +638,17 @@ fun QuickPicksItem(
     widthDp: Dp,
     data: Content,
 ) {
-    val tag = "QuickPicksItem"
-    Box(
+    val rowWidth = (widthDp - 16.dp).coerceAtLeast(180.dp)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
         modifier =
             Modifier
-                .wrapContentHeight()
-                .width(widthDp - 30.dp)
+                .width(rowWidth)
+                .padding(horizontal = 4.dp, vertical = 2.dp)
                 .focusable(true)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .pixelCombinedClickable(
                     pressedScale = 0.96f,
                     hoveredScale = 1.015f,
@@ -618,7 +660,8 @@ fun QuickPicksItem(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(10.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             val cardThumb = com.manikandan.domain.extension.upgradeArtworkUrl(
                 data.thumbnails.maxByOrNull { it.width.toLong() * it.height.toLong() }?.url
@@ -643,26 +686,25 @@ fun QuickPicksItem(
                         .align(Alignment.CenterVertically)
                         .size(46.dp)
                         .clip(
-                            RoundedCornerShape(10.dp),
+                            RoundedCornerShape(12.dp),
                         ).border(
                             1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
-                            RoundedCornerShape(10.dp),
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                            RoundedCornerShape(12.dp),
                         ),
             )
             Column(
                 Modifier
-                    .padding(
-                        start = 16.dp,
-                    ).align(Alignment.CenterVertically),
-                verticalArrangement = Arrangement.SpaceEvenly,
+                    .padding(start = 12.dp)
+                    .weight(1f)
+                    .align(Alignment.CenterVertically),
+                verticalArrangement = Arrangement.Center,
             ) {
-                // One line + marquee, NOT maxLines = 2: the parent LazyHorizontalGrid uses
-                // GridCells.Fixed(4) over a fixed 256.dp, so every cell is exactly 64.dp and a
-                // second title line pushes the artist row out of the cell, where the grid clips it.
+                // One line + ellipsis: parent LazyHorizontalGrid uses GridCells.Fixed(4) over
+                // fixed 256.dp, keeping every cell 64.dp tall.
                 Text(
                     text = data.title,
-                    style = typo().titleSmall,
+                    style = PixelTypography.cardTitle(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -670,22 +712,20 @@ fun QuickPicksItem(
                         Modifier
                             .fillMaxWidth()
                             .wrapContentHeight(align = Alignment.CenterVertically)
-                            .padding(
-                                bottom = 3.dp,
-                            ),
+                            .padding(bottom = 2.dp),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.animation.AnimatedVisibility(visible = data.isExplicit == true) {
                         ExplicitBadge(
                             modifier =
                                 Modifier
-                                    .size(20.dp)
+                                    .size(18.dp)
                                     .padding(end = 4.dp),
                         )
                     }
                     Text(
                         text = data.artists.toListName().connectArtists(),
-                        style = typo().bodySmall,
+                        style = PixelTypography.cardSubtitle(),
                         minLines = 1,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -712,7 +752,7 @@ fun HomeItemSong(
             Modifier
                 .fillMaxSize()
                 .focusable(true)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .pixelCombinedClickable(
                     pressedScale = 0.94f,
                     hoveredScale = 1.025f,
@@ -753,12 +793,16 @@ fun HomeItemSong(
                         .align(Alignment.CenterHorizontally)
                         .size(160.dp)
                         .clip(
-                            RoundedCornerShape(10.dp),
+                            RoundedCornerShape(20.dp),
+                        ).border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                            RoundedCornerShape(20.dp),
                         ),
             )
             Text(
                 text = data.title,
-                style = typo().titleSmall,
+                style = PixelTypography.cardTitle(),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -787,7 +831,7 @@ fun HomeItemSong(
                                 .takeIf { it.isNotBlank() },
                             data.album?.name?.takeIf { it.isNotBlank() },
                         ).joinToString(" • "),
-                    style = typo().bodySmall,
+                    style = PixelTypography.cardSubtitle(),
                     minLines = 1,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -811,11 +855,12 @@ fun HomeItemVideo(
     forceDark: Boolean = LocalForceDarkText.current,
 ) {
     val titleColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
+    val subtitleColor = if (forceDark) Color(0xFFA8A8A8) else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         Modifier
             .fillMaxSize()
             .focusable(true)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(18.dp))
             .pixelCombinedClickable(
                 pressedScale = 0.94f,
                 hoveredScale = 1.025f,
@@ -850,12 +895,16 @@ fun HomeItemVideo(
                         .height(160.dp)
                         .aspectRatio(16f / 9f)
                         .clip(
-                            RoundedCornerShape(10.dp),
+                            RoundedCornerShape(18.dp),
+                        ).border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                            RoundedCornerShape(18.dp),
                         ),
             )
             Text(
                 text = data.title,
-                style = typo().titleSmall,
+                style = PixelTypography.cardTitle(titleColor),
                 color = titleColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -874,7 +923,7 @@ fun HomeItemVideo(
                             .takeIf { it.isNotBlank() },
                         data.views?.takeIf { it.isNotBlank() },
                     ).joinToString(" • "),
-                style = typo().bodySmall,
+                style = PixelTypography.cardSubtitle(subtitleColor),
                 minLines = 1,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -896,11 +945,12 @@ fun HomeItemArtist(
     forceDark: Boolean = LocalForceDarkText.current,
 ) {
     val titleColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
+    val subtitleColor = if (forceDark) Color(0xFFA8A8A8) else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         Modifier
             .fillMaxSize()
             .focusable(true)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(18.dp))
             .pixelClickable(pressedScale = 0.94f, hoveredScale = 1.025f) {
                 onClick()
             },
@@ -930,13 +980,16 @@ fun HomeItemArtist(
                     Modifier
                         .align(Alignment.CenterHorizontally)
                         .size(160.dp)
-                        .clip(
+                        .clip(CircleShape)
+                        .border(
+                            1.5.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                             CircleShape,
                         ),
             )
             Text(
                 text = data.title,
-                style = typo().titleSmall,
+                style = PixelTypography.cardTitle(titleColor),
                 color = titleColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -949,7 +1002,7 @@ fun HomeItemArtist(
             )
             Text(
                 text = data.description?.takeIf { it.isNotBlank() }.orEmpty(),
-                style = typo().bodySmall,
+                style = PixelTypography.cardSubtitle(subtitleColor),
                 minLines = 1,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -969,39 +1022,73 @@ fun MoodMomentAndGenreHomeItem(
     stripeColor: Long,
     onClick: () -> Unit,
 ) {
-    ElevatedCard(
-        elevation =
-            CardDefaults.cardElevation(
-                defaultElevation = 6.dp,
-            ),
+    val accent = Color(stripeColor)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cornerRadius by animateDpAsState(
+        targetValue = if (isPressed) 26.dp else 18.dp,
+        animationSpec = PixelMotion.SpringDpBouncy,
+        label = "homeGenreMorph",
+    )
+    val tileShape = RoundedCornerShape(cornerRadius)
+    val containerColor =
+        accent
+            .copy(alpha = 0.14f)
+            .compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh)
+
+    Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(5.dp),
+        interactionSource = interactionSource,
+        shape = tileShape,
+        color = containerColor,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
         modifier =
             Modifier
-                .width(160.dp)
-                .height(50.dp)
-                .padding(8.dp),
+                .width(188.dp)
+                .height(66.dp)
+                .padding(horizontal = 5.dp, vertical = 4.dp)
+                .pixelTapScale(interactionSource, pressedScale = 0.94f, hoveredScale = 1.025f),
     ) {
-        Row {
-            Box(
-                // `solid.leftStripeColor` straight from the API (full ARGB). This used to be
-                // generateRandomColor(), which — being outside remember — rolled a new colour on
-                // every recomposition, so the stripes flickered while scrolling.
+        Row(
+            modifier =
                 Modifier
-                    .width(10.dp)
-                    .height(64.dp)
-                    .background(Color(stripeColor)),
-            )
-            Text(
-                text = title,
-                style = typo().titleSmall,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurface,
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
                 modifier =
                     Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.CenterVertically),
+                        .width(7.dp)
+                        .height(26.dp)
+                        .clip(CircleShape)
+                        .background(accent),
             )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = title,
+                style = PixelTypography.cardTitle().copy(fontSize = 13.sp, lineHeight = 16.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier =
+                    Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = PulseIcons.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(10.dp),
+                )
+            }
         }
     }
 }
@@ -1106,33 +1193,42 @@ fun ItemArtistChart(
     data: ItemArtist,
     widthDp: Dp,
 ) {
-    Box(
-        Modifier
-            .wrapContentSize()
-            .focusable(true)
-            .clip(RoundedCornerShape(12.dp))
-            .pixelClickable(pressedScale = 0.96f, hoveredScale = 1.015f) {
-                onClick()
-            },
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
+        modifier =
+            Modifier
+                .width((widthDp - 8.dp).coerceAtLeast(220.dp))
+                .padding(vertical = 3.dp, horizontal = 4.dp)
+                .focusable(true)
+                .clip(RoundedCornerShape(16.dp))
+                .pixelClickable(pressedScale = 0.96f, hoveredScale = 1.015f) {
+                    onClick()
+                },
     ) {
         Row(
             modifier =
                 Modifier
-                    .padding(10.dp)
-                    .width(widthDp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = data.rank,
-                style = typo().titleLarge,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier =
-                    Modifier
-                        .wrapContentSize(Alignment.Center)
-                        .align(Alignment.CenterVertically)
-                        .padding(end = 20.dp),
-            )
+            val rankInt = data.rank.toIntOrNull()
+            if (rankInt != null) {
+                PixelRankPill(
+                    rank = rankInt,
+                    modifier = Modifier.padding(end = 12.dp),
+                )
+            } else {
+                Text(
+                    text = data.rank,
+                    style = PixelTypography.cardTitle(MaterialTheme.colorScheme.primary),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.padding(end = 12.dp),
+                )
+            }
             val thumb = data.thumbnails.lastOrNull()?.url
             AsyncImage(
                 model =
@@ -1151,25 +1247,25 @@ fun ItemArtistChart(
                 modifier =
                     Modifier
                         .align(Alignment.CenterVertically)
-                        .size(60.dp)
-                        .clip(
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
                             CircleShape,
                         ),
             )
             Column(
                 Modifier
-                    .padding(start = 15.dp)
-                    .width(160.dp)
+                    .padding(start = 12.dp)
+                    .weight(1f)
                     .align(Alignment.CenterVertically),
             ) {
                 Text(
                     text = data.title,
-                    style = typo().titleSmall,
-                    maxLines = 2,
+                    style = PixelTypography.cardTitle(),
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier =
-                        Modifier
-                            .wrapContentHeight(align = Alignment.CenterVertically),
                 )
                 Text(
                     text =
@@ -1184,13 +1280,10 @@ fun ItemArtistChart(
                                 data.subscribers,
                             )
                         },
-                    style = typo().bodySmall,
+                    style = PixelTypography.cardSubtitle(),
                     minLines = 1,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier =
-                        Modifier
-                            .wrapContentHeight(align = Alignment.CenterVertically),
                 )
             }
         }
@@ -1204,12 +1297,16 @@ fun ItemTrackChart(
     position: Int?,
     widthDp: Dp,
 ) {
-    Box(
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
         modifier =
             Modifier
-                .wrapContentSize()
+                .width((widthDp - 8.dp).coerceAtLeast(220.dp))
+                .padding(vertical = 3.dp, horizontal = 4.dp)
                 .focusable(true)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .pixelClickable(pressedScale = 0.96f, hoveredScale = 1.015f) {
                     onClick()
                 },
@@ -1217,27 +1314,15 @@ fun ItemTrackChart(
         Row(
             modifier =
                 Modifier
-                    .width(widthDp)
-                    .padding(10.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Crossfade(targetState = position != null, label = "Chart Track Position") {
-                if (it) {
-                    Row {
-                        Text(
-                            text = position.toString(),
-                            style = typo().titleLarge,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            modifier =
-                                Modifier
-                                    .width(40.dp)
-                                    .wrapContentHeight(align = Alignment.CenterVertically)
-                                    .align(Alignment.CenterVertically),
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                    }
-                }
+            if (position != null) {
+                PixelRankPill(
+                    rank = position,
+                    modifier = Modifier.padding(end = 10.dp),
+                )
             }
             val thumb = data.thumbnails?.lastOrNull()?.url
             AsyncImage(
@@ -1257,25 +1342,25 @@ fun ItemTrackChart(
                 modifier =
                     Modifier
                         .align(Alignment.CenterVertically)
-                        .size(50.dp)
+                        .size(48.dp)
                         .clip(
                             RoundedCornerShape(12.dp),
                         ).border(
                             1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
                             RoundedCornerShape(12.dp),
                         ),
             )
             Column(
                 Modifier
-                    .padding(
-                        start = 20.dp,
-                    ).align(Alignment.CenterVertically),
-                verticalArrangement = Arrangement.SpaceEvenly,
+                    .padding(start = 12.dp)
+                    .weight(1f)
+                    .align(Alignment.CenterVertically),
+                verticalArrangement = Arrangement.Center,
             ) {
                 Text(
                     text = data.title,
-                    style = typo().titleSmall,
+                    style = PixelTypography.cardTitle(),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -1283,14 +1368,12 @@ fun ItemTrackChart(
                         Modifier
                             .fillMaxWidth()
                             .wrapContentHeight(align = Alignment.CenterVertically)
-                            .padding(
-                                bottom = 3.dp,
-                            ),
+                            .padding(bottom = 2.dp),
                 )
 
                 Text(
                     text = data.artists.toListName().connectArtists(),
-                    style = typo().bodySmall,
+                    style = PixelTypography.cardSubtitle(),
                     minLines = 1,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1310,30 +1393,24 @@ fun MoodAndGenresContentItem(
     navController: NavController,
     homeViewModel: HomeViewModel = koinViewModel(),
 ) {
-    Column(
-        modifier = Modifier.wrapContentHeight(align = Alignment.CenterVertically, unbounded = true),
+    val header =
+        when (data) {
+            is ItemsPlaylist -> data.header
+            is Item -> data.header
+            else -> ""
+        }
+    PixelExpressiveSurfaceCard(
+        modifier = Modifier.padding(horizontal = 14.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 10.dp),
     ) {
-        Text(
-            text =
-                when (data) {
-                    is ItemsPlaylist -> (data).header
-                    is Item -> (data).header
-                    else -> ""
-                },
-            style = typo().titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier =
-                Modifier
-                    .padding(top = 8.dp)
-                    .padding(
-                        horizontal = 15.dp,
-                    ).fillMaxWidth(),
-        )
+        if (header.isNotBlank()) {
+            PixelSectionHeader(
+                title = header,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp),
+            )
+        }
         LazyRow(
-            modifier =
-                Modifier.padding(
-                    10.dp,
-                ),
+            contentPadding = PaddingValues(horizontal = 6.dp),
         ) {
             val itemList =
                 when (data) {

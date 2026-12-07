@@ -11,10 +11,9 @@ import com.manikandan.common.MERGING_DATA_TYPE
 import com.manikandan.domain.manager.DataStoreManager
 import com.manikandan.logger.Logger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
 @UnstableApi
 internal class MergingMediaSourceFactory(
@@ -26,7 +25,7 @@ internal class MergingMediaSourceFactory(
     private var watchVideoCached: Boolean? = null
 
     init {
-        coroutineScope.launch {
+        coroutineScope.launch(Dispatchers.IO) {
             dataStoreManager.watchVideoInsteadOfPlayingAudio
                 .distinctUntilChanged()
                 .collect { value ->
@@ -49,10 +48,7 @@ internal class MergingMediaSourceFactory(
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         Logger.w("Merging Media Source", mediaItem.mediaMetadata.description.toString())
-        val getVideo =
-            watchVideoCached
-                ?: (runCatching { runBlocking { dataStoreManager.watchVideoInsteadOfPlayingAudio.first() } == DataStoreManager.Values.TRUE }
-                    .getOrDefault(false))
+        val getVideo = watchVideoCached ?: false
         Logger.w("Merging Media Source", getVideo.toString())
         if (mediaItem.mediaMetadata.description == MERGING_DATA_TYPE.VIDEO && getVideo) {
             val videoItem =

@@ -3,6 +3,32 @@ package org.pulsemusic.lyrics.parser
 import com.manikandan.domain.extension.decodeHtmlEntities
 import org.pulsemusic.lyrics.domain.Lyrics
 
+private fun parseLrcOffsetMs(lines: List<String>): Long {
+    val offsetRegex = Regex("""\[offset:\s*([+-]?\d+)\s*\]""", RegexOption.IGNORE_CASE)
+    for (line in lines) {
+        val match = offsetRegex.find(line.trim())
+        if (match != null) {
+            return match.groupValues[1].toLongOrNull() ?: 0L
+        }
+    }
+    return 0L
+}
+
+private fun shiftRichSyncWordTimestamps(content: String, lrcOffsetMs: Long): String {
+    if (lrcOffsetMs == 0L) return content
+    val wordTsRegex = Regex("""<(\d{1,2}):(\d{2})[.:](\d{2,3})>""")
+    return wordTsRegex.replace(content) { match ->
+        val min = match.groupValues[1].toLongOrNull() ?: 0L
+        val sec = match.groupValues[2].toLongOrNull() ?: 0L
+        val fracStr = match.groupValues[3]
+        val fracMs = if (fracStr.length == 3) fracStr.toLongOrNull() ?: 0L else (fracStr.toLongOrNull() ?: 0L) * 10L
+        val rawMs = min * 60_000L + sec * 1000L + fracMs
+        // Per LRC specification: positive [offset:+N] makes lyrics appear N ms earlier (subtract N ms).
+        val shifted = (rawMs - lrcOffsetMs).coerceAtLeast(0L)
+        "<${formatMsToLrc(shifted)}>"
+    }
+}
+
 fun parseSyncedLyrics(data: String): Lyrics {
     if (data.isBlank()) {
         return Lyrics(
@@ -15,13 +41,14 @@ fun parseSyncedLyrics(data: String): Lyrics {
     }
     val timestampRegex = Regex("\\[(\\d{1,2}):(\\d{2})[.:](\\d{2,3})\\]")
     val lines = data.lines()
+    val lrcOffsetMs = parseLrcOffsetMs(lines)
     val linesLyrics = ArrayList<Lyrics.LyricsX.Line>()
     lines.forEach { line ->
         val trimmed = line.trim()
-        if (trimmed.startsWith("[ti:") || trimmed.startsWith("[ar:") ||
-            trimmed.startsWith("[al:") || trimmed.startsWith("[by:") ||
-            trimmed.startsWith("[offset:") || trimmed.startsWith("[re:") ||
-            trimmed.startsWith("[ve:") || trimmed.startsWith("[length:")
+        if (trimmed.startsWith("[ti:", ignoreCase = true) || trimmed.startsWith("[ar:", ignoreCase = true) ||
+            trimmed.startsWith("[al:", ignoreCase = true) || trimmed.startsWith("[by:", ignoreCase = true) ||
+            trimmed.startsWith("[offset:", ignoreCase = true) || trimmed.startsWith("[re:", ignoreCase = true) ||
+            trimmed.startsWith("[ve:", ignoreCase = true) || trimmed.startsWith("[length:", ignoreCase = true)
         ) {
             return@forEach
         }
@@ -29,7 +56,7 @@ fun parseSyncedLyrics(data: String): Lyrics {
         if (matches.isNotEmpty()) {
             val rawContent = timestampRegex.replace(trimmed, "").trim()
             val content = if (rawContent.isBlank()) "♫" else rawContent
-            val decoded = decodeHtmlEntities(content)
+            val decoded = shiftRichSyncWordTimestamps(decodeHtmlEntities(content), lrcOffsetMs)
             for (match in matches) {
                 val minutes = match.groupValues[1].toLongOrNull() ?: 0L
                 val seconds = match.groupValues[2].toLongOrNull() ?: 0L
@@ -39,7 +66,7 @@ fun parseSyncedLyrics(data: String): Lyrics {
                 } else {
                     milliStr.toLongOrNull() ?: 0L
                 }
-                val timeInMillis = minutes * 60_000L + seconds * 1000L + milliseconds
+                val timeInMillis = (minutes * 60_000L + seconds * 1000L + milliseconds - lrcOffsetMs).coerceAtLeast(0L)
                 linesLyrics.add(
                     Lyrics.LyricsX.Line(
                         endTimeMs = "0",
@@ -89,16 +116,11 @@ fun parseRichSyncLyrics(data: String): Lyrics {
 
     // Handle different line separators (Unix \n, Windows \r\n, Mac \r)
     val lines = unescapedData.lines()
-    // Skip offset line if present (starts with [offset:)
+    val lrcOffsetMs = parseLrcOffsetMs(lines)
     val lyricsLines =
         lines.filter { line ->
-            line.isNotBlank() && !line.trim().startsWith("[offset:")
+            line.isNotBlank() && !line.trim().startsWith("[offset:", ignoreCase = true)
         }
-
-    println("[parseRichSyncLyrics] Total lines: ${lines.size}, Filtered lines: ${lyricsLines.size}")
-    if (lyricsLines.isNotEmpty()) {
-        println("[parseRichSyncLyrics] First line sample: ${lyricsLines.first()}")
-    }
 
     // Regex to match [MM:SS.mm] or [MM:SS:mm] format (flexible with 1-2 digits for minutes)
     val regex = Regex("\\[(\\d{1,2}):(\\d{2})[.:](\\d{2,3})\\](.+)")
@@ -119,14 +141,17 @@ fun parseRichSyncLyrics(data: String): Lyrics {
             // If centiseconds has 3 digits (milliseconds), use directly
             // If 2 digits (centiseconds), multiply by 10
             val millisPart = if (matchResult.groupValues[3].length == 3) centiseconds else centiseconds * 10
-            val timeInMillis = minutes * 60_000L + seconds * 1000L + millisPart
+            val timeInMillis = (minutes * 60_000L + seconds * 1000L + millisPart - lrcOffsetMs).coerceAtLeast(0L)
 
             // Keep the rich sync content as-is (with <MM:SS.mm> word format)
             val content =
-                matchResult.groupValues[4]
-                    .trimStart()
-                    .replace(voiceMarkerRegex, "")
-                    .trimStart()
+                shiftRichSyncWordTimestamps(
+                    matchResult.groupValues[4]
+                        .trimStart()
+                        .replace(voiceMarkerRegex, "")
+                        .trimStart(),
+                    lrcOffsetMs,
+                )
 
             if (content.isNotBlank()) {
                 linesLyrics.add(

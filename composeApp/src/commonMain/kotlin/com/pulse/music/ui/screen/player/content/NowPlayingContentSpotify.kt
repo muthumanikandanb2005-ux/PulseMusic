@@ -73,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +81,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -1014,7 +1016,7 @@ fun NowPlayingContentSpotify(
                                         state = state,
                                         actions = actions,
                                     )
-                                    if (getPlatform() == Platform.Android) {
+                                    if (getPlatform() != Platform.Desktop) {
                                         SpotifyPlaybackControls(
                                             state = state,
                                             actions = actions,
@@ -1519,7 +1521,7 @@ fun NowPlayingContentSpotify(
                                         text =
                                             stringResource(
                                                 Res.string.view_count,
-                                                "%,d".format(state.screenData.songInfoData?.viewCount),
+                                                com.pulse.music.extension.formatCountWithCommas(state.screenData.songInfoData?.viewCount),
                                             ),
                                         style = typo().labelMedium,
                                         color = Color.White,
@@ -1682,8 +1684,15 @@ fun NowPlayingContentSpotify(
                                 .wrapContentSize(Alignment.Center)
                                 .align(Alignment.BottomCenter),
                     ) {
+                        val toolbarTimeline by state.timelineFlow.collectAsStateWithLifecycle()
                         LinearProgressIndicator(
-                            progress = { state.timelineState.current.toFloat() / state.timelineState.total },
+                            progress = {
+                                if (toolbarTimeline.total > 0L) {
+                                    (toolbarTimeline.current.toFloat() / toolbarTimeline.total.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                            },
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
@@ -1900,6 +1909,22 @@ internal fun ColumnScope.SpotifyPlaybackControls(
     actions: NowPlayingContentActions,
     sliderModifier: Modifier = Modifier,
 ) {
+    val timeline by state.timelineFlow.collectAsStateWithLifecycle()
+    var isSliding by remember { mutableStateOf(false) }
+    var dragPercent by remember { mutableFloatStateOf(state.sliderValue) }
+    val displayFraction = if (isSliding) {
+        (dragPercent / 100f).coerceIn(0f, 1f)
+    } else if (timeline.total > 0L) {
+        (timeline.current.toFloat() / timeline.total.toFloat()).coerceIn(0f, 1f)
+    } else {
+        (state.sliderValue / 100f).coerceIn(0f, 1f)
+    }
+    val currentDisplayMs = if (isSliding && timeline.total > 0L) {
+        (timeline.total * (dragPercent / 100f)).roundToLong()
+    } else {
+        timeline.current
+    }
+
     // Real Slider
     Box(
         Modifier
@@ -1915,7 +1940,7 @@ internal fun ColumnScope.SpotifyPlaybackControls(
                     .height(24.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Crossfade(state.timelineState.loading) {
+            Crossfade(timeline.loading) {
                 if (it) {
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                         LinearProgressIndicator(
@@ -1936,7 +1961,7 @@ internal fun ColumnScope.SpotifyPlaybackControls(
                 } else {
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                         LinearProgressIndicator(
-                            progress = { state.timelineState.bufferedPercent.toFloat() / 100 },
+                            progress = { timeline.bufferedPercent.toFloat() / 100 },
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
@@ -1960,21 +1985,15 @@ internal fun ColumnScope.SpotifyPlaybackControls(
         }
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
             Slider(
-                // material3 1.5.0-alpha25 keeps a
-                // binary-compatibility overload of Slider that
-                // accepts valueRange and then forwards without
-                // it, so the slider silently runs on the
-                // default 0f..1f and anything larger is clamped
-                // to a full track. Hand it a fraction instead;
-                // sliderValue stays on the 0..100 scale that
-                // UIEvent.UpdateProgress and the time labels
-                // are built around.
-                value = state.sliderValue / 100f,
+                value = displayFraction,
                 onValueChangeFinished = {
+                    isSliding = false
                     actions.onSliderChangeFinished()
                 },
                 onValueChange = {
-                    actions.onSliderChange(it * 100f)
+                    isSliding = true
+                    dragPercent = it * 100f
+                    actions.onSliderChange(dragPercent)
                 },
                 modifier =
                     Modifier
@@ -2034,7 +2053,7 @@ internal fun ColumnScope.SpotifyPlaybackControls(
             .padding(horizontal = 20.dp),
     ) {
         Text(
-            text = formatDuration((state.timelineState.total * (state.sliderValue / 100f)).roundToLong()),
+            text = formatDuration(currentDisplayMs),
             style = typo().bodyMedium,
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Left,
@@ -2042,12 +2061,12 @@ internal fun ColumnScope.SpotifyPlaybackControls(
         AnimatedVisibility(
             enter = fadeIn(),
             exit = fadeOut(),
-            visible = state.timelineState.isCrossfading,
+            visible = timeline.isCrossfading,
         ) {
             SpotifyCrossfadingLabel(modifier = Modifier.weight(1f))
         }
         Text(
-            text = formatDuration(state.timelineState.total),
+            text = formatDuration(timeline.total),
             style = typo().bodyMedium,
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Right,

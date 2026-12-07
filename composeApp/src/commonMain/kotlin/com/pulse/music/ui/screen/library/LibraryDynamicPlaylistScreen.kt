@@ -1,6 +1,7 @@
 ﻿package com.pulse.music.ui.screen.library
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -146,9 +147,11 @@ fun LibraryDynamicPlaylistScreen(
     var tempTopTracks by remember { mutableStateOf(analyticsUIState.topTracks.data ?: emptyList()) }
     var tempTopArtists by remember { mutableStateOf(analyticsUIState.topArtists.data ?: emptyList()) }
     var tempTopAlbums by remember { mutableStateOf(analyticsUIState.topAlbums.data ?: emptyList()) }
+    val enableHeaderBlur = com.pulse.music.getPlatform() != com.pulse.music.Platform.Android && !com.pulse.music.ui.theme.LocalHighPerformanceMode.current
+    val yourTopTracksLabel = stringResource(Res.string.your_top_tracks)
     val hazeState =
         rememberHazeState(
-            blurEnabled = true,
+            blurEnabled = enableHeaderBlur,
         )
 
     // The other lists are observed from the database and are already loaded by the time this
@@ -187,7 +190,7 @@ fun LibraryDynamicPlaylistScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.hazeSource(hazeState),
+        modifier = if (enableHeaderBlur) Modifier.hazeSource(hazeState) else Modifier,
         contentPadding = innerPadding,
     ) {
         item {
@@ -318,7 +321,7 @@ fun LibraryDynamicPlaylistScreen(
                                             listTracks = targetList.toArrayListTrack(),
                                             firstPlayedTrack = playTrack.toTrack(),
                                             playlistId = null,
-                                            playlistName = getStringBlocking(Res.string.your_top_tracks),
+                                            playlistName = yourTopTracksLabel,
                                             playlistType = PlaylistType.RADIO,
                                             continuation = null,
                                         ),
@@ -556,7 +559,7 @@ fun LibraryDynamicPlaylistScreen(
                                             listTracks = data.map { it.second }.toArrayListTrack(),
                                             firstPlayedTrack = first.toTrack(),
                                             playlistId = null,
-                                            playlistName = getStringBlocking(Res.string.your_top_tracks),
+                                            playlistName = yourTopTracksLabel,
                                             playlistType = PlaylistType.RADIO,
                                             continuation = null,
                                         ),
@@ -587,7 +590,7 @@ fun LibraryDynamicPlaylistScreen(
                                             listTracks = shuffled.map { it.second }.toArrayListTrack(),
                                             firstPlayedTrack = first.toTrack(),
                                             playlistId = null,
-                                            playlistName = getStringBlocking(Res.string.your_top_tracks),
+                                            playlistName = yourTopTracksLabel,
                                             playlistType = PlaylistType.RADIO,
                                             continuation = null,
                                         ),
@@ -616,10 +619,13 @@ fun LibraryDynamicPlaylistScreen(
                     }
                 },
                 modifier =
-                    Modifier
-                        .hazeEffect(hazeState, style = HazeMaterials.ultraThin()) {
+                    if (enableHeaderBlur) {
+                        Modifier.hazeEffect(hazeState, style = HazeMaterials.ultraThin()) {
                             blurEnabled = true
-                        },
+                        }
+                    } else {
+                        Modifier.background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f))
+                    },
                 colors =
                     TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,

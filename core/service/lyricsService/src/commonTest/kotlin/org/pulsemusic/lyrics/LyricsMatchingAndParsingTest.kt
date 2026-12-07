@@ -1,5 +1,6 @@
 package org.pulsemusic.lyrics
 
+import org.pulsemusic.lyrics.parser.parseRichSyncLyrics
 import org.pulsemusic.lyrics.parser.parseSyncedLyrics
 import org.pulsemusic.lyrics.parser.parseUnsyncedLyrics
 import kotlin.test.Test
@@ -79,5 +80,30 @@ class LyricsMatchingAndParsingTest {
         assertTrue(client.isArtistMatch("Taylor Swift feat. Post Malone", "Taylor Swift"), "Featured artist should match")
         assertFalse(client.isArtistMatch("The Kid LAROI", "Rihanna"), "Unrelated artists should not match")
         assertFalse(client.isArtistMatch("Coldplay", "Radiohead"), "Unrelated artists should not match")
+    }
+
+    @Test
+    fun testLrcOffsetAppliedToSyncedAndRichSyncLyrics() {
+        val synced =
+            """
+            [offset:+500]
+            [00:10.50]Earlier line
+            [00:12.00]Second line
+            """.trimIndent()
+        val syncedResult = parseSyncedLyrics(synced).lyrics?.lines.orEmpty()
+        assertEquals(2, syncedResult.size)
+        assertEquals("10000", syncedResult[0].startTimeMs)
+        assertEquals("11500", syncedResult[1].startTimeMs)
+
+        val rich =
+            """
+            [offset:-300]
+            [00:10.20]<00:10.20>Hello <00:10.70>world
+            """.trimIndent()
+        val richResult = parseRichSyncLyrics(rich).lyrics?.lines.orEmpty()
+        assertEquals(1, richResult.size)
+        assertEquals("10500", richResult[0].startTimeMs)
+        assertTrue(richResult[0].words?.contains("<00:10.50>Hello") == true, "Word timestamp should shift +300ms")
+        assertTrue(richResult[0].words?.contains("<00:11.00>world") == true, "Second word timestamp should shift +300ms")
     }
 }

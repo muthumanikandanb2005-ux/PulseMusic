@@ -85,7 +85,6 @@ import com.pulse.music.extension.animateScrollAndCentralizeItem
 import com.pulse.music.extension.getScreenSizeInfo
 import com.pulse.music.extension.parseRichSyncWords
 import com.pulse.music.extension.toGraphemeClusters
-import com.pulse.music.ui.theme.LocalIsPearlLavenderTheme
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.NowPlayingScreenData
 import com.pulse.music.viewModel.SharedViewModel
@@ -100,11 +99,9 @@ import kotlin.math.max
 
 private const val TAG = "LyricsView"
 
-// The interval the player publishes its position on, on BOTH platforms (MediaServiceHandlerImpl
-// and JvmMediaPlayerHandlerImpl both tick on `tickIntervalMs`). It is the ceiling on how far the interpolated
-// playhead below is allowed to run ahead of the last real tick, so a stalled tick — paused
-// playback, a wedged player — can never drift further than the granularity we already live with.
-private const val PLAYHEAD_TICK_MS = 45L
+// Both Android (MediaServiceHandlerImpl) and Desktop (JvmMediaPlayerHandlerImpl) now publish at 33ms.
+// Ceiling above two tick intervals prevents any stall or freeze between player ticks.
+private const val PLAYHEAD_TICK_MS = 90L
 
 // A rich-synced line followed by a silence at least this long gets a row of dots standing in for
 // the instrumental, the way Apple Music marks one. Rich sync only: it is the one format that knows
@@ -455,10 +452,10 @@ fun LyricsView(
     // the three player styles) want the user's one choice, so making them each thread it through
     // Read here rather than taken as a parameter: all four call sites want the user's one choice.
     val lyricsStyle by dataStoreManager.lyricsStyle.collectAsStateWithLifecycle(DataStoreManager.LYRICS_STYLE_APPLE_MUSIC)
+    val blurLyricsPref by dataStoreManager.getString("blur_lyrics").collectAsStateWithLifecycle(initialValue = "true")
+    val isBlurLyricsEnabled = blurLyricsPref != "false"
     val isPulseNeonStyle = lyricsStyle == DataStoreManager.LYRICS_STYLE_PULSE_NEON
     val appleStyle = lyricsStyle == DataStoreManager.LYRICS_STYLE_APPLE_MUSIC
-    val isLavender = LocalIsPearlLavenderTheme.current
-    val isDark = isSystemInDarkTheme()
 
     // Read here for the same reason the style is: all four call sites want the user's one choice,
     // so threading it through each of them would be four copies of the same lookup. The stored
@@ -644,12 +641,14 @@ fun LyricsView(
                                         romanizedWords = romanizedWords,
                                         currentTimeMs = if (index == currentLineIndex) current.current - lyricsOffsetMs else 0L,
                                         isCurrent = index == currentLineIndex,
+                                        externalPlayhead = linePlayhead,
+                                        lyricsOffsetMs = lyricsOffsetMs,
                                         customFontSize = if (isPulseNeonStyle) 26.sp else if (appleStyle) AppleMusicLyricFontSize else null,
                                         glow = if (appleStyle && index == currentLineIndex) {
                                             AppleMusicActiveLineGlow
                                         } else null,
-                                        pendingColorOverride = if (isLavender) (if (isDark) Color(0xFFC4B6D8) else Color(0xFF7D6E9A)) else if (isPulseNeonStyle) Color.White.copy(alpha = 0.35f) else if (appleStyle) AppleMusicPendingWordColor else null,
-                                        translatedColorOverride = if (isLavender) (if (isDark) Color(0xFFA788FA) else Color(0xFF8B6FCD)) else if (isPulseNeonStyle) Color(0xFFA788FA) else if (appleStyle) AppleMusicTranslatedColor else null,
+                                        pendingColorOverride = if (isPulseNeonStyle) Color.White.copy(alpha = 0.35f) else if (appleStyle) AppleMusicPendingWordColor else null,
+                                        translatedColorOverride = if (isPulseNeonStyle) Color(0xFFF3B574) else if (appleStyle) AppleMusicTranslatedColor else null,
                                         translatedStyleOverride =
                                             if (appleStyle) {
                                                 typo().bodyMedium.copy(
@@ -819,7 +818,7 @@ fun LyricsView(
                                         .fillMaxWidth()
                                         .appleMusicLyricFocus(
                                             distanceFromCurrent,
-                                            blurEnabled = !isDragging,
+                                            blurEnabled = isBlurLyricsEnabled && !isDragging,
                                             hasActiveLine = currentLineIndex >= 0,
                                             allLinesCurrent = allLinesCurrent,
                                         ),
@@ -830,14 +829,14 @@ fun LyricsView(
                             }
                         }
                     } else {
-                        // Progressive lyrics depth-of-field blur for all players so inactive lines blur smoothly
+                        // Progressive depth-of-field blur runs for all styles when Blur Unfocused Lyrics is enabled (never while dragging).
                         Box(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
                                     .appleMusicLyricFocus(
                                         distanceFromCurrent,
-                                        blurEnabled = !isDragging,
+                                        blurEnabled = isBlurLyricsEnabled && !isDragging,
                                         hasActiveLine = currentLineIndex >= 0,
                                         allLinesCurrent = allLinesCurrent,
                                     ),
@@ -883,24 +882,10 @@ fun LyricsLineItem(
     romanizedWords: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    val isLavender = LocalIsPearlLavenderTheme.current
-    val isDark = isSystemInDarkTheme()
-
-    val activeColor = if (isLavender) {
-        if (isDark) Color.White else Color(0xFF6B5B8F)
-    } else Color.White
-
-    val inactiveColor = if (isLavender) {
-        if (isDark) Color(0xFFC4B6D8) else Color(0xFF7D6E9A)
-    } else DimOriginalColor
-
-    val translatedColorActive = if (isLavender) {
-        if (isDark) Color(0xFFA788FA) else Color(0xFF8B6FCD)
-    } else Color.Yellow
-    
-    val translatedColorInactive = if (isLavender) {
-        if (isDark) Color(0xFFC4B6D8) else Color(0xFF7D6E9A)
-    } else DimTranslatedColor
+    val activeColor = Color.White
+    val inactiveColor = DimOriginalColor
+    val translatedColorActive = Color(0xFFFDFBD4)
+    val translatedColorInactive = DimTranslatedColor
 
     // Both halves live INSIDE the Crossfade. They did not before: the large one was in here and the
     // small one sat outside behind a plain `if`, so the small one was removed the instant the state
@@ -954,24 +939,10 @@ fun PulseNeonLyricsLineItem(
     romanizedWords: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    val isLavender = LocalIsPearlLavenderTheme.current
-    val isDark = isSystemInDarkTheme()
-
-    val activeColor = if (isLavender) {
-        if (isDark) Color.White else Color(0xFF6B5B8F)
-    } else Color.White
-
-    val inactiveColor = if (isLavender) {
-        if (isDark) Color(0xFFC4B6D8) else Color(0xFF7D6E9A)
-    } else Color(0xFFCBD5E1)
-
-    val translatedColorActive = if (isLavender) {
-        if (isDark) Color(0xFFA788FA) else Color(0xFF8B6FCD)
-    } else Color(0xFFA788FA).copy(alpha = 0.85f)
-
-    val translatedColorInactive = if (isLavender) {
-        if (isDark) Color(0xFFC4B6D8) else Color(0xFF7D6E9A)
-    } else Color(0xFF94A3B8).copy(alpha = 0.35f)
+    val activeColor = Color.White
+    val inactiveColor = Color(0xFFDDD5C7)
+    val translatedColorActive = Color(0xFFF3B574).copy(alpha = 0.90f)
+    val translatedColorInactive = Color(0xFFBDAE95).copy(alpha = 0.45f)
 
     val scale by animateFloatAsState(
         targetValue = if (isCurrent) 1.02f else 0.98f,
@@ -1067,22 +1038,33 @@ private fun rememberSmoothPlayhead(
 ): State<Long> {
     val playhead = remember { mutableLongStateOf(rawMs) }
     LaunchedEffect(rawMs, enabled) {
-        playhead.longValue = rawMs
         if (!enabled) {
+            playhead.longValue = rawMs
             return@LaunchedEffect
         }
-        // Capture when this tick arrived on this coroutine so the very first frame already
-        // advances by real wall-clock elapsed time since the tick arrived (zero frame phase lag).
+        // Keep forward continuity on natural playback ticks without snapping backward if frame
+        // interpolation ran slightly ahead; snap immediately on seeks or track resets (> 250ms jump).
+        val delta = rawMs - playhead.longValue
+        if (delta < -160L || delta > 250L) {
+            playhead.longValue = rawMs
+        } else if (delta > 0L) {
+            playhead.longValue = maxOf(playhead.longValue, rawMs)
+        }
+        val seededStart = playhead.longValue
         var baseNanos = -1L
-        var tickOffsetNs = 0L
+        // Compensate ~1 display frame (16ms) for Flow + Compose dispatch latency.
+        val tickOffsetNs = 16_000_000L
         while (true) {
             withFrameNanos { frameNanos ->
                 if (baseNanos < 0L) {
                     baseNanos = frameNanos
-                    tickOffsetNs = 8_000_000L // ~half frame compensation for IPC/flow dispatch
                 }
                 val elapsedMs = ((frameNanos - baseNanos) + tickOffsetNs) / 1_000_000L
-                playhead.longValue = rawMs + elapsedMs.coerceIn(0L, PLAYHEAD_TICK_MS)
+                val ceilingMs = rawMs + PLAYHEAD_TICK_MS
+                val targetMs = (seededStart + elapsedMs).coerceAtMost(ceilingMs)
+                if (targetMs > playhead.longValue) {
+                    playhead.longValue = targetMs
+                }
             }
         }
     }
@@ -1118,9 +1100,19 @@ fun RichSyncLyricsLineItem(
     // Apple Music passes real spacing because its lines are large enough to wrap often, and
     // FlowRow ignores the lineHeight that spaces the non-wrapped renderer's lines.
     wrappedLineSpacing: Dp = 0.dp,
+    externalPlayhead: State<Long>? = null,
+    lyricsOffsetMs: Int = 0,
     modifier: Modifier = Modifier,
 ) {
-    val playhead = rememberSmoothPlayhead(currentTimeMs, enabled = isCurrent)
+    val localPlayhead = if (externalPlayhead == null) rememberSmoothPlayhead(currentTimeMs, enabled = isCurrent) else null
+    val playhead =
+        remember(externalPlayhead, localPlayhead, lyricsOffsetMs) {
+            if (externalPlayhead != null) {
+                derivedStateOf { externalPlayhead.value - lyricsOffsetMs }
+            } else {
+                localPlayhead!!
+            }
+        }
 
     // Remembered on the LINE rather than on the clock. The previous `remember(currentTimeMs, …)`
     // rebuilt this derived state on every tick, which gave away the one thing derivedStateOf is

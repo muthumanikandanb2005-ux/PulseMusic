@@ -287,8 +287,8 @@ fun SongFullWidthItems(
                                         .diskCachePolicy(CachePolicy.ENABLED)
                                         .diskCacheKey(thumb)
                                         .memoryCachePolicy(CachePolicy.ENABLED)
-                                        .memoryCacheKey(thumb)
-                                        .size(coil3.size.Size.ORIGINAL)
+                                        .memoryCacheKey(thumb?.let { "$it#thumb" })
+                                        .size(192, 192)
                                         .crossfade(false)
                                         .build(),
                                 placeholder = rememberHolderPainter(),
@@ -298,7 +298,7 @@ fun SongFullWidthItems(
                                 modifier =
                                     Modifier
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(4.dp)),
+                                        .clip(RoundedCornerShape(12.dp)),
                             )
                         } else {
                             Text(
@@ -461,7 +461,7 @@ fun SuggestItems(
                                 Modifier
                                     .wrapContentHeight()
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(4.dp)),
+                                    .clip(RoundedCornerShape(10.dp)),
                         )
                     }
                 }
@@ -617,7 +617,7 @@ fun PlaylistFullWidthItems(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(4.dp)),
+                            .clip(RoundedCornerShape(12.dp)),
                 )
             }
             Column(

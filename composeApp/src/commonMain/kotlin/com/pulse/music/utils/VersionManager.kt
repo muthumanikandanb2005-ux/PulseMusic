@@ -11,12 +11,12 @@ object VersionManager {
                 try {
                     BuildKonfig.versionName
                 } catch (_: Exception) {
-                    String()
+                    ""
                 }
         }
     }
 
-    fun getVersionName(): String = removeDevSuffix(versionName ?: String())
+    fun getVersionName(): String = removeDevSuffix(versionName ?: "")
 
     fun getVersionCode(): Int = try {
         BuildKonfig.versionCode

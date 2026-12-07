@@ -876,7 +876,7 @@ internal fun AppleMusicBottomCluster(
 ) {
     val localDensity = LocalDensity.current
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp)) {
-        if (getPlatform() == Platform.Android) {
+        if (getPlatform() != Platform.Desktop) {
             AppleMusicPlaybackControls(state = state, actions = actions, typography = typography)
             Spacer(modifier = Modifier.height(14.dp))
             if (!state.hideVolumeBar) {

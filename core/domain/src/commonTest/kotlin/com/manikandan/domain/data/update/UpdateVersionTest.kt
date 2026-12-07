@@ -82,6 +82,24 @@ class UpdateVersionTest {
     }
 
     @Test
+    fun testGetMacDmgAssetByArch() {
+        val assets = listOf(
+            UpdateAsset(name = "PulseMusic-macOS-arm64.dmg", downloadUrl = "https://example.com/mac-arm64.dmg", size = 1000L),
+            UpdateAsset(name = "PulseMusic-macOS-x64.dmg", downloadUrl = "https://example.com/mac-x64.dmg", size = 1200L),
+        )
+        val update = UpdateData(
+            tagName = "v4.2.10",
+            releaseTime = "2026-12-01T12:00:00Z",
+            body = "Changelog",
+            assets = assets,
+        )
+
+        assertEquals("PulseMusic-macOS-arm64.dmg", update.getMacDmgAsset("aarch64")?.name)
+        assertEquals("PulseMusic-macOS-arm64.dmg", update.getMacDmgAsset("arm64")?.name)
+        assertEquals("PulseMusic-macOS-x64.dmg", update.getMacDmgAsset("x86_64")?.name)
+    }
+
+    @Test
     fun testGetAndroidApkAssetFallback() {
         val assets = listOf(
             UpdateAsset(name = "PulseMusic-Universal.apk", downloadUrl = "https://example.com/universal.apk", size = 2000L),

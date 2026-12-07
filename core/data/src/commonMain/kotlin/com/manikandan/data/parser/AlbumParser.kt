@@ -31,15 +31,7 @@ internal fun parseAlbumData(data: AlbumPage): AlbumBrowse {
                             name = artistItem.name,
                         )
                     },
-                duration =
-                    if (songItem.duration != null) {
-                        "%02d:%02d".format(
-                            (songItem.duration ?: 0) / 60,
-                            (songItem.duration ?: 0) % 60,
-                        )
-                    } else {
-                        ""
-                    },
+                duration = formatDurationMmSs(songItem.duration),
                 durationSeconds = songItem.duration ?: 0,
                 isAvailable = false,
                 isExplicit = songItem.explicit,

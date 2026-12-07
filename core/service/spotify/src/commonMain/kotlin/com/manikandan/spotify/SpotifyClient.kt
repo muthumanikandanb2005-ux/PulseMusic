@@ -317,6 +317,31 @@ class SpotifyClient {
             parameter("limit", limit)
         }
 
+    suspend fun getSpotifyTopArtists(token: String, limit: Int = 20) =
+        spotifyClient.get("https://api.spotify.com/v1/me/top/artists") {
+            userAgent(MODERN_CHROME_UA)
+            header(HttpHeaders.Authorization, "Bearer $token")
+            parameter("time_range", "short_term")
+            parameter("limit", limit)
+        }
+
+    suspend fun getSpotifyFollowedArtists(token: String, limit: Int = 20) =
+        spotifyClient.get("https://api.spotify.com/v1/me/following") {
+            userAgent(MODERN_CHROME_UA)
+            header(HttpHeaders.Authorization, "Bearer $token")
+            parameter("type", "artist")
+            parameter("limit", limit)
+        }
+
+    suspend fun searchSpotifyArtistsApi(token: String, query: String, limit: Int = 20) =
+        spotifyClient.get("https://api.spotify.com/v1/search") {
+            userAgent(MODERN_CHROME_UA)
+            header(HttpHeaders.Authorization, "Bearer $token")
+            parameter("q", query)
+            parameter("type", "artist")
+            parameter("limit", limit)
+        }
+
     suspend fun getSpotifySavedTracks(token: String, limit: Int = 50, offset: Int = 0) =
         spotifyClient.get("https://api.spotify.com/v1/me/tracks") {
             userAgent(MODERN_CHROME_UA)

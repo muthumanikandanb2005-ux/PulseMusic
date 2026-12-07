@@ -28,36 +28,49 @@ import org.koin.compose.koinInject
  * screen that shows the icon, and the only thing needed is one boolean off a StateFlow.
  */
 @Composable
-fun ListenTogetherIconButton(onClick: () -> Unit) {
+fun ListenTogetherIconButton(
+    useTonalContainer: Boolean = false,
+    onClick: () -> Unit,
+) {
     val repository = koinInject<ListenTogetherRepository>()
     val room by repository.room.collectAsStateWithLifecycle()
 
-    Box {
-        RippleIconButton(
-            imageVector = PulseIcons.Groups,
-            tint = MaterialTheme.colorScheme.onBackground,
+    ListenTogetherBadgeButton(
+        inRoom = room.inRoom,
+        useTonalContainer = useTonalContainer,
+        onClick = onClick,
+    )
+}
+
+@Composable
+fun ListenTogetherBadgeButton(
+    inRoom: Boolean,
+    useTonalContainer: Boolean = false,
+    onClick: () -> Unit,
+) {
+    if (useTonalContainer) {
+        PixelTonalIconButton(
+            icon = PulseIcons.Groups,
+            contentDescription = "Listen Together",
+            containerColor =
+                if (inRoom) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f)
+                },
+            contentColor =
+                if (inRoom) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
             onClick = onClick,
         )
-        if (room.inRoom) {
-            // A ring of page colour around the dot: without it the dot merges into the icon's own
-            // dark shapes and stops reading as a badge.
-            Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 8.dp, bottom = 8.dp)
-                        .size(11.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.background),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error),
-                )
-            }
-        }
+    } else {
+        RippleIconButton(
+            imageVector = PulseIcons.Groups,
+            tint = if (inRoom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+            onClick = onClick,
+        )
     }
 }

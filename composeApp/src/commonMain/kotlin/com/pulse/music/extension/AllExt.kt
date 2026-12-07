@@ -33,13 +33,6 @@ import pulsemusic.composeapp.generated.resources.recently
 import pulsemusic.composeapp.generated.resources.self_promotion
 import pulsemusic.composeapp.generated.resources.sponsor
 import pulsemusic.composeapp.generated.resources.title
-import java.io.File
-import java.io.InputStream
-import java.io.OutputStream
-import java.util.Locale
-import java.util.concurrent.TimeUnit
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 import kotlin.time.ExperimentalTime
 
 fun String?.removeDuplicateWords(): String {
@@ -93,12 +86,10 @@ fun LocalDateTime.formatTimeAgo(): String {
 @Composable
 fun formatDuration(duration: Long): String {
     if (duration < 0L) return stringResource(Res.string.na_na)
-    val minutes: Long = TimeUnit.MINUTES.convert(duration, TimeUnit.MILLISECONDS)
-    val seconds: Long = (
-        TimeUnit.SECONDS.convert(duration, TimeUnit.MILLISECONDS) -
-            minutes * TimeUnit.SECONDS.convert(1, TimeUnit.MINUTES)
-    )
-    return String.format(Locale.ENGLISH, "%02d:%02d", minutes, seconds)
+    val totalSeconds = duration / 1000L
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return "${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
 }
 
 fun parseTimestampToMilliseconds(timestamp: String): Double {
@@ -110,9 +101,7 @@ fun parseTimestampToMilliseconds(timestamp: String): Double {
                     val minutes = parts[0].toDouble()
                     val seconds = parts[1].toDouble()
                     (minutes * 60 + seconds)
-                } catch (e: NumberFormatException) {
-                    // Handle parsing error
-                    e.printStackTrace()
+                } catch (_: NumberFormatException) {
                     return 0.0
                 }
             }
@@ -123,41 +112,21 @@ fun parseTimestampToMilliseconds(timestamp: String): Double {
                     val minutes = parts[1].toDouble()
                     val seconds = parts[2].toDouble()
                     (hours * 3600 + minutes * 60 + seconds)
-                } catch (e: NumberFormatException) {
-                    // Handle parsing error
-                    e.printStackTrace()
+                } catch (_: NumberFormatException) {
                     return 0.0
                 }
             }
 
             else -> {
-                // Handle incorrect format
                 return 0.0
             }
         }
     return totalSeconds * 1000
 }
 
-fun InputStream.zipInputStream(): ZipInputStream = ZipInputStream(this)
-
-fun OutputStream.zipOutputStream(): ZipOutputStream = ZipOutputStream(this)
-
 fun Long?.bytesToMB(): Long {
     val mbInBytes = 1024 * 1024
     return this?.div(mbInBytes) ?: 0L
-}
-
-fun getSizeOfFile(dir: File): Long {
-    var dirSize: Long = 0
-    if (!dir.listFiles().isNullOrEmpty()) {
-        for (f in dir.listFiles()!!) {
-            dirSize += f.length()
-            if (f.isDirectory) {
-                dirSize += getSizeOfFile(f)
-            }
-        }
-    }
-    return dirSize
 }
 
 fun ArtistBrowse.toArtistScreenData(): ArtistScreenData =

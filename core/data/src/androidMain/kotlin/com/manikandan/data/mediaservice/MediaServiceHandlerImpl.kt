@@ -112,7 +112,6 @@ import kotlinx.coroutines.flow.singleOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -239,7 +238,11 @@ internal class MediaServiceHandlerImpl(
     private var secondLoudnessEnhancer: LoudnessEnhancer? = null
     private var loudnessSessionId: Int = PlayerConstants.AUDIO_SESSION_ID_UNSET
 
+    @Volatile
     private var skipSilent = false
+
+    @Volatile
+    private var cachedKillServiceOnExit = false
 
     private var normalizeVolume = false
 
@@ -383,7 +386,22 @@ internal class MediaServiceHandlerImpl(
         getSkipSegmentsJob = Job()
         getFormatJob = Job()
         jobWatchtime = Job()
-        skipSilent = runBlocking { dataStoreManager.skipSilent.first() == TRUE }
+        backgroundScope.launch {
+            launch {
+                dataStoreManager.skipSilent.distinctUntilChanged().collect { value ->
+                    val enabled = value == TRUE
+                    skipSilent = enabled
+                    withContext(Dispatchers.Main) {
+                        runCatching { player.skipSilenceEnabled = enabled }
+                    }
+                }
+            }
+            launch {
+                dataStoreManager.killServiceOnExit.distinctUntilChanged().collect { value ->
+                    cachedKillServiceOnExit = value == TRUE
+                }
+            }
+        }
         // Collected rather than read once like the settings around it: the equalizer is adjusted
         // while music is playing, and a curve that only takes effect after a restart is useless
         // for judging what you just changed.
@@ -1086,7 +1104,7 @@ internal class MediaServiceHandlerImpl(
                 // the beginning (#2152). The position is otherwise only saved on pause /
                 // track change / release, which misses uninterrupted background playback.
                 val positionPersistIntervalMs = 20_000L
-                val tickIntervalMs = 100L
+                val tickIntervalMs = 33L
                 var sinceLastPositionSaveMs = 0L
                 while (true) {
                     delay(tickIntervalMs)
@@ -1095,9 +1113,8 @@ internal class MediaServiceHandlerImpl(
                     if (sinceLastPositionSaveMs >= positionPersistIntervalMs) {
                         sinceLastPositionSaveMs = 0
                         mayBeSaveRecentPosition()
-                        // Riding the existing 5s tick instead of adding one: the scrobble point is
-                        // half the track or four minutes, so five seconds of granularity is plenty
-                        // and the 100ms loop stays as cheap as it was.
+                        // Riding the existing periodic check instead of adding a second timer:
+                        // scrobble point is half the track or four minutes.
                         lastfmScrobbler.onProgress(player.currentPosition)
                     }
                 }
@@ -1225,7 +1242,9 @@ internal class MediaServiceHandlerImpl(
             }
 
             is PlayerEvent.UpdateProgress -> {
-                player.seekTo((player.duration * playerEvent.newProgress / 100).toLong())
+                val targetPos = (player.duration * playerEvent.newProgress / 100).toLong().coerceAtLeast(0L)
+                player.seekTo(targetPos)
+                _simpleMediaState.value = SimpleMediaState.Progress(targetPos)
             }
 
             PlayerEvent.Shuffle -> {
@@ -2408,18 +2427,11 @@ internal class MediaServiceHandlerImpl(
                             ?.title
                             .toString(),
                     )
-                    val temp: ArrayList<Track> = ArrayList()
-                    temp.clear()
-                    temp.addAll(_queueData.value.data.listTracks)
-                    Logger.w("Check recover queue", temp.toString())
+                    val temp: ArrayList<Track> = ArrayList(_queueData.value.data.listTracks)
                     songRepository.recoverQueue(temp)
                 }
             }
-        if (runBlocking) {
-            runBlocking { unit() }
-        } else {
-            coroutineScope.launch { unit() }
-        }
+        coroutineScope.launch(Dispatchers.IO + NonCancellable) { unit() }
     }
 
     /**
@@ -2756,10 +2768,7 @@ internal class MediaServiceHandlerImpl(
         }
     }
 
-    override fun shouldReleaseOnTaskRemoved() =
-        runBlocking {
-            dataStoreManager.killServiceOnExit.first() == TRUE
-        }
+    override fun shouldReleaseOnTaskRemoved() = cachedKillServiceOnExit
 
     override fun release() {
         Logger.w("ServiceHandler", "Starting release process")
@@ -2768,8 +2777,8 @@ internal class MediaServiceHandlerImpl(
                 discordRPC?.closeRPC()
             }
             discordRPC = null
-            // Save state first
-            mayBeSaveRecentSong(true)
+            // Save state asynchronously on IO (NonCancellable) without blocking the Main thread
+            mayBeSaveRecentSong(false)
             mayBeSavePlaybackState()
 
             // Stop and release player

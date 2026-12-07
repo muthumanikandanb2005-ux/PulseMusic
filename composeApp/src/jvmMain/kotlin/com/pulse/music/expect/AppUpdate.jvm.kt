@@ -14,23 +14,29 @@ import kotlin.system.exitProcess
 
 private const val TAG = "AppUpdateJvm"
 
-private fun queryLatestWindowsSetupAsset(): Pair<String, Long>? {
+private fun queryLatestDesktopAssetUrl(isMacOS: Boolean): Pair<String, Long>? {
     return try {
         val url = URL("https://api.github.com/repos/muthumanikandanb2005-ux/PulseMusic/releases")
         val conn = url.openConnection() as HttpURLConnection
         conn.connectTimeout = 15000
         conn.readTimeout = 15000
-        conn.setRequestProperty("User-Agent", "PulseMusicApp/3.2.3")
+        conn.setRequestProperty("User-Agent", "PulseMusicApp")
         conn.setRequestProperty("Accept", "application/vnd.github.v3+json")
         conn.connect()
         if (conn.responseCode in 200..299) {
             val jsonText = conn.inputStream.bufferedReader().use { it.readText() }
-            val regex = """"browser_download_url":\s*"([^"]+?\.(?:exe|msi))"""".toRegex(RegexOption.IGNORE_CASE)
-            val match = regex.find(jsonText)
-            if (match != null) {
-                val dlUrl = match.groupValues[1]
-                dlUrl to 0L
-            } else null
+            val regex =
+                if (isMacOS) {
+                    val arch = System.getProperty("os.arch", "").lowercase()
+                    val isArm = arch.contains("aarch64") || arch.contains("arm64")
+                    val armRegex = """"browser_download_url":\s*"([^"]+?(?:arm64|aarch64)[^"]*?\.dmg)"""".toRegex(RegexOption.IGNORE_CASE)
+                    val x64Regex = """"browser_download_url":\s*"([^"]+?(?:x86_64|x64|intel|amd64)[^"]*?\.dmg)"""".toRegex(RegexOption.IGNORE_CASE)
+                    val anyDmgRegex = """"browser_download_url":\s*"([^"]+?\.dmg)"""".toRegex(RegexOption.IGNORE_CASE)
+                    (if (isArm) armRegex.find(jsonText) else x64Regex.find(jsonText)) ?: anyDmgRegex.find(jsonText)
+                } else {
+                    """"browser_download_url":\s*"([^"]+?\.(?:exe|msi))"""".toRegex(RegexOption.IGNORE_CASE).find(jsonText)
+                }
+            if (regex != null) regex.groupValues[1] to 0L else null
         } else null
     } catch (e: Exception) {
         Logger.w(TAG, "Failed to query latest releases: ${e.message}")
@@ -44,41 +50,70 @@ actual suspend fun downloadAndInstallAppUpdate(
     onReadyToInstall: () -> Unit,
     onError: (String) -> Unit,
 ) = withContext(Dispatchers.IO) {
+    val osName = System.getProperty("os.name", "")
+    val isWindows = osName.contains("Windows", ignoreCase = true)
+    val isMacOS = osName.contains("Mac", ignoreCase = true)
+    val osArch = System.getProperty("os.arch", "")
+    val isArm64 = osArch.contains("aarch64", ignoreCase = true) || osArch.contains("arm64", ignoreCase = true)
+    val tag = if (update.tagName.isNotBlank()) update.tagName else "v4.2.11"
+
     try {
-        val asset = update.getWindowsSetupAsset()
+        val asset =
+            if (isMacOS) {
+                update.getMacDmgAsset(osArch)
+            } else {
+                update.getWindowsSetupAsset()
+            }
         var downloadUrl = asset?.downloadUrl
         var totalSize = asset?.size ?: 0L
 
         if (downloadUrl == null) {
-            Logger.i(TAG, "No direct Windows asset in update data, querying GitHub releases API...")
-            val latestWindowsAsset = queryLatestWindowsSetupAsset()
-            if (latestWindowsAsset != null) {
-                downloadUrl = latestWindowsAsset.first
-                totalSize = latestWindowsAsset.second
-                Logger.i(TAG, "Discovered latest Windows release installer: $downloadUrl")
+            Logger.i(TAG, "No direct desktop asset in update data, querying GitHub releases API...")
+            val latestAsset = queryLatestDesktopAssetUrl(isMacOS = isMacOS)
+            if (latestAsset != null) {
+                downloadUrl = latestAsset.first
+                totalSize = latestAsset.second
             }
         }
 
+        if (!isWindows && !isMacOS) {
+            openUrl(downloadUrl ?: "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/tag/$tag")
+            onReadyToInstall()
+            return@withContext
+        }
+
+        val defaultFileName =
+            if (isMacOS) {
+                val archSuffix = if (isArm64) "arm64" else "x64"
+                "PulseMusic-macOS-$archSuffix.dmg"
+            } else {
+                "PulseMusic-Windows-x64-Setup.exe"
+            }
+
         if (downloadUrl == null) {
-            val tag = if (update.tagName.isNotBlank()) update.tagName else "v4.1.1"
-            downloadUrl = "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/$tag/PulseMusic-Windows-x64-Setup.exe"
-            Logger.i(TAG, "Falling back to dynamic Windows installer: $downloadUrl")
+            downloadUrl = "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/$tag/$defaultFileName"
+            Logger.i(TAG, "Falling back to dynamic installer URL: $downloadUrl")
         }
 
         Logger.i(TAG, "Starting desktop update download from: $downloadUrl")
         val tempDir = File(System.getProperty("java.io.tmpdir"), "PulseMusicUpdates")
         if (!tempDir.exists()) tempDir.mkdirs()
 
-        val setupFile = File(tempDir, "PulseMusic-Windows-x64-Setup-${update.tagName}.exe")
-        val partFile = File(tempDir, "PulseMusic-Windows-x64-Setup-${update.tagName}.exe.part")
+        val targetFileName =
+            if (isMacOS) {
+                "PulseMusic-macOS-$tag-${if (isArm64) "arm64" else "x64"}.dmg"
+            } else {
+                "PulseMusic-Windows-x64-Setup-$tag.exe"
+            }
+        val setupFile = File(tempDir, targetFileName)
+        val partFile = File(tempDir, "$targetFileName.part")
         if (partFile.exists()) partFile.delete()
 
         try {
             downloadWithRedirects(downloadUrl, partFile, totalSize, onProgress)
         } catch (downloadEx: Exception) {
             Logger.w(TAG, "Initial download failed: ${downloadEx.message}, attempting fallback...")
-            val tag = if (update.tagName.isNotBlank()) update.tagName else "v4.1.1"
-            val fallbackUrl = "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/$tag/PulseMusic-Windows-x64-Setup.exe"
+            val fallbackUrl = "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/$tag/$defaultFileName"
             if (downloadUrl != fallbackUrl) {
                 downloadWithRedirects(fallbackUrl, partFile, 0L, onProgress)
             } else {
@@ -100,7 +135,6 @@ actual suspend fun downloadAndInstallAppUpdate(
         onReadyToInstall()
         delay(1000)
 
-        val isWindows = System.getProperty("os.name", "").contains("Windows", ignoreCase = true)
         if (isWindows) {
             Logger.i(TAG, "Preparing detached update runner for Windows installer: ${setupFile.absolutePath}")
             val runnerFile = File(tempDir, "pulse_update_runner.bat")
@@ -133,7 +167,8 @@ actual suspend fun downloadAndInstallAppUpdate(
             delay(500)
             exitProcess(0)
         } else {
-            openUrl(downloadUrl)
+            // macOS: open mounts the .dmg in Finder so the user can drag Pulse Music to Applications cleanly.
+            ProcessBuilder("open", setupFile.absolutePath).start()
         }
     } catch (e: Exception) {
         Logger.e(TAG, "Error downloading update: ${e.message}", e)

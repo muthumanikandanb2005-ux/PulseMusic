@@ -152,11 +152,21 @@ compose.desktop {
             "--add-opens=java.base/java.nio=ALL-UNNAMED",
             "-XX:+UseG1GC",
             "-Xms64m",
-            "-Xmx1024m",
+            "-Xmx512m",
             "-XX:+TieredCompilation",
             "-Dcompose.swing.render.on.graphics=true",
             "-Dcompose.interop.blending=true",
         )
+        if (org.gradle.internal.os.OperatingSystem.current().isMacOsX) {
+            jvmArgs += listOf(
+                "--add-opens=java.desktop/sun.awt=ALL-UNNAMED",
+                "--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED",
+                "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED",
+                "-Dapple.awt.application.name=Pulse Music",
+                "-Dapple.awt.application.appearance=system",
+                "-Dapple.laf.useScreenMenuBar=true",
+            )
+        }
 
         nativeDistributions {
             appResourcesRootDir = rootDir.resolve("mpv-natives/")
@@ -180,15 +190,13 @@ compose.desktop {
             copyright = "Copyright (C) 2026 Manikandan"
             description = "Pulse Music"
             macOS {
-                val formatedDate =
-                    Instant.now().let {
-                        DateTimeFormatter
-                            .ofPattern("yyyy.MM.dd")
-                            .withZone(ZoneId.of("UTC"))
-                            .format(it)
-                    }
+                bundleID = "com.pulse.music"
+                dockName = "Pulse Music"
                 includeAllModules = true
-                packageVersion = formatedDate
+                packageVersion =
+                    libs.versions.version.name
+                        .get()
+                        .removeSuffix("-hf")
                 iconFile.set(rootDir.resolve("composeApp/icon/circle_app_icon.icns"))
                 val macExtraPlistKeys =
                     """
@@ -503,7 +511,7 @@ val conveyorMakeMacZipAmd64 =
     tasks.register<Exec>("conveyorMakeMacZipAmd64") {
         group = "distribution"
         description = "Run `conveyor make unnotarized-mac-zip` for macOS Intel."
-        dependsOn(":composeApp:mpvSetupAll")
+        dependsOn(":composeApp:mpvSetupMacX64Ci")
         workingDir = rootDir
         commandLine(
             "conveyor",
@@ -519,7 +527,7 @@ val conveyorMakeMacZipAarch64 =
     tasks.register<Exec>("conveyorMakeMacZipAarch64") {
         group = "distribution"
         description = "Run `conveyor make unnotarized-mac-zip` for macOS Apple Silicon."
-        dependsOn(":composeApp:mpvSetupAll")
+        dependsOn(":composeApp:mpvSetupMacArmCi")
         workingDir = rootDir
         commandLine(
             "conveyor",
@@ -533,13 +541,13 @@ val conveyorMakeMacZipAarch64 =
 
 tasks.register("buildMacZipAmd64") {
     group = "distribution"
-    description = "Full PulseMusic Desktop macOS Intel .zip pipeline (mpvSetupAll → conveyor)."
+    description = "Full PulseMusic Desktop macOS Intel .zip pipeline (mpvSetupMacX64Ci → conveyor)."
     dependsOn(conveyorMakeMacZipAmd64)
 }
 
 tasks.register("buildMacZipAarch64") {
     group = "distribution"
-    description = "Full PulseMusic Desktop macOS Apple Silicon .zip pipeline (mpvSetupAll → conveyor)."
+    description = "Full PulseMusic Desktop macOS Apple Silicon .zip pipeline (mpvSetupMacArmCi → conveyor)."
     dependsOn(conveyorMakeMacZipAarch64)
 }
 

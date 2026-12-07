@@ -1,5 +1,8 @@
 package com.pulse.music.ui.component
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -30,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
@@ -100,13 +104,13 @@ fun CustomTitleBar(
                 }.pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = {
-                            val mouseLocation = MouseInfo.getPointerInfo().location
+                            val mouseLocation = MouseInfo.getPointerInfo()?.location ?: return@detectDragGestures
                             dragStartX = mouseLocation.x - window.x
                             dragStartY = mouseLocation.y - window.y
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            val mouseLocation = MouseInfo.getPointerInfo().location
+                            val mouseLocation = MouseInfo.getPointerInfo()?.location ?: return@detectDragGestures
                             // If maximized, restore before moving
                             if (windowState.placement == WindowPlacement.Maximized) {
                                 windowState.placement = WindowPlacement.Floating
@@ -203,13 +207,27 @@ private fun WindowControlButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
+    val animatedBg by animateColorAsState(
+        targetValue = if (isHovered) hoverColor else backgroundColor,
+        animationSpec = tween(120),
+        label = "windowControlBg",
+    )
+    val animatedScale by animateFloatAsState(
+        targetValue = if (isHovered) 1.12f else 1f,
+        animationSpec = tween(120),
+        label = "windowControlScale",
+    )
 
     Box(
         modifier =
             Modifier
                 .size(14.dp)
+                .graphicsLayer {
+                    scaleX = animatedScale
+                    scaleY = animatedScale
+                }
                 .clip(CircleShape)
-                .background(if (isHovered) hoverColor else backgroundColor)
+                .background(animatedBg)
                 .hoverable(interactionSource)
                 .pointerInput(Unit) {
                     detectTapGestures(

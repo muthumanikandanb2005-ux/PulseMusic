@@ -212,9 +212,6 @@ class SettingsViewModel(
     private var _enableLiquidGlass: MutableStateFlow<Boolean> = MutableStateFlow(false)
     val enableLiquidGlass: StateFlow<Boolean> = _enableLiquidGlass
 
-    private var _pearlLavenderTheme: MutableStateFlow<Boolean> = MutableStateFlow(false)
-    val pearlLavenderTheme: StateFlow<Boolean> = _pearlLavenderTheme
-
     private val _explicitContentEnabled = MutableStateFlow(false)
     val explicitContentEnabled: StateFlow<Boolean> = _explicitContentEnabled
 
@@ -296,7 +293,7 @@ class SettingsViewModel(
         getHelpBuildLyricsDatabase()
         viewModelScope.launch {
             enableLiquidGlass.collect {
-                if (getPlatform() != Platform.Android && it) {
+                if (getPlatform() == Platform.Desktop && it) {
                     setEnableLiquidGlass(false)
                 }
             }
@@ -360,7 +357,6 @@ class SettingsViewModel(
         getBackupDownloaded()
         getUpdateChannel()
         getEnableLiquidGlass()
-        getPearlLavenderTheme()
         getOutputPrecision()
         getPreferUsbDac()
         getLegacyMesh()
@@ -695,21 +691,6 @@ class SettingsViewModel(
         viewModelScope.launch {
             dataStoreManager.setEnableLiquidGlass(enableLiquidGlass)
             getEnableLiquidGlass()
-        }
-    }
-
-    private fun getPearlLavenderTheme() {
-        viewModelScope.launch {
-            dataStoreManager.pearlLavenderTheme.collect { enabled ->
-                _pearlLavenderTheme.value = enabled == DataStoreManager.TRUE
-            }
-        }
-    }
-
-    fun setPearlLavenderTheme(enabled: Boolean) {
-        viewModelScope.launch {
-            dataStoreManager.setPearlLavenderTheme(enabled)
-            getPearlLavenderTheme()
         }
     }
 
@@ -2386,14 +2367,14 @@ class SettingsViewModel(
         }
     }
 
-    // High Performance Mode
-    private val _highPerformanceMode = MutableStateFlow(false)
+    // High Performance Mode (enabled by default for silky 120fps scrolling & touch responsiveness)
+    private val _highPerformanceMode = MutableStateFlow(true)
     val highPerformanceMode: StateFlow<Boolean> = _highPerformanceMode.asStateFlow()
 
     fun getHighPerformanceMode() {
         viewModelScope.launch {
             dataStoreManager.getString(DataStoreManager.HIGH_PERFORMANCE_MODE).collect { value ->
-                _highPerformanceMode.emit(value == "true")
+                _highPerformanceMode.emit(value != "false" && !value.equals("false", ignoreCase = true))
             }
         }
     }

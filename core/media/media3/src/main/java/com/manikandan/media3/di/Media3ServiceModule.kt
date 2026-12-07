@@ -117,7 +117,14 @@ private val mediaServiceModule =
             provideSimpleCache(
                 context = androidContext(),
                 cacheName = "exoplayer",
-                cacheSize = runCatching { runBlocking { get<DataStoreManager>().maxSongCacheSize.first() } }.getOrDefault(512),
+                cacheSize =
+                    runCatching {
+                        runBlocking(Dispatchers.IO) {
+                            kotlinx.coroutines.withTimeoutOrNull(150L) {
+                                get<DataStoreManager>().maxSongCacheSize.first()
+                            }
+                        }
+                    }.getOrNull() ?: 512,
                 databaseProvider = get<DatabaseProvider>(),
             )
         }

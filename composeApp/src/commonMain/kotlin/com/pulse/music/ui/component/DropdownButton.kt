@@ -3,7 +3,7 @@ package com.pulse.music.ui.component
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 // Deliberate wildcard: androidx material3 1.5.0-alpha26 turned ExposedDropdownMenuBoxScope's
 // ExposedDropdownMenu member into a top-level extension, while the desktop JB material3
 // (1.12.0-alpha01 ≈ androidx alpha19) still ships the member. A wildcard tolerates both shapes;
@@ -16,10 +16,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color.Companion.Gray
-import androidx.compose.ui.graphics.Color.Companion.Transparent
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.pulse.music.ui.theme.PixelTypography
 import com.pulse.music.ui.theme.typo
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,23 +42,26 @@ fun DropdownButton(
                     Modifier
                         .menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                         .widthIn(1.dp, Dp.Infinity),
-                textStyle = typo().bodyMedium,
+                textStyle =
+                    PixelTypography.chipLabel(MaterialTheme.colorScheme.onSurface).copy(
+                        fontWeight = FontWeight.SemiBold,
+                    ),
                 readOnly = true,
                 value = selected,
                 onValueChange = {},
                 maxLines = 1,
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                shape = RoundedCornerShape(40),
+                shape = CircleShape,
                 colors =
                     ExposedDropdownMenuDefaults.textFieldColors(
-                        focusedIndicatorColor = Gray,
-                        unfocusedIndicatorColor = Gray,
-                        unfocusedContainerColor = Transparent,
-                        focusedContainerColor = Transparent,
+                        focusedIndicatorColor = MaterialTheme.colorScheme.primary,
+                        unfocusedIndicatorColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     ),
             )
             ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                items.forEachIndexed { index, s ->
+                items.forEachIndexed { _, s ->
                     DropdownMenuItem(
                         text = { Text(s, style = typo().bodyMedium) },
                         onClick = {

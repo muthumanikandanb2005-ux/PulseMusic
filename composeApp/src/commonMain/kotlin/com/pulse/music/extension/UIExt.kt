@@ -373,31 +373,23 @@ suspend fun LazyListState.animateScrollAndAnchorItemTop(
     val initiallyVisible = this.layoutInfo.visibleItemsInfo.any { it.index == index }
     if (!initiallyVisible) {
         this.scrollToItem(index)
+        withFrameNanos { }
     }
-    withFrameNanos { }
     val itemInfo =
         this.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
     this.animateScrollBy(
         value = (itemInfo.offset - this.layoutInfo.viewportStartOffset).toFloat() + extraOffsetPx,
-        // A spring, not a tween. A tween covers a fixed distance in a fixed time, so a one-line
-        // step and a six-line jump after a seek both take 650ms — the short one crawls, the long
-        // one races. A spring is driven by the distance itself, which is why Apple's page settles
-        // the same way whether it moved a little or a lot. Damping just under 1 keeps it soft
-        // without bouncing, and low stiffness is what makes it read as gliding rather than
-        // snapping into place.
-        animationSpec = spring(dampingRatio = 0.92f, stiffness = 900f),
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 1100f),
     )
 }
 
 suspend fun LazyListState.animateScrollAndCentralizeItem(index: Int) {
     if (index < 0) return
-    // If target item is not currently visible, jump close to it first so layoutInfo updates next frame.
     val initiallyVisible = this.layoutInfo.visibleItemsInfo.any { it.index == index }
     if (!initiallyVisible) {
         this.scrollToItem(index)
+        withFrameNanos { }
     }
-    // Wait for one frame so visibleItemsInfo reflects the latest layout pass.
-    withFrameNanos { }
     val itemInfo =
         this.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
     val viewportStart = this.layoutInfo.viewportStartOffset
@@ -406,7 +398,7 @@ suspend fun LazyListState.animateScrollAndCentralizeItem(index: Int) {
     val itemCenter = itemInfo.offset + itemInfo.size / 2
     this.animateScrollBy(
         value = (itemCenter - viewportCenter).toFloat(),
-        animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing),
+        animationSpec = tween(durationMillis = 90, easing = LinearOutSlowInEasing),
     )
 }
 

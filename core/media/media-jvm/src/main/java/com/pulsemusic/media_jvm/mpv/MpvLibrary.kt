@@ -307,14 +307,28 @@ interface MpvLibrary : Library {
          *  4. `mpv-natives/<os>-<arch>` relative to the working directory, for a raw checkout.
          */
         private fun bundledLibraryDirs(): List<java.io.File> {
+            val osName = System.getProperty("os.name", "").lowercase()
+            val osArch = System.getProperty("os.arch", "").lowercase()
+            val subDir =
+                when {
+                    osName.contains("win") -> if (osArch.contains("aarch64") || osArch.contains("arm64")) "windows-arm64" else "windows-x64"
+                    osName.contains("mac") -> if (osArch.contains("aarch64") || osArch.contains("arm64")) "macos-arm64" else "macos-x64"
+                    else -> "linux-x64"
+                }
+            val knownArchDirs = setOf("windows-x64", "windows-arm64", "macos-arm64", "macos-x64", "linux-x64")
+
             val candidates = mutableListOf<java.io.File>()
 
             System.getProperty("mpv.bundled.path")?.let { candidates += java.io.File(it) }
 
             System.getProperty("compose.application.resources.dir")?.let { dir ->
                 val root = java.io.File(dir)
+                candidates += root.resolve(subDir)
                 candidates += root
-                root.listFiles()?.filter { it.isDirectory }?.let { candidates += it }
+                root
+                    .listFiles()
+                    ?.filter { it.isDirectory && (it.name == subDir || it.name !in knownArchDirs) }
+                    ?.let { candidates += it }
             }
 
             // Walk up from the JAR/classes location looking for sibling directories.
@@ -325,7 +339,9 @@ interface MpvLibrary : Library {
                     val current = dir ?: return@repeat
                     candidates += current
                     candidates += current.resolve("mpv")
+                    candidates += current.resolve("resources").resolve(subDir)
                     candidates += current.resolve("resources")
+                    candidates += current.resolve("app/resources").resolve(subDir)
                     candidates += current.resolve("app/resources")
                     dir = current.parentFile
                 }
@@ -333,18 +349,12 @@ interface MpvLibrary : Library {
 
             val userDir = java.io.File(System.getProperty("user.dir", "."))
             candidates += userDir
+            candidates += userDir.resolve("resources").resolve(subDir)
             candidates += userDir.resolve("resources")
+            candidates += userDir.resolve("app/resources").resolve(subDir)
             candidates += userDir.resolve("app/resources")
             candidates += userDir.resolve("app")
 
-            val osName = System.getProperty("os.name", "").lowercase()
-            val osArch = System.getProperty("os.arch", "").lowercase()
-            val subDir =
-                when {
-                    osName.contains("win") -> if (osArch.contains("aarch64")) "windows-arm64" else "windows-x64"
-                    osName.contains("mac") -> if (osArch.contains("aarch64")) "macos-arm64" else "macos-x64"
-                    else -> "linux-x64"
-                }
             candidates += java.io.File("mpv-natives/$subDir")
             candidates += java.io.File("mpv-natives")
 

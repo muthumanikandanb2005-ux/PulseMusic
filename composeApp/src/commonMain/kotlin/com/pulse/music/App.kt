@@ -145,8 +145,8 @@ fun App(
 
     val isTranslucentBottomBar by viewModel.getTranslucentBottomBar().collectAsStateWithLifecycle(DataStoreManager.FALSE)
     val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.FALSE)
-    val isHighPerformanceMode by viewModel.getHighPerformanceMode().collectAsStateWithLifecycle(DataStoreManager.FALSE)
-    val effectiveLiquidGlass = isLiquidGlassEnabled == TRUE && isHighPerformanceMode != "true" 
+    val isHighPerformanceMode by viewModel.getHighPerformanceMode().collectAsStateWithLifecycle("true")
+    val effectiveLiquidGlass = isLiquidGlassEnabled == TRUE && isHighPerformanceMode.equals("false", ignoreCase = true) 
     // Analytics only makes sense with local tracking on, so its tab follows that setting.
     val isLocalTrackingEnabled by viewModel.getLocalTrackingEnabled().collectAsStateWithLifecycle(DataStoreManager.TRUE)
     val showAnalyticsTab = isLocalTrackingEnabled == TRUE
@@ -158,7 +158,6 @@ fun App(
     val themeMode by viewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_LIGHT)
     val themeColorSource by viewModel.getThemeColorSource().collectAsStateWithLifecycle(DataStoreManager.THEME_COLOR_DEFAULT)
     val customThemeColorHex by viewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
-    val isPearlLavenderEnabled by viewModel.getPearlLavenderTheme().collectAsStateWithLifecycle(DataStoreManager.FALSE)
     // MiniPlayer visibility: derived, never stored.
     //
     // This used to be a rememberSaveable Boolean written by a LaunchedEffect. Two things went
@@ -412,8 +411,8 @@ fun App(
         customThemeColor = parseThemeColorHex(customThemeColorHex),
         // Desktop is unconditionally true — the liquid-glass setting row is Android-only, and the
         // Desktop capsule player is glass by design. Same rule as MiniPlayer's useGlassSurface.
-        liquidGlassEnabled = (effectiveLiquidGlass || getPlatform() == Platform.Desktop) && isHighPerformanceMode != "true",
-        pearlLavenderEnabled = isPearlLavenderEnabled == TRUE,
+        liquidGlassEnabled = (effectiveLiquidGlass || getPlatform() == Platform.Desktop) && isHighPerformanceMode.equals("false", ignoreCase = true),
+        highPerformanceMode = !isHighPerformanceMode.equals("false", ignoreCase = true),
     ) {
         // Backdrop base must match the theme: white page → white glass, dark/AMOLED → black glass.
         // Read inside AppTheme so MaterialTheme reflects the resolved scheme (light background is #FFFFFF).
@@ -423,19 +422,14 @@ fun App(
         // The desktop shell is a window colour with panels floating on it. The two schemes mirror
         // each other: the window takes the extreme (pure black / pure white) and the panel steps
         // one shade back towards the middle, so the panels read as raised either way.
-        val isPearl = isPearlLavenderEnabled == TRUE
         val desktopWindow =
-            if (isPearl) {
-                MaterialTheme.colorScheme.background
-            } else if (isLightScheme) {
+            if (isLightScheme) {
                 desktopWindowLight
             } else {
                 desktopWindowDark
             }
         val desktopPanel =
-            if (isPearl) {
-                MaterialTheme.colorScheme.surface
-            } else if (isLightScheme) {
+            if (isLightScheme) {
                 MaterialTheme.colorScheme.surfaceContainer
             } else {
                 desktopPanelDark
@@ -601,7 +595,7 @@ fun App(
                                     fadeOut(tween(170)),
                             ) {
                                 MiniPlayer(
-                                    if (getPlatform() == Platform.Android) {
+                                    if (getPlatform() != Platform.Desktop) {
                                         Modifier
                                             .height(56.dp)
                                             .fillMaxWidth(0.8f)

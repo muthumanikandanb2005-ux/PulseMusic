@@ -7,7 +7,11 @@ import com.manikandan.spotify.model.response.spotify.ClientTokenResponse
 import com.manikandan.spotify.model.response.spotify.PersonalTokenResponse
 import com.manikandan.spotify.model.response.spotify.SpotifyAlbumItem
 import com.manikandan.spotify.model.response.spotify.SpotifyArtistItem
+import com.manikandan.spotify.model.response.spotify.SpotifyArtistProfileItem
+import com.manikandan.spotify.model.response.spotify.SpotifyArtistsSearchResponse
 import com.manikandan.spotify.model.response.spotify.SpotifyFeaturedPlaylistsResponse
+import com.manikandan.spotify.model.response.spotify.SpotifyFollowedArtistsResponse
+import com.manikandan.spotify.model.response.spotify.SpotifyFollowersRef
 import com.manikandan.spotify.model.response.spotify.SpotifyImage
 import com.manikandan.spotify.model.response.spotify.SpotifyLyricsResponse
 import com.manikandan.spotify.model.response.spotify.SpotifyOwner
@@ -18,6 +22,7 @@ import com.manikandan.spotify.model.response.spotify.SpotifyPlaylistTracksPage
 import com.manikandan.spotify.model.response.spotify.SpotifyRecentlyPlayedItem
 import com.manikandan.spotify.model.response.spotify.SpotifyRecentlyPlayedResponse
 import com.manikandan.spotify.model.response.spotify.SpotifySavedTracksResponse
+import com.manikandan.spotify.model.response.spotify.SpotifyTopArtistsResponse
 import com.manikandan.spotify.model.response.spotify.SpotifyTopTracksResponse
 import com.manikandan.spotify.model.response.spotify.SpotifyTrackItem
 import com.manikandan.spotify.model.response.spotify.SpotifyTracksRef
@@ -526,7 +531,7 @@ class Spotify {
             restDeferred.await() to pfDeferred.await()
         }
 
-        restPlaylists.forEach { pl -> collected.putIfAbsent(pl.id, pl) }
+        restPlaylists.forEach { pl -> collected.putIfAbsentCompat(pl.id, pl) }
         pfPlaylists.forEach { parsedItem ->
             val existing = collected[parsedItem.id]
             if (existing == null) {
@@ -567,7 +572,7 @@ class Spotify {
                 val data = trackWrapper.obj("data") ?: continue
                 val uri = trackWrapper.str("_uri") ?: trackWrapper.str("uri") ?: data.str("uri")
                 val parsed = parsePathfinderTrack(data, uri) ?: continue
-                collected.putIfAbsent(parsed.id.ifBlank { parsed.name }, parsed)
+                collected.putIfAbsentCompat(parsed.id.ifBlank { parsed.name }, parsed)
             }
             val total = tracksPage.int("totalCount") ?: 0
             if (items.size < 50 || (total > 0 && offset + items.size >= total)) break
@@ -586,7 +591,7 @@ class Spotify {
                     }.getOrNull() ?: break
                     val pageTracks = page.items.mapNotNull { it?.track }.filter { it.name.isNotBlank() }
                     if (pageTracks.isEmpty()) break
-                    pageTracks.forEach { t -> collected.putIfAbsent(t.id.ifBlank { t.name }, t) }
+                    pageTracks.forEach { t -> collected.putIfAbsentCompat(t.id.ifBlank { t.name }, t) }
                     if (page.items.size < 50) break
                     restOffset += 50
                 }
@@ -686,6 +691,141 @@ class Spotify {
                 )
             }.orEmpty()
         recentsTracks.map { SpotifyRecentlyPlayedItem(track = it, playedAt = null) }
+    }
+
+    // ========== Live Top & Trending Artists (REST + SpotAPI Pathfinder) ==========
+
+    suspend fun fetchTopArtistsWithSpdc(spdc: String, limit: Int = 20): Result<List<SpotifyArtistProfileItem>> = runCatching {
+        val cleanSpdc = spdc.removePrefix("sp_dc=").trim()
+        val collected = LinkedHashMap<String, SpotifyArtistProfileItem>()
+
+        fun addArtist(item: SpotifyArtistProfileItem) {
+            if (item.name.isBlank()) return
+            val key = item.name.trim().lowercase()
+            val existing = collected[key]
+            if (existing == null || (existing.images.isEmpty() && item.images.isNotEmpty())) {
+                collected[key] = item
+            }
+        }
+
+        // 1. If authenticated, fetch personal top artists & followed artists concurrently
+        if (cleanSpdc.isNotBlank()) {
+            val token = getValidAccessToken(cleanSpdc)
+            coroutineScope {
+                val topDeferred = async {
+                    if (token.isNullOrBlank()) emptyList() else runCatching {
+                        spotifyClient.getSpotifyTopArtists(token, limit = limit)
+                            .body<SpotifyTopArtistsResponse>().items.filterNotNull()
+                    }.getOrDefault(emptyList())
+                }
+                val followedDeferred = async {
+                    if (token.isNullOrBlank()) emptyList() else runCatching {
+                        spotifyClient.getSpotifyFollowedArtists(token, limit = limit)
+                            .body<SpotifyFollowedArtistsResponse>().artists?.items?.filterNotNull().orEmpty()
+                    }.getOrDefault(emptyList())
+                }
+                val pathfinderDeferred = async {
+                    val topData = executePathfinder(
+                        spdc = cleanSpdc,
+                        operationName = "userTopContent",
+                        variables = buildJsonObject {
+                            put("includeTopArtists", true)
+                            put("includeTopTracks", false)
+                            putJsonObject("topArtistsInput") {
+                                put("offset", 0)
+                                put("limit", limit)
+                                put("sortBy", "AFFINITY")
+                                put("timeRange", "SHORT_TERM")
+                            }
+                            putJsonObject("topTracksInput") {
+                                put("offset", 0)
+                                put("limit", 1)
+                                put("sortBy", "AFFINITY")
+                                put("timeRange", "SHORT_TERM")
+                            }
+                        },
+                        allowAnonymous = false,
+                    )
+                    val items = topData?.obj("me")?.obj("profile")?.obj("topArtists")?.arr("items").orEmpty()
+                    items.mapNotNull { el ->
+                        val data = (el as? JsonObject)?.obj("data") ?: (el as? JsonObject) ?: return@mapNotNull null
+                        parsePathfinderArtistProfile(data)
+                    }
+                }
+                topDeferred.await().forEach(::addArtist)
+                pathfinderDeferred.await().forEach(::addArtist)
+                followedDeferred.await().forEach(::addArtist)
+            }
+        }
+
+        // 2. Top up with live Spotify chart / popular artist searches via public Pathfinder (works with or without sp_dc)
+        if (collected.size < limit) {
+            val queries = listOf("Top Artists", "Global Top Artists", "Popular Singers")
+            val discovered = coroutineScope {
+                queries.map { q ->
+                    async {
+                        val data = executePathfinder(
+                            spdc = cleanSpdc,
+                            operationName = "searchDesktop",
+                            variables = searchDesktopVariables(query = q, limit = limit),
+                            allowAnonymous = true,
+                        ) ?: return@async emptyList()
+                        val searchRoot = data.obj("searchV2") ?: data.obj("search") ?: return@async emptyList()
+                        val rawArtists = buildList {
+                            searchRoot.obj("artistsV2")?.arr("items")?.let { addAll(it) }
+                            searchRoot.obj("artists")?.arr("items")?.let { addAll(it) }
+                            searchRoot.obj("topResultsV2")?.arr("itemsV2")?.let { addAll(it) }
+                        }
+                        rawArtists.mapNotNull { el ->
+                            val wrapper = el as? JsonObject ?: return@mapNotNull null
+                            val itemNode = wrapper.obj("item")?.obj("data") ?: wrapper.obj("data") ?: wrapper
+                            val uri = itemNode.str("uri") ?: wrapper.str("uri") ?: ""
+                            if (uri.isNotBlank() && !uri.startsWith("spotify:artist:")) return@mapNotNull null
+                            parsePathfinderArtistProfile(itemNode, uri)
+                        }
+                    }
+                }.awaitAll().flatten()
+            }
+            discovered.forEach(::addArtist)
+        }
+
+        // 3. REST /v1/search?type=artist fallback if needed and token exists
+        if (collected.size < limit && cleanSpdc.isNotBlank()) {
+            val token = getOrCreateSession(cleanSpdc, allowAnonymousFallback = true)?.accessToken
+            if (!token.isNullOrBlank()) {
+                val restArtists = runCatching {
+                    spotifyClient.searchSpotifyArtistsApi(token, "Top Artists Global", limit)
+                        .body<SpotifyArtistsSearchResponse>().artists?.items?.filterNotNull().orEmpty()
+                }.getOrDefault(emptyList())
+                restArtists.forEach(::addArtist)
+            }
+        }
+
+        collected.values.take(limit)
+    }
+
+    private fun parsePathfinderArtistProfile(data: JsonObject, fallbackUri: String? = null): SpotifyArtistProfileItem? {
+        val uri = data.str("uri") ?: fallbackUri ?: ""
+        val id = data.str("id")?.takeIf { it.isNotBlank() }
+            ?: uri.substringAfterLast(":").takeIf { it.isNotBlank() }
+            ?: ""
+        val name = data.obj("profile")?.str("name")?.takeIf { it.isNotBlank() }
+            ?: data.str("name")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val avatarSources =
+            data.obj("visuals")?.obj("avatarImage")?.arr("sources")
+                ?: data.obj("avatar")?.arr("sources")
+                ?: data.obj("images")?.arr("items")?.firstOrNull()?.let { (it as? JsonObject)?.arr("sources") }
+        val images = parseCoverSources(avatarSources)
+        val followersCount = data.obj("stats")?.int("followers")
+            ?: data.obj("followers")?.int("total")
+            ?: 0
+        return SpotifyArtistProfileItem(
+            id = id,
+            name = name,
+            images = images,
+            followers = if (followersCount > 0) SpotifyFollowersRef(total = followersCount) else null,
+        )
     }
 
     // ========== User Profile ==========
@@ -788,8 +928,8 @@ class Spotify {
             searchDeferred.awaitAll().flatten() to chartDeferred.awaitAll().filterNotNull()
         }
 
-        searchResults.forEach { pl -> collected.putIfAbsent(pl.id, pl) }
-        chartResults.forEach { pl -> collected.putIfAbsent(pl.id, pl) }
+        searchResults.forEach { pl -> collected.putIfAbsentCompat(pl.id, pl) }
+        chartResults.forEach { pl -> collected.putIfAbsentCompat(pl.id, pl) }
 
         // 3. REST fallbacks if token permits
         val token = getValidAccessToken(cleanSpdc)
@@ -800,7 +940,7 @@ class Spotify {
                     val searchRes = spotifyClient.searchSpotifyPlaylists(token, query, limit).body<SpotifyFeaturedPlaylistsResponse>()
                     searchRes.playlists.items.filterNotNull().forEach { item ->
                         if (item.id.isNotBlank() && item.name.isNotBlank()) {
-                            collected.putIfAbsent(item.id, item)
+                            collected.putIfAbsentCompat(item.id, item)
                         }
                     }
                 }
@@ -811,7 +951,7 @@ class Spotify {
             runCatching {
                 val legacy = spotifyClient.getSpotifyFeaturedPlaylists(token, limit).body<SpotifyFeaturedPlaylistsResponse>()
                 legacy.playlists.items.filterNotNull().forEach { item ->
-                    if (item.id.isNotBlank()) collected.putIfAbsent(item.id, item)
+                    if (item.id.isNotBlank()) collected.putIfAbsentCompat(item.id, item)
                 }
             }
         }
@@ -838,14 +978,14 @@ class Spotify {
             }.awaitAll()
         }
         primaryCharts.forEach { list ->
-            list.forEach { t -> tracks.putIfAbsent(t.id.ifBlank { t.name }, t) }
+            list.forEach { t -> tracks.putIfAbsentCompat(t.id.ifBlank { t.name }, t) }
         }
 
         if (tracks.size < limit) {
             for (chartId in listOf("37i9dQZEVXbNG2KDcFcKOF", "37i9dQZF1DXcBWIGoYBM5M")) {
                 val detail = fetchPathfinderPlaylist(cleanSpdc, chartId, trackLimit = limit)
                 val list = detail?.tracks?.items?.mapNotNull { it?.track }?.filter { it.name.isNotBlank() }.orEmpty()
-                list.forEach { t -> tracks.putIfAbsent(t.id.ifBlank { t.name }, t) }
+                list.forEach { t -> tracks.putIfAbsentCompat(t.id.ifBlank { t.name }, t) }
                 if (tracks.size >= limit) break
             }
         }
@@ -863,7 +1003,7 @@ class Spotify {
             trackItems?.forEach { el ->
                 val tData = (el as? JsonObject)?.obj("item")?.obj("data") ?: return@forEach
                 val parsed = parsePathfinderTrack(tData, tData.str("uri")) ?: return@forEach
-                tracks.putIfAbsent(parsed.id.ifBlank { parsed.name }, parsed)
+                tracks.putIfAbsentCompat(parsed.id.ifBlank { parsed.name }, parsed)
             }
         }
 
@@ -876,7 +1016,7 @@ class Spotify {
                 }.getOrNull()
                 val list = res?.tracks?.items?.mapNotNull { it?.track }?.filter { it.name.isNotBlank() }.orEmpty()
                 if (list.isNotEmpty()) {
-                    list.forEach { t -> tracks.putIfAbsent(t.id.ifBlank { t.name }, t) }
+                    list.forEach { t -> tracks.putIfAbsentCompat(t.id.ifBlank { t.name }, t) }
                     break
                 }
             }
@@ -885,7 +1025,7 @@ class Spotify {
                     spotifyClient.searchSpotifyTracksApi(token, "Trending Hits Top 50", limit).body<SpotifyTracksSearchResponse>()
                 }.getOrNull()
                 searched?.tracks?.items?.filterNotNull()?.filter { it.name.isNotBlank() }?.forEach { t ->
-                    tracks.putIfAbsent(t.id.ifBlank { t.name }, t)
+                    tracks.putIfAbsentCompat(t.id.ifBlank { t.name }, t)
                 }
             }
         }
@@ -1137,4 +1277,13 @@ class Spotify {
     private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
     private fun JsonObject.long(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull
+
+    private fun <K, V> MutableMap<K, V>.putIfAbsentCompat(
+        key: K,
+        value: V,
+    ): V? {
+        val prev = this[key]
+        if (prev == null) this[key] = value
+        return prev
+    }
 }

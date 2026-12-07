@@ -11,8 +11,9 @@ import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "MacOSMediaIntegration"
@@ -319,14 +320,27 @@ class MacOSMediaIntegration private constructor() {
     private var remoteCommandListener: MacOSRemoteCommandListener? = null
 
     // Keep references to prevent garbage collection
-    private val blockCallbacks = mutableListOf<Callback>()
-    private val blockMemories = mutableListOf<Memory>()
+    private val blockCallbacks = Collections.synchronizedList(mutableListOf<Callback>())
+    private val blockMemories = Collections.synchronizedList(mutableListOf<Memory>())
 
-    // Cache for artwork images to avoid re-downloading
-    private val artworkCache = ConcurrentHashMap<String, Pointer>()
+    // Bounded LRU cache for MPMediaItemArtwork objects so track artwork doesn't leak native memory
+    private val artworkCache =
+        object : LinkedHashMap<String, Pointer>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pointer>): Boolean {
+                if (size > MAX_ARTWORK_CACHE_ENTRIES) {
+                    runCatching { ObjC.release(eldest.value) }
+                    return true
+                }
+                return false
+            }
+        }
+    private val artworkCacheLock = Any()
     private var currentArtworkUrl: String? = null
 
     companion object {
+        private const val MAX_ARTWORK_CACHE_ENTRIES = 12
+        private const val MAX_ARTWORK_BYTES = 4 * 1024 * 1024
+
         @Volatile
         private var instance: MacOSMediaIntegration? = null
 
@@ -454,114 +468,66 @@ class MacOSMediaIntegration private constructor() {
         }
 
         try {
-            val infoCenter = getNowPlayingInfoCenter()
-            if (infoCenter == null) {
-                Logger.e(TAG, "Failed to get NowPlayingInfoCenter")
-                return
-            }
+            ObjC.autoreleasePool {
+                val infoCenter = getNowPlayingInfoCenter() ?: return@autoreleasePool
+                val dict = ObjC.nsMutableDictionary() ?: return@autoreleasePool
+                try {
+                    MPConstants.title?.let { key ->
+                        val v = ObjC.nsString(info.title)
+                        try {
+                            if (v != null) ObjC.dictionarySetObject(dict, v, key)
+                        } finally {
+                            ObjC.cfRelease(v)
+                        }
+                    }
 
-            val dict = ObjC.nsMutableDictionary()
-            if (dict == null) {
-                Logger.e(TAG, "Failed to create NSMutableDictionary")
-                return
-            }
+                    MPConstants.artist?.let { key ->
+                        val v = ObjC.nsString(info.artist)
+                        try {
+                            if (v != null) ObjC.dictionarySetObject(dict, v, key)
+                        } finally {
+                            ObjC.cfRelease(v)
+                        }
+                    }
 
-            Logger.d(TAG, "Creating now playing info for: ${info.title} - ${info.artist}")
+                    if (info.album.isNotEmpty()) {
+                        MPConstants.album?.let { key ->
+                            val v = ObjC.nsString(info.album)
+                            try {
+                                if (v != null) ObjC.dictionarySetObject(dict, v, key)
+                            } finally {
+                                ObjC.cfRelease(v)
+                            }
+                        }
+                    }
 
-            // Use the actual framework constants for keys
-            // Set title
-            val titleKey = MPConstants.title
-            val titleValue = ObjC.nsString(info.title)
-            if (titleKey != null && titleValue != null) {
-                ObjC.dictionarySetObject(dict, titleValue, titleKey)
-                Logger.d(TAG, "Set title: ${info.title} (key: $titleKey)")
-            } else {
-                Logger.e(TAG, "Failed to set title - key: $titleKey, value: $titleValue")
-            }
+                    MPConstants.playbackDuration?.let { key ->
+                        ObjC.nsNumber(info.durationSeconds)?.let { ObjC.dictionarySetObject(dict, it, key) }
+                    }
+                    MPConstants.elapsedPlaybackTime?.let { key ->
+                        ObjC.nsNumber(info.elapsedTimeSeconds)?.let { ObjC.dictionarySetObject(dict, it, key) }
+                    }
+                    MPConstants.playbackRate?.let { key ->
+                        ObjC.nsNumber(info.playbackRate)?.let { ObjC.dictionarySetObject(dict, it, key) }
+                    }
+                    MPConstants.defaultPlaybackRate?.let { key ->
+                        ObjC.nsNumber(1.0)?.let { ObjC.dictionarySetObject(dict, it, key) }
+                    }
+                    MPConstants.playbackQueueIndex?.let { key ->
+                        ObjC.nsNumber(info.queueIndex)?.let { ObjC.dictionarySetObject(dict, it, key) }
+                    }
+                    MPConstants.playbackQueueCount?.let { key ->
+                        ObjC.nsNumber(info.queueCount)?.let { ObjC.dictionarySetObject(dict, it, key) }
+                    }
+                    MPConstants.mediaType?.let { key ->
+                        ObjC.nsNumber(1)?.let { ObjC.dictionarySetObject(dict, it, key) }
+                    }
 
-            // Set artist
-            val artistKey = MPConstants.artist
-            val artistValue = ObjC.nsString(info.artist)
-            if (artistKey != null && artistValue != null) {
-                ObjC.dictionarySetObject(dict, artistValue, artistKey)
-                Logger.d(TAG, "Set artist: ${info.artist}")
-            } else {
-                Logger.e(TAG, "Failed to set artist - key: $artistKey")
-            }
-
-            // Set album
-            if (info.album.isNotEmpty()) {
-                val albumKey = MPConstants.album
-                val albumValue = ObjC.nsString(info.album)
-                if (albumKey != null && albumValue != null) {
-                    ObjC.dictionarySetObject(dict, albumValue, albumKey)
+                    ObjC.msg(infoCenter, "setNowPlayingInfo:", dict)
+                } finally {
+                    ObjC.release(dict)
                 }
             }
-
-            // Set duration
-            val durationKey = MPConstants.playbackDuration
-            val durationValue = ObjC.nsNumber(info.durationSeconds)
-            if (durationKey != null && durationValue != null) {
-                ObjC.dictionarySetObject(dict, durationValue, durationKey)
-                Logger.d(TAG, "Set duration: ${info.durationSeconds}")
-            } else {
-                Logger.e(TAG, "Failed to set duration - key: $durationKey, value: $durationValue")
-            }
-
-            // Set elapsed time
-            val elapsedKey = MPConstants.elapsedPlaybackTime
-            val elapsedValue = ObjC.nsNumber(info.elapsedTimeSeconds)
-            if (elapsedKey != null && elapsedValue != null) {
-                ObjC.dictionarySetObject(dict, elapsedValue, elapsedKey)
-            } else {
-                Logger.w(TAG, "Failed to set elapsed time - key: $elapsedKey")
-            }
-
-            // Set playback rate
-            val rateKey = MPConstants.playbackRate
-            val rateValue = ObjC.nsNumber(info.playbackRate)
-            if (rateKey != null && rateValue != null) {
-                ObjC.dictionarySetObject(dict, rateValue, rateKey)
-            }
-
-            // Set default playback rate
-            val defaultRateKey = MPConstants.defaultPlaybackRate
-            val defaultRateValue = ObjC.nsNumber(1.0)
-            if (defaultRateKey != null && defaultRateValue != null) {
-                ObjC.dictionarySetObject(dict, defaultRateValue, defaultRateKey)
-            }
-
-            // Set queue info
-            val queueIndexKey = MPConstants.playbackQueueIndex
-            val queueIndexValue = ObjC.nsNumber(info.queueIndex)
-            if (queueIndexKey != null && queueIndexValue != null) {
-                ObjC.dictionarySetObject(dict, queueIndexValue, queueIndexKey)
-            }
-
-            val queueCountKey = MPConstants.playbackQueueCount
-            val queueCountValue = ObjC.nsNumber(info.queueCount)
-            if (queueCountKey != null && queueCountValue != null) {
-                ObjC.dictionarySetObject(dict, queueCountValue, queueCountKey)
-            }
-
-            // Set media type (1 = Music)
-            val mediaTypeKey = MPConstants.mediaType
-            val mediaTypeValue = ObjC.nsNumber(1)
-            if (mediaTypeKey != null && mediaTypeValue != null) {
-                ObjC.dictionarySetObject(dict, mediaTypeValue, mediaTypeKey)
-            }
-
-            // Log dictionary count for verification
-            val countSel = ObjC.sel("count")
-            if (countSel != null) {
-                val count = ObjCRuntime.INSTANCE.objc_msgSend(dict, countSel)
-                Logger.d(TAG, "Dictionary has entries (pointer: $count)")
-            }
-
-            // Set the now playing info
-            ObjC.msg(infoCenter, "setNowPlayingInfo:", dict)
-
-            Logger.d(TAG, "Updated now playing info: ${info.title} - ${info.artist}")
         } catch (e: Exception) {
             Logger.e(TAG, "Failed to update now playing info: ${e.message}", e)
         }
@@ -662,34 +628,28 @@ class MacOSMediaIntegration private constructor() {
         if (!isSupported() || !initialized.get()) return
 
         try {
-            val infoCenter = getNowPlayingInfoCenter() ?: return
+            ObjC.autoreleasePool {
+                val infoCenter = getNowPlayingInfoCenter() ?: return@autoreleasePool
+                val currentInfo = ObjC.msg(infoCenter, "nowPlayingInfo") ?: return@autoreleasePool
+                val mutableInfo = ObjC.msg(currentInfo, "mutableCopy") ?: return@autoreleasePool
+                try {
+                    val elapsedKey = MPConstants.elapsedPlaybackTime
+                    val elapsedValue = ObjC.nsNumber(elapsedSeconds)
+                    if (elapsedKey != null && elapsedValue != null) {
+                        ObjC.dictionarySetObject(mutableInfo, elapsedValue, elapsedKey)
+                    }
 
-            // Get current now playing info
-            val currentInfo = ObjC.msg(infoCenter, "nowPlayingInfo")
-            if (currentInfo == null) {
-                Logger.w(TAG, "No current now playing info to update")
-                return
+                    val rateKey = MPConstants.playbackRate
+                    val rateValue = ObjC.nsNumber(playbackRate)
+                    if (rateKey != null && rateValue != null) {
+                        ObjC.dictionarySetObject(mutableInfo, rateValue, rateKey)
+                    }
+
+                    ObjC.msg(infoCenter, "setNowPlayingInfo:", mutableInfo)
+                } finally {
+                    ObjC.release(mutableInfo)
+                }
             }
-
-            // Create mutable copy
-            val mutableInfo = ObjC.msg(currentInfo, "mutableCopy") ?: return
-
-            // Update elapsed time using framework constant
-            val elapsedKey = MPConstants.elapsedPlaybackTime
-            val elapsedValue = ObjC.nsNumber(elapsedSeconds)
-            if (elapsedKey != null && elapsedValue != null) {
-                ObjC.dictionarySetObject(mutableInfo, elapsedValue, elapsedKey)
-            }
-
-            // Update playback rate using framework constant
-            val rateKey = MPConstants.playbackRate
-            val rateValue = ObjC.nsNumber(playbackRate)
-            if (rateKey != null && rateValue != null) {
-                ObjC.dictionarySetObject(mutableInfo, rateValue, rateKey)
-            }
-
-            // Set updated info
-            ObjC.msg(infoCenter, "setNowPlayingInfo:", mutableInfo)
         } catch (e: Exception) {
             Logger.e(TAG, "Failed to update elapsed time: ${e.message}", e)
         }
@@ -721,6 +681,11 @@ class MacOSMediaIntegration private constructor() {
             clearNowPlayingInfo()
             disableRemoteCommands()
             remoteCommandListener = null
+            synchronized(artworkCacheLock) {
+                artworkCache.values.forEach { ptr -> runCatching { ObjC.release(ptr) } }
+                artworkCache.clear()
+                currentArtworkUrl = null
+            }
             blockCallbacks.clear()
             blockMemories.clear()
             initialized.set(false)
@@ -738,37 +703,34 @@ class MacOSMediaIntegration private constructor() {
      */
     suspend fun loadAndSetArtwork(artworkUrl: String?) {
         if (artworkUrl.isNullOrEmpty()) {
-            Logger.d(TAG, "No artwork URL provided")
             return
         }
 
-        // Check if same artwork is already set
-        if (artworkUrl == currentArtworkUrl && artworkCache.containsKey(artworkUrl)) {
-            Logger.d(TAG, "Artwork already cached: $artworkUrl")
+        // Reuse cached MPMediaItemArtwork without hitting network; still re-attach because
+        // updateNowPlayingInfo replaces the metadata dictionary on every track transition.
+        val cachedArtwork =
+            synchronized(artworkCacheLock) {
+                artworkCache[artworkUrl]
+            }
+        if (cachedArtwork != null) {
+            currentArtworkUrl = artworkUrl
+            updateNowPlayingArtwork(cachedArtwork)
             return
         }
 
         try {
-            // Download image data on IO dispatcher
             val imageData =
                 withContext(Dispatchers.IO) {
                     downloadImageData(artworkUrl)
-                }
+                } ?: return
 
-            if (imageData == null) {
-                Logger.e(TAG, "Failed to download artwork from: $artworkUrl")
-                return
-            }
-
-            // Create NSImage and MPMediaItemArtwork on main thread
             val artwork = createArtwork(imageData)
             if (artwork != null) {
-                artworkCache[artworkUrl] = artwork
-                currentArtworkUrl = artworkUrl
-
-                // Update the now playing info with artwork
+                synchronized(artworkCacheLock) {
+                    artworkCache[artworkUrl] = artwork
+                    currentArtworkUrl = artworkUrl
+                }
                 updateNowPlayingArtwork(artwork)
-                Logger.d(TAG, "Successfully set artwork from: $artworkUrl")
             }
         } catch (e: Exception) {
             Logger.e(TAG, "Error loading artwork: ${e.message}", e)
@@ -776,74 +738,90 @@ class MacOSMediaIntegration private constructor() {
     }
 
     /**
-     * Download image data from URL
+     * Download image data from URL with strict timeouts and size ceiling.
      */
     private fun downloadImageData(urlString: String): ByteArray? =
         try {
-            val url = URL(urlString)
-            url.openStream().use { it.readBytes() }
+            val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5_000
+                readTimeout = 8_000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+            }
+            try {
+                if (conn.responseCode !in 200..299) {
+                    null
+                } else if (conn.contentLengthLong > MAX_ARTWORK_BYTES) {
+                    null
+                } else {
+                    conn.inputStream.use { input ->
+                        val bytes = input.readNBytes(MAX_ARTWORK_BYTES + 1)
+                        if (bytes.size > MAX_ARTWORK_BYTES) null else bytes
+                    }
+                }
+            } finally {
+                conn.disconnect()
+            }
         } catch (e: Exception) {
             Logger.e(TAG, "Failed to download image: ${e.message}")
             null
         }
 
     /**
-     * Create MPMediaItemArtwork from image data
+     * Create MPMediaItemArtwork from image data, freeing intermediate Cocoa allocations.
      */
     private fun createArtwork(imageData: ByteArray): Pointer? {
-        try {
-            // Create NSData from bytes
-            val nsData = createNSData(imageData) ?: return null
+        return try {
+            ObjC.autoreleasePool {
+                val nsData = createNSData(imageData) ?: return@autoreleasePool null
+                val nsImage =
+                    try {
+                        createNSImage(nsData)
+                    } finally {
+                        ObjC.release(nsData)
+                    } ?: return@autoreleasePool null
 
-            // Create NSImage from NSData
-            val nsImage = createNSImage(nsData) ?: return null
-
-            // Create MPMediaItemArtwork
-            // Use initWithBoundsSize:requestHandler: with a block that returns the image
-            val artworkClass = ObjC.cls("MPMediaItemArtwork") ?: return null
-            val allocated = ObjC.msg(artworkClass, "alloc") ?: return null
-
-            // Get image size for bounds
-            val sizeValue = ObjC.msg(nsImage, "size") // Returns NSSize struct
-
-            // Create artwork with the image using a simpler approach
-            // initWithImage: is deprecated but works for our purposes
-            val artwork = ObjC.msg(allocated, "initWithImage:", nsImage)
-
-            if (artwork == null) {
-                Logger.w(TAG, "initWithImage: failed, trying alternative method")
-                // Try alternative: store image and create artwork with bounds
-                return createArtworkWithBounds(nsImage)
+                try {
+                    val artworkClass = ObjC.cls("MPMediaItemArtwork") ?: return@autoreleasePool null
+                    val allocated = ObjC.msg(artworkClass, "alloc") ?: return@autoreleasePool null
+                    val artwork = ObjC.msg(allocated, "initWithImage:", nsImage)
+                    if (artwork == null) {
+                        ObjC.release(allocated)
+                        return@autoreleasePool createArtworkWithBounds(nsImage)
+                    }
+                    artwork
+                } finally {
+                    ObjC.release(nsImage)
+                }
             }
-
-            return artwork
         } catch (e: Exception) {
             Logger.e(TAG, "Failed to create artwork: ${e.message}", e)
-            return null
+            null
         }
     }
 
     /**
-     * Create NSData from byte array
+     * Create NSData from byte array. NSData initWithBytes:length: copies bytes internally, so
+     * temporary JNA native Memory is garbage-collected right after construction.
      */
     private fun createNSData(bytes: ByteArray): Pointer? {
+        if (bytes.isEmpty()) return null
         val nsDataClass = ObjC.cls("NSData") ?: return null
-
-        // Copy bytes to native memory
         val nativeMemory = Memory(bytes.size.toLong())
         nativeMemory.write(0, bytes, 0, bytes.size)
 
-        // Keep reference to prevent GC
-        blockMemories.add(nativeMemory)
-
-        // Create NSData with bytes:length:
         val allocated = ObjC.msg(nsDataClass, "alloc") ?: return null
-        return ObjCRuntime.INSTANCE.objc_msgSend(
-            allocated,
-            ObjC.sel("initWithBytes:length:"),
-            nativeMemory,
-            bytes.size.toLong(),
-        )
+        val data =
+            ObjCRuntime.INSTANCE.objc_msgSend(
+                allocated,
+                ObjC.sel("initWithBytes:length:"),
+                nativeMemory,
+                bytes.size.toLong(),
+            )
+        if (data == null) {
+            ObjC.release(allocated)
+        }
+        return data
     }
 
     /**
@@ -852,16 +830,18 @@ class MacOSMediaIntegration private constructor() {
     private fun createNSImage(nsData: Pointer): Pointer? {
         val nsImageClass = ObjC.cls("NSImage") ?: return null
         val allocated = ObjC.msg(nsImageClass, "alloc") ?: return null
-        return ObjC.msg(allocated, "initWithData:", nsData)
+        val image = ObjC.msg(allocated, "initWithData:", nsData)
+        if (image == null) {
+            ObjC.release(allocated)
+        }
+        return image
     }
 
     /**
      * Alternative method to create artwork with bounds
      */
     private fun createArtworkWithBounds(nsImage: Pointer): Pointer? {
-        // This is more complex as it requires creating a block
-        // For now, return null and log
-        Logger.w(TAG, "createArtworkWithBounds not fully implemented")
+        Logger.w(TAG, "createArtworkWithBounds not implemented")
         return null
     }
 
@@ -870,24 +850,19 @@ class MacOSMediaIntegration private constructor() {
      */
     private fun updateNowPlayingArtwork(artwork: Pointer) {
         try {
-            val infoCenter = getNowPlayingInfoCenter() ?: return
-
-            // Get current now playing info
-            val currentInfo = ObjC.msg(infoCenter, "nowPlayingInfo") ?: return
-
-            // Create mutable copy
-            val mutableInfo = ObjC.msg(currentInfo, "mutableCopy") ?: return
-
-            // Set artwork
-            val artworkKey = MPConstants.artwork
-            if (artworkKey != null) {
-                ObjC.dictionarySetObject(mutableInfo, artwork, artworkKey)
+            ObjC.autoreleasePool {
+                val infoCenter = getNowPlayingInfoCenter() ?: return@autoreleasePool
+                val currentInfo = ObjC.msg(infoCenter, "nowPlayingInfo") ?: return@autoreleasePool
+                val mutableInfo = ObjC.msg(currentInfo, "mutableCopy") ?: return@autoreleasePool
+                try {
+                    MPConstants.artwork?.let { artworkKey ->
+                        ObjC.dictionarySetObject(mutableInfo, artwork, artworkKey)
+                    }
+                    ObjC.msg(infoCenter, "setNowPlayingInfo:", mutableInfo)
+                } finally {
+                    ObjC.release(mutableInfo)
+                }
             }
-
-            // Set updated info
-            ObjC.msg(infoCenter, "setNowPlayingInfo:", mutableInfo)
-
-            Logger.d(TAG, "Updated now playing artwork")
         } catch (e: Exception) {
             Logger.e(TAG, "Failed to update artwork: ${e.message}", e)
         }

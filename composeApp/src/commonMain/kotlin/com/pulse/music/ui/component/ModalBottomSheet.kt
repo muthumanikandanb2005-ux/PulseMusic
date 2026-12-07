@@ -2165,8 +2165,9 @@ fun PlaybackSpeedPitchBottomSheet(
                             tint = rememberSurfaceDarkColors().subtitle,
                         )
                     }
+                    val speedTenths = kotlin.math.round(playbackSpeed * 10f).toInt()
                     Text(
-                        text = "x${String.format("%.1f", playbackSpeed)}",
+                        text = "x${speedTenths / 10}.${speedTenths % 10}",
                         style = typo().titleMedium,
                         color = rememberSurfaceDarkColors().subtitle,
                         modifier = Modifier.widthIn(min = 60.dp),

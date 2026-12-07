@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.pulse.music.expect.ui.DiscordWebView
 import com.pulse.music.expect.ui.rememberWebViewState
-import com.pulse.music.extension.getStringBlocking
 import com.pulse.music.ui.component.DevLogInBottomSheet
 import com.pulse.music.ui.component.DevLogInType
 import com.pulse.music.ui.component.RippleIconButton
@@ -54,6 +53,7 @@ fun DiscordLoginScreen(
     var devLoginSheet by rememberSaveable {
         mutableStateOf(false)
     }
+    val loginSuccessText = stringResource(Res.string.login_success)
     // Hide bottom navigation when entering this screen
     LaunchedEffect(Unit) {
         hideBottomNavigation()
@@ -87,7 +87,7 @@ fun DiscordLoginScreen(
                             onDone = { token ->
                                 devLoginSheet = false
                                 viewModel.saveDiscordToken(token)
-                                viewModel.makeToast(getStringBlocking(Res.string.login_success))
+                                viewModel.makeToast(loginSuccessText)
                                 navController.navigateUp()
                             },
                             type = DevLogInType.Discord,
@@ -96,7 +96,7 @@ fun DiscordLoginScreen(
                 }
             ) { token ->
                 viewModel.saveDiscordToken(token)
-                viewModel.makeToast(getStringBlocking(Res.string.login_success))
+                viewModel.makeToast(loginSuccessText)
                 navController.navigateUp()
             }
         }

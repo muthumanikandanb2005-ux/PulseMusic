@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,8 +54,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** The three arc colours, outermost first. Distinct hues, matched lightness. */
-private val RATIO_COLORS = listOf(Color(0xFF5AB0F0), Color(0xFF5BE0B0), Color(0xFFB98BF0))
+/** The three arc colours, outermost first. Warm Chocolate Truffle contrast ramp (no pink/green). */
+private val RATIO_COLORS = listOf(Color(0xFFC05800), Color(0xFFE59D54), Color(0xFFFDFBD4))
 
 /**
  * Three counts as concentric arcs — Last.fm's "Music ratio".
@@ -106,7 +107,7 @@ fun MusicRatioChart(
             rows.forEachIndexed { i, (label, value, prev) ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Box(Modifier.size(9.dp).clip(CircleShape).background(RATIO_COLORS[i]))
+                        Box(Modifier.size(width = 12.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(RATIO_COLORS[i]))
                         Text(label, style = typo().bodySmall, maxLines = 1)
                     }
                     Text("$value", style = typo().labelMedium, color = Color.White, maxLines = 1)
@@ -197,8 +198,8 @@ private fun LegendDot(
     color: Color,
     label: String,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(width = 14.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(color))
         Text(label, style = typo().bodySmall, maxLines = 1)
     }
 }

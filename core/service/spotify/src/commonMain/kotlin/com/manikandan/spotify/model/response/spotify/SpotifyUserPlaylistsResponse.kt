@@ -192,3 +192,55 @@ data class SpotifyPlaylistsWrapper(
     @SerialName("total")
     val total: Int = 0,
 )
+
+@Serializable
+data class SpotifyFollowersRef(
+    @SerialName("total")
+    val total: Int = 0,
+)
+
+@Serializable
+data class SpotifyArtistProfileItem(
+    @SerialName("id")
+    val id: String = "",
+    @SerialName("name")
+    val name: String = "",
+    @SerialName("images")
+    val images: List<SpotifyImage> = emptyList(),
+    @SerialName("followers")
+    val followers: SpotifyFollowersRef? = null,
+    @SerialName("genres")
+    val genres: List<String> = emptyList(),
+    @SerialName("popularity")
+    val popularity: Int = 0,
+)
+
+@Serializable
+data class SpotifyTopArtistsResponse(
+    @SerialName("items")
+    val items: List<SpotifyArtistProfileItem?> = emptyList(),
+)
+
+@Serializable
+data class SpotifyFollowedArtistsWrapper(
+    @SerialName("items")
+    val items: List<SpotifyArtistProfileItem?> = emptyList(),
+)
+
+@Serializable
+data class SpotifyFollowedArtistsResponse(
+    @SerialName("artists")
+    val artists: SpotifyFollowedArtistsWrapper? = null,
+)
+
+@Serializable
+data class SpotifyArtistsSearchPage(
+    @SerialName("items")
+    val items: List<SpotifyArtistProfileItem?> = emptyList(),
+)
+
+@Serializable
+data class SpotifyArtistsSearchResponse(
+    @SerialName("artists")
+    val artists: SpotifyArtistsSearchPage? = null,
+)

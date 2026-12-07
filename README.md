@@ -16,7 +16,7 @@
     <a href="https://pulsemusic-75581-main.netlify.app/"><img src="https://img.shields.io/badge/App%20Website-Overview-6366F1?style=for-the-badge&logo=safari&logoColor=white" alt="App Website" /></a>
   </p>
 
-  <h3>⚡ Instant Downloads & Web Player (v4.1.4 - Build 114)</h3>
+  <h3>⚡ Instant Downloads & Web Player (v4.2.11 - Build 131)</h3>
 
 | Platform / Architecture | Direct Package Link | Target Devices |
 | :--- | :--- | :--- |
@@ -82,7 +82,7 @@ Pulse Music is built from the ground up to provide a **flawless, commercial-grad
 
 ### 🎨 Visual Splendor & Dynamic Themes
 - **Dynamic Ambient Artwork Glow**: Real-time palette extraction matching playback glow to high-res album cover art.
-- **Instant Theme Switcher**: Choose between **Dark AMOLED (#000000)**, **Pure Light**, **System Default**, and the luxurious **Pastel Pearl Lavender** theme.
+- **Instant Theme Switcher**: Choose between **True Dark AMOLED (#000000)**, **100% Pure White Light (#FFFFFF)**, and **System Default** with the **Chocolate Truffle** accent palette.
 
 ### 🎚️ Audiophile Equalizer & Spatial Audio
 - **10-Band Professional Equalizer**: Fine-tune frequency bands with precision.

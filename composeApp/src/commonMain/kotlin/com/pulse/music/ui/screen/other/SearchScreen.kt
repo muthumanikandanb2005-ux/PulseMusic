@@ -9,7 +9,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -50,6 +52,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -72,6 +75,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -82,6 +86,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -111,13 +116,15 @@ import com.pulse.music.ui.component.AddToPlaylistModalBottomSheet
 import com.pulse.music.ui.component.CenterLoadingBox
 import com.pulse.music.ui.component.MoodCategoryCard
 import com.pulse.music.ui.component.rememberHolderPainter
-import com.pulse.music.extension.getStringBlocking
 import com.pulse.music.extension.toAppDeepLinkOrNull
 import com.pulse.music.ui.component.ArtistFullWidthItems
 import com.pulse.music.ui.component.Chip
 import com.pulse.music.ui.component.EndOfPage
 import com.pulse.music.ui.component.NowPlayingBottomSheet
+import com.pulse.music.ui.component.PixelExpressiveSurfaceCard
 import com.pulse.music.ui.component.PixelMotion
+import com.pulse.music.ui.component.PixelQuickPillButton
+import com.pulse.music.ui.component.PixelSectionHeader
 import com.pulse.music.ui.component.pixelClickable
 import com.pulse.music.ui.component.pixelGridScrollScale
 import com.pulse.music.ui.component.pixelTapScale
@@ -128,10 +135,18 @@ import com.pulse.music.ui.component.SongFullWidthItems
 import com.pulse.music.ui.component.selection.SelectedSongsBottomSheet
 import com.pulse.music.ui.component.selection.SongSelectionTopAppBar
 import com.pulse.music.ui.component.selection.rememberSongSelectionState
+import com.pulse.music.ui.icon.Album
 import com.pulse.music.ui.icon.ArrowOutward
 import com.pulse.music.ui.icon.Close
+import com.pulse.music.ui.icon.Error
+import com.pulse.music.ui.icon.GraphicEq
+import com.pulse.music.ui.icon.Groups
 import com.pulse.music.ui.icon.History
+import com.pulse.music.ui.icon.LibraryMusic
+import com.pulse.music.ui.icon.PlayCircle
+import com.pulse.music.ui.icon.RssFeed
 import com.pulse.music.ui.icon.Search
+import com.pulse.music.ui.icon.TrendingUp
 import com.pulse.music.ui.icon.PulseIcons
 import com.pulse.music.ui.navigation.destination.home.MoodDestination
 import com.pulse.music.ui.navigation.destination.list.AlbumDestination
@@ -139,6 +154,7 @@ import com.pulse.music.ui.navigation.destination.list.ArtistDestination
 import com.pulse.music.ui.navigation.destination.list.PlaylistDestination
 import com.pulse.music.ui.navigation.destination.list.PodcastDestination
 import com.pulse.music.ui.navigation.destination.search.SearchDestination
+import com.pulse.music.ui.theme.PixelTypography
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.SearchScreenUIState
 import com.pulse.music.viewModel.SearchType
@@ -204,10 +220,11 @@ fun SearchScreen(
     // columns stretch each tile to half the window, and since the tile keeps a 2:1 ratio it grows
     // absurdly tall with it.
     val screenInfo = getScreenSizeInfo()
-    val isMobilePortrait = getPlatform() == Platform.Android && screenInfo.wDP < screenInfo.hDP
+    val isMobilePortrait = getPlatform() != Platform.Desktop && screenInfo.wDP < screenInfo.hDP
     val moodGridColumns = if (isMobilePortrait) 2 else 4
 
-    val hazeState = rememberHazeState(blurEnabled = true)
+    val enableHeaderBlur = getPlatform() != Platform.Android && !com.pulse.music.ui.theme.LocalHighPerformanceMode.current
+    val hazeState = rememberHazeState(blurEnabled = enableHeaderBlur)
     val suggestionsState = rememberLazyListState()
     val historyState = rememberLazyListState()
     val moodGridState = rememberLazyGridState()
@@ -236,6 +253,23 @@ fun SearchScreen(
     val playlistString = stringResource(Res.string.playlists).lowercase()
     val videoString = stringResource(Res.string.videos).lowercase()
     val podcastString = stringResource(Res.string.podcasts).lowercase()
+    val inSearchLabel = stringResource(Res.string.in_search)
+
+    val runSearch: (String, SearchType) -> Unit = { query, type ->
+        val trimmed = query.trim()
+        if (trimmed.isNotEmpty()) {
+            when (type) {
+                SearchType.ALL -> searchViewModel.searchAll(trimmed)
+                SearchType.SONGS -> searchViewModel.searchSongs(trimmed)
+                SearchType.VIDEOS -> searchViewModel.searchVideos(trimmed)
+                SearchType.ALBUMS -> searchViewModel.searchAlbums(trimmed)
+                SearchType.ARTISTS -> searchViewModel.searchArtists(trimmed)
+                SearchType.PLAYLISTS -> searchViewModel.searchPlaylists(trimmed)
+                SearchType.FEATURED_PLAYLISTS -> searchViewModel.searchFeaturedPlaylist(trimmed)
+                SearchType.PODCASTS -> searchViewModel.searchPodcast(trimmed)
+            }
+        }
+    }
 
     // Animated Placeholder
     val placeholderTexts =
@@ -311,8 +345,8 @@ fun SearchScreen(
             }
     }
 
-    //On search icon click while on search screen, open keyboard. Android only feature
-    if (getPlatform() == Platform.Android) {
+    //On search icon click while on search screen, open keyboard. Mobile-only feature
+    if (getPlatform() != Platform.Desktop) {
         val reloadDestination by sharedViewModel.reloadDestination.collectAsStateWithLifecycle()
         val keyboardController = LocalSoftwareKeyboardController.current
         LaunchedEffect(reloadDestination) {
@@ -388,7 +422,12 @@ fun SearchScreen(
         AnimatedContent(
             targetState = searchUIType,
             transitionSpec = { PixelMotion.fadeThroughContentTransform() },
-            modifier = Modifier.fillMaxSize().hazeSource(hazeState),
+            modifier =
+                if (enableHeaderBlur) {
+                    Modifier.fillMaxSize().hazeSource(hazeState)
+                } else {
+                    Modifier.fillMaxSize()
+                },
             label = "searchUiTypeTransition",
         ) {
             when (it) {
@@ -398,7 +437,8 @@ fun SearchScreen(
                             .padding(horizontal = 16.dp)
                             .pixelVerticalOverscroll(),
                         state = suggestionsState,
-                        contentPadding = PaddingValues(top = searchBarHeight, bottom = 10.dp),
+                        contentPadding = PaddingValues(top = searchBarHeight + 6.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         itemsIndexed(
                             items = searchScreenState.suggestYTItems,
@@ -417,18 +457,18 @@ fun SearchScreen(
                         ) { _, item ->
                             SuggestItemRow(
                                 searchResult = item,
-                                onItemClick = { item ->
+                                onItemClick = { clicked ->
                                     focusManager.clearFocus()
-                                    when (item) {
+                                    when (clicked) {
                                         is SongsResult, is VideosResult -> {
-                                            val firstTrack: Track = (item as? SongsResult)?.toTrack() ?: (item as VideosResult).toTrack()
+                                            val firstTrack: Track = (clicked as? SongsResult)?.toTrack() ?: (clicked as VideosResult).toTrack()
                                             val isJio = firstTrack.videoId.startsWith("saavn:")
                                             searchViewModel.setQueueData(
                                                 QueueData.Data(
                                                     listTracks = arrayListOf(firstTrack),
                                                     firstPlayedTrack = firstTrack,
                                                     playlistId = if (isJio) "saavn_radio:${firstTrack.videoId}" else "RDAMVM${firstTrack.videoId}",
-                                                    playlistName = "\"${searchText}\" ${getStringBlocking(Res.string.in_search)}",
+                                                    playlistName = "\"${searchText}\" $inSearchLabel",
                                                     playlistType = PlaylistType.RADIO,
                                                     continuation = null,
                                                 ),
@@ -438,20 +478,20 @@ fun SearchScreen(
 
                                         is ArtistsResult -> {
                                             navController.navigate(
-                                                ArtistDestination(item.browseId),
+                                                ArtistDestination(clicked.browseId),
                                             )
                                         }
 
                                         is AlbumsResult -> {
                                             navController.navigate(
-                                                AlbumDestination(item.browseId),
+                                                AlbumDestination(clicked.browseId),
                                             )
                                         }
 
                                         is PlaylistsResult -> {
                                             navController.navigate(
                                                 PlaylistDestination(
-                                                    item.browseId,
+                                                    clicked.browseId,
                                                 ),
                                             )
                                         }
@@ -461,51 +501,64 @@ fun SearchScreen(
                         }
                         itemsIndexed(
                             items = searchScreenState.suggestQueries,
-                            key = { index, it -> "query_${index}_$it" },
+                            key = { index, q -> "query_${index}_$q" },
                         ) { _, suggestion ->
-                            Row(
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = ripple(),
-                                            onClick = {
-                                                searchText = suggestion
-                                                focusManager.clearFocus()
-                                                isSearchSubmitted = true
-                                                searchViewModel.insertSearchHistory(suggestion)
-                                                when (searchScreenState.searchType) {
-                                                    SearchType.ALL -> searchViewModel.searchAll(suggestion)
-                                                    SearchType.SONGS -> searchViewModel.searchSongs(suggestion)
-                                                    SearchType.VIDEOS -> searchViewModel.searchVideos(suggestion)
-                                                    SearchType.ALBUMS -> searchViewModel.searchAlbums(suggestion)
-                                                    SearchType.ARTISTS -> searchViewModel.searchArtists(suggestion)
-                                                    SearchType.PLAYLISTS -> searchViewModel.searchPlaylists(suggestion)
-                                                    SearchType.FEATURED_PLAYLISTS -> searchViewModel.searchFeaturedPlaylist(suggestion)
-                                                    SearchType.PODCASTS -> searchViewModel.searchPodcast(suggestion)
-                                                }
-                                            },
-                                        ).padding(horizontal = 12.dp, vertical = 2.dp)
-                                        .clip(RoundedCornerShape(8.dp)),
-                                verticalAlignment = Alignment.CenterVertically,
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .pixelClickable(pressedScale = 0.98f, hoveredScale = 1.008f) {
+                                            searchText = suggestion
+                                            focusManager.clearFocus()
+                                            isSearchSubmitted = true
+                                            searchViewModel.insertSearchHistory(suggestion)
+                                            runSearch(suggestion, searchScreenState.searchType)
+                                        },
                             ) {
-                                Text(
-                                    text = suggestion,
-                                    style = typo().bodyMedium,
-                                )
-                                Spacer(modifier = Modifier.weight(1f))
-                                IconButton(
-                                    onClick = {
-                                        searchText = suggestion
-                                        focusRequester.requestFocus()
-                                    },
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        imageVector = PulseIcons.ArrowOutward,
-                                        contentDescription = "Search suggestion",
-                                        modifier = Modifier.size(24.dp),
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = PulseIcons.Search,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = suggestion,
+                                        style = PixelTypography.cardTitle(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
                                     )
+                                    IconButton(
+                                        onClick = {
+                                            searchText = suggestion
+                                            focusRequester.requestFocus()
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = PulseIcons.ArrowOutward,
+                                            contentDescription = "Search suggestion",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -518,7 +571,6 @@ fun SearchScreen(
                 }
 
                 SearchUIType.SEARCH_HISTORY -> {
-                    // Search history state
                     Column(
                         modifier =
                             Modifier
@@ -528,26 +580,52 @@ fun SearchScreen(
                         LazyColumn(
                             state = historyState,
                             modifier = Modifier.pixelVerticalOverscroll(),
-                            contentPadding = PaddingValues(top = searchBarHeight, bottom = 10.dp),
+                            contentPadding = PaddingValues(top = searchBarHeight + 6.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             stickyHeader {
                                 Crossfade(
                                     targetState = searchHistory.isNotEmpty(),
-                                ) {
-                                    if (it) {
+                                ) { hasHistory ->
+                                    if (hasHistory) {
                                         Row(
                                             modifier =
                                                 Modifier
                                                     .fillMaxWidth()
-                                                    .background(MaterialTheme.colorScheme.background),
+                                                    .background(MaterialTheme.colorScheme.background)
+                                                    .padding(vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
-                                            TextButton(
+                                            Text(
+                                                text = "RECENT SEARCHES",
+                                                style = PixelTypography.eyebrow(),
+                                                modifier = Modifier.padding(start = 4.dp),
+                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                                 onClick = { searchViewModel.deleteSearchHistory() },
                                             ) {
-                                                Text(
-                                                    text = stringResource(Res.string.clear_search_history),
-                                                    color = MaterialTheme.colorScheme.onBackground,
-                                                )
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = PulseIcons.Close,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                    Text(
+                                                        text = stringResource(Res.string.clear_search_history),
+                                                        style = PixelTypography.chipLabel(MaterialTheme.colorScheme.onSecondaryContainer).copy(
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                        ),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -555,54 +633,65 @@ fun SearchScreen(
                             }
                             itemsIndexed(
                                 items = searchHistory,
-                                key = { index, it -> "history_${index}_$it" },
+                                key = { index, h -> "history_${index}_$h" },
                             ) { _, historyItem ->
-                                Row(
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
                                     modifier =
                                         Modifier
                                             .fillMaxWidth()
                                             .animateItem()
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .clip(RoundedCornerShape(18.dp))
                                             .pixelClickable(pressedScale = 0.98f, hoveredScale = 1.008f) {
                                                 searchText = historyItem
                                                 focusManager.clearFocus()
                                                 isSearchSubmitted = true
                                                 searchViewModel.insertSearchHistory(historyItem)
-                                                when (searchScreenState.searchType) {
-                                                    SearchType.ALL -> searchViewModel.searchAll(historyItem)
-                                                    SearchType.SONGS -> searchViewModel.searchSongs(historyItem)
-                                                    SearchType.VIDEOS -> searchViewModel.searchVideos(historyItem)
-                                                    SearchType.ALBUMS -> searchViewModel.searchAlbums(historyItem)
-                                                    SearchType.ARTISTS -> searchViewModel.searchArtists(historyItem)
-                                                    SearchType.PLAYLISTS -> searchViewModel.searchPlaylists(historyItem)
-                                                    SearchType.FEATURED_PLAYLISTS -> searchViewModel.searchFeaturedPlaylist(historyItem)
-                                                    SearchType.PODCASTS -> searchViewModel.searchPodcast(historyItem)
-                                                }
-                                            }.padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                                runSearch(historyItem, searchScreenState.searchType)
+                                            },
                                 ) {
-                                    Icon(
-                                        imageVector = PulseIcons.History,
-                                        contentDescription = "Search history",
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                    Spacer(modifier = Modifier.padding(horizontal = 12.dp))
-                                    Text(
-                                        text = historyItem,
-                                        style = typo().bodyMedium,
-                                    )
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    IconButton(
-                                        onClick = {
-                                            searchText = historyItem
-                                            focusRequester.requestFocus()
-                                        },
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(
-                                            imageVector = PulseIcons.ArrowOutward,
-                                            contentDescription = "Search suggestion",
-                                            modifier = Modifier.size(24.dp),
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .size(38.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = PulseIcons.History,
+                                                contentDescription = "Search history",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = historyItem,
+                                            style = PixelTypography.cardTitle(),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
                                         )
+                                        IconButton(
+                                            onClick = {
+                                                searchText = historyItem
+                                                focusRequester.requestFocus()
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = PulseIcons.ArrowOutward,
+                                                contentDescription = "Search suggestion",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -618,111 +707,140 @@ fun SearchScreen(
                 SearchUIType.EMPTY -> {
                     val mood = moodAndGenres
                     if (mood == null) {
-                        // First run only: the repository serves its cached copy before hitting the
-                        // network, so this spinner is never seen again after the first fetch.
                         CenterLoadingBox(Modifier.fillMaxSize())
                     } else {
-                        // Capped and centred: on a wide desktop window the grid would otherwise
-                        // span the whole width, stretching four tiles into long bars. 1100.dp
-                        // keeps a tile near 250.dp, which is its natural size.
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.TopCenter,
                         ) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(moodGridColumns),
-                            modifier =
-                                Modifier
-                                    .fillMaxHeight()
-                                    .widthIn(max = 1100.dp)
-                                    .padding(horizontal = 16.dp)
-                                    .pixelVerticalOverscroll(),
-                            state = moodGridState,
-                            contentPadding = PaddingValues(top = searchBarHeight),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Column(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            // Breathing room on both sides of this block: above it
-                                            // sits the floating search bar, below it the tile grid.
-                                            .padding(top = 36.dp, bottom = 20.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(
-                                        text = stringResource(Res.string.everything_you_need),
-                                        style = typo().titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Text(
-                                        text = stringResource(Res.string.search_for_songs_artists_albums_playlists_and_more),
-                                        style = typo().bodyMedium,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                            }
-                            mood.sections.forEachIndexed { index, section ->
-                                // First section runs straight on from the header block above it,
-                                // so its own heading would just be a second title in a row.
-                                if (index > 0) {
-                                    item(span = { GridItemSpan(maxLineSpan) }) {
-                                        Text(
-                                            // Section titles come from YouTube already localised,
-                                            // so there is no string resource to pick here.
-                                            text = section.title,
-                                            style = typo().titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            modifier = Modifier.padding(top = 8.dp),
-                                        )
-                                    }
-                                }
-                                // Key must include the section: every section lives in this ONE
-                                // grid, and "For you" repeats categories that also appear under
-                                // Moods or Genres, so params alone collides.
-                                itemsIndexed(section.items, key = { idx, it -> "${section.title}/${idx}/${it.params}" }) { idx, item ->
-                                    // LazyVerticalGrid only composes tiles inside the viewport, so
-                                    // putting the request here IS the laziness — a category the
-                                    // user never scrolls to never costs a browse.
-                                    LaunchedEffect(item.params) {
-                                        searchViewModel.loadMoodArtwork(item.params)
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .animateItem()
-                                            .pixelGridScrollScale(
-                                                gridState = moodGridState,
-                                                key = "${section.title}/${idx}/${item.params}",
-                                                minScale = 0.94f,
-                                                minAlpha = 0.88f,
-                                            ),
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(moodGridColumns),
+                                modifier =
+                                    Modifier
+                                        .fillMaxHeight()
+                                        .widthIn(max = 1100.dp)
+                                        .padding(horizontal = 16.dp)
+                                        .pixelVerticalOverscroll(),
+                                state = moodGridState,
+                                contentPadding = PaddingValues(top = searchBarHeight + 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    PixelExpressiveSurfaceCard(
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
+                                        cornerRadius = 28.dp,
+                                        contentPadding = PaddingValues(vertical = 18.dp, horizontal = 16.dp),
                                     ) {
-                                        MoodCategoryCard(
-                                            title = item.title,
-                                            artworkUrl = moodArtwork[item.params],
+                                        PixelSectionHeader(
+                                            eyebrow = "EXPLORE CATALOG",
+                                            title = stringResource(Res.string.everything_you_need),
+                                            subtitle = stringResource(Res.string.search_for_songs_artists_albums_playlists_and_more),
+                                        )
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        val quickScopes =
+                                            listOf(
+                                                SearchType.SONGS to PulseIcons.GraphicEq,
+                                                SearchType.VIDEOS to PulseIcons.PlayCircle,
+                                                SearchType.ALBUMS to PulseIcons.Album,
+                                                SearchType.PLAYLISTS to PulseIcons.LibraryMusic,
+                                                SearchType.ARTISTS to PulseIcons.Groups,
+                                                SearchType.PODCASTS to PulseIcons.RssFeed,
+                                            )
+                                        Row(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            navController.navigate(MoodDestination(item.params))
+                                            quickScopes.forEach { (scopeType, scopeIcon) ->
+                                                PixelQuickPillButton(
+                                                    text = stringResource(scopeType.toStringRes()),
+                                                    icon = scopeIcon,
+                                                    containerColor =
+                                                        if (searchScreenState.searchType == scopeType) {
+                                                            MaterialTheme.colorScheme.primaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                                        },
+                                                    contentColor =
+                                                        if (searchScreenState.searchType == scopeType) {
+                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        },
+                                                    iconTint =
+                                                        if (searchScreenState.searchType == scopeType) {
+                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.primary
+                                                        },
+                                                    onClick = {
+                                                        searchViewModel.setSearchType(scopeType)
+                                                        focusRequester.requestFocus()
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }
+                                mood.sections.forEachIndexed { index, section ->
+                                    item(span = { GridItemSpan(maxLineSpan) }) {
+                                        PixelSectionHeader(
+                                            eyebrow = if (index == 0) "MOODS & GENRES" else null,
+                                            title = section.title,
+                                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+                                            action = {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                ) {
+                                                    Text(
+                                                        text = "${section.items.size}",
+                                                        style = PixelTypography.chipLabel(MaterialTheme.colorScheme.onSurfaceVariant).copy(
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                        ),
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                    itemsIndexed(section.items, key = { idx, item -> "${section.title}/${idx}/${item.params}" }) { idx, item ->
+                                        LaunchedEffect(item.params) {
+                                            searchViewModel.loadMoodArtwork(item.params)
+                                        }
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .animateItem()
+                                                    .pixelGridScrollScale(
+                                                        gridState = moodGridState,
+                                                        key = "${section.title}/${idx}/${item.params}",
+                                                        minScale = 0.94f,
+                                                        minAlpha = 0.88f,
+                                                    ),
+                                        ) {
+                                            MoodCategoryCard(
+                                                title = item.title,
+                                                artworkUrl = moodArtwork[item.params],
+                                            ) {
+                                                navController.navigate(MoodDestination(item.params))
+                                            }
+                                        }
+                                    }
+                                }
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    EndOfPage()
+                                }
                             }
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                EndOfPage()
-                            }
-                        }
                         }
                     }
                 }
 
                 SearchUIType.SEARCH_RESULTS -> {
-                    // Content area — chips now live in the blurred bar block above.
                     Column(modifier = Modifier.fillMaxSize()) {
                         PullToRefreshBox(
                             modifier = Modifier.fillMaxSize(),
@@ -732,16 +850,7 @@ fun SearchScreen(
                                 if (query.isNotEmpty()) {
                                     isSearchSubmitted = true
                                     searchViewModel.insertSearchHistory(query)
-                                    when (searchScreenState.searchType) {
-                                        SearchType.ALL -> searchViewModel.searchAll(query)
-                                        SearchType.SONGS -> searchViewModel.searchSongs(query)
-                                        SearchType.VIDEOS -> searchViewModel.searchVideos(query)
-                                        SearchType.ALBUMS -> searchViewModel.searchAlbums(query)
-                                        SearchType.ARTISTS -> searchViewModel.searchArtists(query)
-                                        SearchType.PLAYLISTS -> searchViewModel.searchPlaylists(query)
-                                        SearchType.FEATURED_PLAYLISTS -> searchViewModel.searchFeaturedPlaylist(query)
-                                        SearchType.PODCASTS -> searchViewModel.searchPodcast(query)
-                                    }
+                                    runSearch(query, searchScreenState.searchType)
                                 }
                             },
                             isRefreshing = uiState is SearchScreenUIState.Loading,
@@ -853,12 +962,7 @@ fun SearchScreen(
                                                                                     listTracks = arrayListOf(firstTrack),
                                                                                     firstPlayedTrack = firstTrack,
                                                                                     playlistId = if (isJio) "saavn_radio:${result.videoId}" else "RDAMVM${result.videoId}",
-                                                                                    playlistName =
-                                                                                        "\"${searchText}\" ${
-                                                                                            getStringBlocking(
-                                                                                                Res.string.in_search,
-                                                                                            )
-                                                                                        }",
+                                                                                    playlistName = "\"${searchText}\" $inSearchLabel",
                                                                                     playlistType = PlaylistType.RADIO,
                                                                                     continuation = null,
                                                                                 ),
@@ -893,12 +997,7 @@ fun SearchScreen(
                                                                                     listTracks = arrayListOf(firstTrack),
                                                                                     firstPlayedTrack = firstTrack,
                                                                                     playlistId = "RDAMVM${result.videoId}",
-                                                                                    playlistName =
-                                                                                        "\"${searchText}\" ${
-                                                                                            getStringBlocking(
-                                                                                                Res.string.in_search,
-                                                                                            )
-                                                                                        }",
+                                                                                    playlistName = "\"${searchText}\" $inSearchLabel",
                                                                                     playlistType = PlaylistType.RADIO,
                                                                                     continuation = null,
                                                                                 ),
@@ -969,61 +1068,55 @@ fun SearchScreen(
                                                         item { Spacer(modifier = Modifier.height(150.dp)) }
                                                     }
                                                 } else {
-                                                    Box(
-                                                        modifier = Modifier.fillMaxSize(),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Text(
-                                                            text = stringResource(Res.string.no_results_found),
-                                                            style = typo().titleMedium,
-                                                            textAlign = TextAlign.Center,
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                        )
-                                                    }
+                                                    PixelSearchStateCard(
+                                                        icon = PulseIcons.Search,
+                                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        title = stringResource(Res.string.no_results_found),
+                                                        subtitle = stringResource(Res.string.search_for_songs_artists_albums_playlists_and_more),
+                                                        actionLabel = stringResource(Res.string.what_do_you_want_to_listen_to),
+                                                        onAction = {
+                                                            searchText = ""
+                                                            isSearchSubmitted = false
+                                                            searchUIType = SearchUIType.EMPTY
+                                                            focusRequester.requestFocus()
+                                                        },
+                                                    )
                                                 }
                                             }
                                         }
                                     }
 
                                     is SearchScreenUIState.Error -> {
-                                        Box {
-                                            // Error state
-                                            Column(
-                                                modifier = Modifier.align(Alignment.Center),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                            ) {
-                                                Text(
-                                                    text = stringResource(Res.string.error_occurred),
-                                                    style = typo().titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    textAlign = TextAlign.Center,
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                )
-                                                Spacer(modifier = Modifier.height(10.dp))
-                                                Button(onClick = {
-                                                    if (searchText.isNotEmpty()) {
-                                                        searchViewModel.searchAll(searchText)
-                                                    }
-                                                }) {
-                                                    Text(text = stringResource(Res.string.retry))
+                                        PixelSearchStateCard(
+                                            icon = PulseIcons.Error,
+                                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                            title = stringResource(Res.string.error_occurred),
+                                            actionLabel = stringResource(Res.string.retry),
+                                            onAction = {
+                                                if (searchText.isNotEmpty()) {
+                                                    runSearch(searchText, searchScreenState.searchType)
                                                 }
-                                            }
-                                        }
+                                            },
+                                        )
                                     }
 
                                     SearchScreenUIState.Empty -> {
-                                        // Empty state
-                                        Box(
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text(
-                                                text = stringResource(Res.string.no_results_found),
-                                                style = typo().titleMedium,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                        }
+                                        PixelSearchStateCard(
+                                            icon = PulseIcons.Search,
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            title = stringResource(Res.string.no_results_found),
+                                            subtitle = stringResource(Res.string.search_for_songs_artists_albums_playlists_and_more),
+                                            actionLabel = stringResource(Res.string.what_do_you_want_to_listen_to),
+                                            onAction = {
+                                                searchText = ""
+                                                isSearchSubmitted = false
+                                                searchUIType = SearchUIType.EMPTY
+                                                focusRequester.requestFocus()
+                                            },
+                                        )
                                     }
                                 }
                             }
@@ -1051,9 +1144,20 @@ fun SearchScreen(
                             if (atTop) {
                                 Modifier.background(Color.Transparent)
                             } else {
-                                Modifier.hazeEffect(hazeState, style = HazeMaterials.ultraThin()) {
-                                    blurEnabled = true
-                                }
+                                Modifier
+                                    .background(
+                                        MaterialTheme.colorScheme.surfaceContainer.copy(
+                                            alpha = if (enableHeaderBlur) 0.72f else 0.95f,
+                                        ),
+                                    ).then(
+                                        if (enableHeaderBlur) {
+                                            Modifier.hazeEffect(hazeState, style = HazeMaterials.ultraThin()) {
+                                                blurEnabled = true
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
                             },
                         ).windowInsetsPadding(WindowInsets.statusBars)
                         .padding(vertical = 10.dp),
@@ -1076,13 +1180,10 @@ fun SearchScreen(
                 },
                 onOpenActions = { showSelectionSheet = true },
                 containerColor = Color.Transparent,
-                // Zero here AND on the SearchBar below: the Column that holds them both consumes
-                // the status bar once, for the whole stack. Leaving it on either child reserves it
-                // a second time — which is the slab of padding this screen used to show.
                 windowInsets = WindowInsets(0),
             )
         }
-        // Search Bar with Animated Placeholder
+        // Pixel Pill Search Bar with Animated Placeholder
         SearchBar(
             inputField = {
                 SearchBarDefaults.InputField(
@@ -1091,10 +1192,6 @@ fun SearchScreen(
                         searchText = newText
                     },
                     onSearch = { query ->
-                        // A pasted YouTube link is a destination, not a query. Translating it into
-                        // the app's own deep link hands it to the same intent flow that handles
-                        // shared links, so it plays or opens straight away instead of being
-                        // searched for as text. Anything else falls through to a normal search.
                         val deepLink = query.toAppDeepLinkOrNull()
                         if (deepLink != null) {
                             focusManager.clearFocus()
@@ -1103,23 +1200,13 @@ fun SearchScreen(
                             isSearchSubmitted = true
                             focusManager.clearFocus()
                             searchViewModel.insertSearchHistory(query)
-                            when (searchScreenState.searchType) {
-                                SearchType.ALL -> searchViewModel.searchAll(query)
-                                SearchType.SONGS -> searchViewModel.searchSongs(query)
-                                SearchType.VIDEOS -> searchViewModel.searchVideos(query)
-                                SearchType.ALBUMS -> searchViewModel.searchAlbums(query)
-                                SearchType.ARTISTS -> searchViewModel.searchArtists(query)
-                                SearchType.PLAYLISTS -> searchViewModel.searchPlaylists(query)
-                                SearchType.FEATURED_PLAYLISTS -> searchViewModel.searchFeaturedPlaylist(query)
-                                SearchType.PODCASTS -> searchViewModel.searchPodcast(query)
-                            }
+                            runSearch(query, searchScreenState.searchType)
                         }
                     },
                     expanded = false,
                     onExpandedChange = {},
                     enabled = true,
                     placeholder = {
-                        // Animated placeholder text
                         AnimatedContent(
                             targetState = currentPlaceholderIndex,
                             transitionSpec = {
@@ -1129,7 +1216,11 @@ fun SearchScreen(
                         ) { index ->
                             Text(
                                 text = placeholderTexts[index],
-                                style = typo().labelMedium,
+                                style = PixelTypography.chipLabel(MaterialTheme.colorScheme.onSurfaceVariant).copy(
+                                    fontSize = 15.sp,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     },
@@ -1137,26 +1228,34 @@ fun SearchScreen(
                         Icon(
                             imageVector = PulseIcons.Search,
                             contentDescription = "Search",
+                            tint = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     },
                     trailingIcon = {
-                        // X button only shows when there's text
                         if (searchText.isNotEmpty()) {
                             val clearInteraction = remember { MutableInteractionSource() }
-                            IconButton(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .pixelTapScale(clearInteraction, pressedScale = 0.84f),
-                                interactionSource = clearInteraction,
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 onClick = {
                                     searchText = ""
                                     isSearchSubmitted = false
                                 },
+                                interactionSource = clearInteraction,
+                                modifier =
+                                    Modifier
+                                        .padding(end = 6.dp)
+                                        .size(32.dp)
+                                        .pixelTapScale(clearInteraction, pressedScale = 0.84f),
                             ) {
-                                Icon(
-                                    imageVector = PulseIcons.Close,
-                                    contentDescription = "Clear search",
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = PulseIcons.Close,
+                                        contentDescription = "Clear search",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                     },
@@ -1170,49 +1269,61 @@ fun SearchScreen(
                     .focusRequester(focusRequester)
                     .onFocusChanged {
                         isFocused = it.isFocused
-                    }.padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(8.dp),
-            // See the note on SongSelectionTopAppBar above — the Column owns the status-bar inset.
+                    }.padding(horizontal = 16.dp)
+                    .border(
+                        width = 1.dp,
+                        color =
+                            if (isFocused) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
+                            },
+                        shape = CircleShape,
+                    ),
+            shape = CircleShape,
+            colors =
+                SearchBarDefaults.colors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
             windowInsets = WindowInsets(0),
             content = {},
         )
-                // Filter chips ride along inside the blurred block instead of sitting in the
-                // results branch. That way searchBarHeight covers them too, results scroll
-                // underneath the whole thing, and the glass has something to blur.
                 AnimatedVisibility(visible = searchUIType == SearchUIType.SEARCH_RESULTS) {
                     Row(
                         modifier =
                             Modifier
                                 .horizontalScroll(chipRowState)
                                 .padding(top = 10.dp)
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SearchType.entries.forEach { id ->
                             val isSelected = id == searchScreenState.searchType
-                            Spacer(modifier = Modifier.width(4.dp))
+                            val icon =
+                                when (id) {
+                                    SearchType.ALL -> PulseIcons.Search
+                                    SearchType.SONGS -> PulseIcons.GraphicEq
+                                    SearchType.VIDEOS -> PulseIcons.PlayCircle
+                                    SearchType.ALBUMS -> PulseIcons.Album
+                                    SearchType.ARTISTS -> PulseIcons.Groups
+                                    SearchType.PLAYLISTS -> PulseIcons.LibraryMusic
+                                    SearchType.FEATURED_PLAYLISTS -> PulseIcons.TrendingUp
+                                    SearchType.PODCASTS -> PulseIcons.RssFeed
+                                }
                             Chip(
                                 isAnimated = uiState is SearchScreenUIState.Loading,
                                 isSelected = isSelected,
                                 text = stringResource(id.toStringRes()),
+                                leadingIcon = icon,
                             ) {
                                 if (id != searchScreenState.searchType) {
                                     searchViewModel.setSearchType(id)
                                     val query = searchText.trim()
                                     if (query.isNotEmpty()) {
-                                        when (id) {
-                                            SearchType.ALL -> searchViewModel.searchAll(query)
-                                            SearchType.SONGS -> searchViewModel.searchSongs(query)
-                                            SearchType.VIDEOS -> searchViewModel.searchVideos(query)
-                                            SearchType.ALBUMS -> searchViewModel.searchAlbums(query)
-                                            SearchType.ARTISTS -> searchViewModel.searchArtists(query)
-                                            SearchType.PLAYLISTS -> searchViewModel.searchPlaylists(query)
-                                            SearchType.FEATURED_PLAYLISTS -> searchViewModel.searchFeaturedPlaylist(query)
-                                            SearchType.PODCASTS -> searchViewModel.searchPodcast(query)
-                                        }
+                                        runSearch(query, id)
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.width(4.dp))
                         }
                     }
                 }
@@ -1226,129 +1337,164 @@ fun SuggestItemRow(
     searchResult: SearchResultType,
     onItemClick: (SearchResultType) -> Unit,
 ) {
-    Row(
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable { onItemClick(searchResult) }
-                .padding(vertical = 8.dp, horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+                .clip(RoundedCornerShape(16.dp))
+                .pixelClickable(pressedScale = 0.98f, hoveredScale = 1.01f) { onItemClick(searchResult) },
     ) {
-        val url =
-            when (searchResult) {
-                is SongsResult -> {
-                    searchResult.thumbnails?.lastOrNull()?.url
-                }
-
-                is AlbumsResult -> {
-                    searchResult.thumbnails.lastOrNull()?.url
-                }
-
-                is ArtistsResult -> {
-                    searchResult.thumbnails.lastOrNull()?.url
-                }
-
-                is PlaylistsResult -> {
-                    searchResult.thumbnails.lastOrNull()?.url
-                }
-
-                is VideosResult -> {
-                    searchResult.thumbnails?.lastOrNull()?.url
-                }
-
-                else -> {
-                    null
-                }
-            }
-
-        Box(
+        Row(
             modifier =
                 Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(4.dp)),
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp, horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            AsyncImage(
-                model =
-                    ImageRequest
-                        .Builder(LocalPlatformContext.current)
-                        .data(url)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .diskCacheKey(url)
-                        .crossfade(true)
-                        .build(),
-                placeholder = rememberHolderPainter(),
-                error = rememberHolderPainter(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
+            val url =
+                when (searchResult) {
+                    is SongsResult -> searchResult.thumbnails?.lastOrNull()?.url
+                    is AlbumsResult -> searchResult.thumbnails.lastOrNull()?.url
+                    is ArtistsResult -> searchResult.thumbnails.lastOrNull()?.url
+                    is PlaylistsResult -> searchResult.thumbnails.lastOrNull()?.url
+                    is VideosResult -> searchResult.thumbnails?.lastOrNull()?.url
+                    else -> null
+                }
+            val thumbShape = if (searchResult is ArtistsResult) CircleShape else RoundedCornerShape(12.dp)
+
+            Box(
                 modifier =
                     Modifier
-                        .size(40.dp)
-                        .clip(
-                            if (searchResult is ArtistsResult) {
-                                CircleShape
-                            } else {
-                                RoundedCornerShape(4.dp)
-                            },
-                        ),
-            )
-        }
+                        .size(44.dp)
+                        .clip(thumbShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f), thumbShape),
+            ) {
+                AsyncImage(
+                    model =
+                        ImageRequest
+                            .Builder(LocalPlatformContext.current)
+                            .data(url)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .diskCacheKey(url)
+                            .crossfade(true)
+                            .build(),
+                    placeholder = rememberHolderPainter(),
+                    error = rememberHolderPainter(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(44.dp).clip(thumbShape),
+                )
+            }
 
-        Spacer(modifier = Modifier.padding(horizontal = 12.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            val title =
-                when (searchResult) {
-                    is SongsResult -> {
-                        searchResult.title
-                    }
+            Column(modifier = Modifier.weight(1f)) {
+                val title =
+                    when (searchResult) {
+                        is SongsResult -> searchResult.title
+                        is AlbumsResult -> searchResult.title
+                        is ArtistsResult -> searchResult.artist
+                        is PlaylistsResult -> searchResult.title
+                        is VideosResult -> searchResult.title
+                        else -> null
+                    } ?: "Unknown"
 
-                    is AlbumsResult -> {
-                        searchResult.title
-                    }
-
-                    is ArtistsResult -> {
-                        searchResult.artist
-                    }
-
-                    is PlaylistsResult -> {
-                        searchResult.title
-                    }
-
-                    is VideosResult -> {
-                        searchResult.title
-                    }
-
-                    else -> {
-                        null
-                    }
-                } ?: "Unknown"
-
-            Text(
-                text = title,
-                style = typo().labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-
-            val subtitle =
-                when (searchResult) {
-                    is SongsResult -> searchResult.artists?.map { it.name }?.connectArtists()
-                    is AlbumsResult -> searchResult.artists.map { it.name }.connectArtists()
-                    is PlaylistsResult -> searchResult.author.ifEmpty { "YouTube Music" }
-                    is ArtistsResult -> stringResource(Res.string.artists)
-                    is VideosResult -> searchResult.artists?.map { it.name }?.connectArtists()
-                    else -> null
-                } ?: "Unknown"
-
-            if (subtitle.isNotEmpty()) {
                 Text(
-                    text = subtitle,
-                    style = typo().bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = title,
+                    style = PixelTypography.cardTitle(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(modifier = Modifier.height(2.dp))
+
+                val subtitle =
+                    when (searchResult) {
+                        is SongsResult -> searchResult.artists?.map { it.name }?.connectArtists()
+                        is AlbumsResult -> searchResult.artists.map { it.name }.connectArtists()
+                        is PlaylistsResult -> searchResult.author.ifEmpty { "YouTube Music" }
+                        is ArtistsResult -> stringResource(Res.string.artists)
+                        is VideosResult -> searchResult.artists?.map { it.name }?.connectArtists()
+                        else -> null
+                    } ?: "Unknown"
+
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        text = subtitle,
+                        style = PixelTypography.cardSubtitle(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelSearchStateCard(
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    title: String,
+    subtitle: String? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        PixelExpressiveSurfaceCard(cornerRadius = 28.dp) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(containerColor),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = title,
+                    style = PixelTypography.sectionTitle(),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = subtitle,
+                        style = PixelTypography.sectionSubtitle(),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (!actionLabel.isNullOrBlank() && onAction != null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        shape = CircleShape,
+                        onClick = onAction,
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            style = PixelTypography.chipLabel(),
+                        )
+                    }
+                }
             }
         }
     }

@@ -88,7 +88,6 @@ import com.pulse.music.expect.ui.layerBackdrop
 import com.pulse.music.expect.ui.rememberBackdrop
 import com.pulse.music.expect.ui.toImageBitmap
 import com.pulse.music.extension.getScreenSizeInfo
-import com.pulse.music.extension.getStringBlocking
 import com.pulse.music.extension.smoothScrimBrush
 import com.pulse.music.extension.toImmersiveBackground
 import com.pulse.music.ui.component.AddToPlaylistModalBottomSheet
@@ -1152,14 +1151,15 @@ private fun RecentlyPlayedSection(
     val records = uiState.recentlyRecord.data ?: return
     if (records.isEmpty()) return
     Column {
-        SectionHeader(stringResource(Res.string.your_recently_played), gutter) {
+        val recentlyPlayedTitle = stringResource(Res.string.your_recently_played)
+        SectionHeader(recentlyPlayedTitle, gutter) {
             navController.navigate(RecentlySongsDestination)
         }
         records.forEach { pair ->
             SongRow(
                 pair = pair.second,
                 all = records.map { it.second },
-                playlistName = getStringBlocking(Res.string.your_recently_played),
+                playlistName = recentlyPlayedTitle,
                 playingTrack = playingTrack,
                 sharedViewModel = sharedViewModel,
                 selectionState = selectionState,
@@ -1267,7 +1267,8 @@ private fun TopTracksSection(
     val tracks = uiState.topTracks.data?.take(5) ?: return
     if (tracks.isEmpty()) return
     Column {
-        SectionHeader(stringResource(Res.string.your_top_tracks), gutter) {
+        val topTracksTitle = stringResource(Res.string.your_top_tracks)
+        SectionHeader(topTracksTitle, gutter) {
             navController.navigate(
                 LibraryDynamicPlaylistDestination(
                     // The period on screen, not the latest one: the playlist opens its own view
@@ -1280,7 +1281,7 @@ private fun TopTracksSection(
             SongRow(
                 pair = pair.second,
                 all = tracks.map { it.second },
-                playlistName = getStringBlocking(Res.string.your_top_tracks),
+                playlistName = topTracksTitle,
                 playingTrack = playingTrack,
                 sharedViewModel = sharedViewModel,
                 selectionState = selectionState,

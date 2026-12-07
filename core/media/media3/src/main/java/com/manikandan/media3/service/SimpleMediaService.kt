@@ -39,13 +39,14 @@ import com.manikandan.media3.R
 import com.manikandan.media3.extension.toCommandButton
 import com.manikandan.media3.utils.CoilBitmapLoader
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.qualifier.named
@@ -73,6 +74,9 @@ internal class SimpleMediaService :
 
     private var pauseTimeoutJob: Job? = null
     private val pauseGracePeriodMs = 120_000L // 2 minutes (120 seconds) grace period before releasing foreground / stopping
+
+    @Volatile
+    private var cachedStopOnTaskRemoved = false
 
     private val powerManager by lazy { getSystemService<PowerManager>() }
     private val wifiManager by lazy { applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager }
@@ -166,6 +170,17 @@ internal class SimpleMediaService :
     override fun onCreate() {
         super.onCreate()
         Logger.w("Service", "Simple Media Service Created")
+
+        coroutineScope.launch(Dispatchers.IO) {
+            combine(
+                dataStoreManager.killServiceOnExit,
+                dataStoreManager.getString(DataStoreManager.STOP_ON_CLOSE_RECENTS),
+            ) { kill, stopRecents ->
+                kill == DataStoreManager.TRUE || stopRecents == "true"
+            }.distinctUntilChanged().collect { shouldStop ->
+                cachedStopOnTaskRemoved = shouldStop
+            }
+        }
 
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider(
@@ -282,22 +297,19 @@ internal class SimpleMediaService :
         runCatching { player.removeListener(playbackLockListener) }
         releaseLocks()
         Logger.w("Service", "Starting release process")
-        runBlocking {
-            try {
-                // Release MediaSession and ensure playback is completely stopped
-                mediaSession?.run {
-                    this.player.pause()
-                    this.player.playWhenReady = false
-                    this.player.stop()
-                    this.release()
-                }
-                // Release handler (contains coroutines and jobs, which also releases the adapter)
-                simpleMediaServiceHandler.release()
-                mediaSession = null
-                Logger.w("Service", "Simple Media Service Released")
-            } catch (e: Exception) {
-                Logger.e("Service", "Error during release: ${e.message}")
+        try {
+            // Release MediaSession and ensure playback is completely stopped without blocking Main
+            mediaSession?.run {
+                this.player.pause()
+                this.player.playWhenReady = false
+                this.player.stop()
+                this.release()
             }
+            simpleMediaServiceHandler.release()
+            mediaSession = null
+            Logger.w("Service", "Simple Media Service Released")
+        } catch (e: Exception) {
+            Logger.e("Service", "Error during release: ${e.message}")
         }
     }
 
@@ -399,11 +411,7 @@ internal class SimpleMediaService :
     @UnstableApi
     override fun onTaskRemoved(rootIntent: Intent?) {
         Logger.w("Service", "Simple Media Service Task Removed")
-        val shouldStop = runBlocking {
-            val kill = dataStoreManager.killServiceOnExit.firstOrNull() == DataStoreManager.TRUE
-            val stopRecents = dataStoreManager.getString(DataStoreManager.STOP_ON_CLOSE_RECENTS).firstOrNull() == "true"
-            kill || stopRecents
-        }
+        val shouldStop = cachedStopOnTaskRemoved
         if (shouldStop) {
             Logger.w("Service", "Stop music on close from recents enabled — stopping playback and foreground service.")
             try {

@@ -32,6 +32,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import com.kmpalette.loader.rememberNetworkLoader
 import com.kmpalette.rememberDominantColorState
+import com.manikandan.ktorext.getEngine
 import com.pulse.music.Platform
 import com.pulse.music.extension.angledGradientBackground
 import com.pulse.music.extension.artworkScrimBrush
@@ -39,7 +40,6 @@ import com.pulse.music.extension.rgbFactor
 import com.pulse.music.getPlatform
 import com.pulse.music.ui.theme.desktopPanelDark
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import io.ktor.http.Url
 
 /**
@@ -118,7 +118,7 @@ fun AmbientThemeGlow(
  * real colour would flash as a wrong glow for the first frames.
  */
 internal object SharedPaletteHttpClient {
-    val client: HttpClient by lazy { HttpClient(CIO) }
+    val client: HttpClient by lazy { HttpClient(getEngine()) }
 }
 
 @Composable
@@ -151,16 +151,41 @@ fun MovingAmbientLightBackground(
     val prim = if (primaryColor.isSpecified && primaryColor != Color.Transparent && primaryColor != Color.Black) {
         primaryColor
     } else {
-        Color(0xFF818CF8) // Soft periwinkle fallback
+        Color(0xFFC05800) // Chocolate Truffle warm caramel fallback
     }
 
     val sec = if (secondaryColor.isSpecified && secondaryColor != Color.Transparent && secondaryColor != Color.Black) {
         secondaryColor
     } else {
-        prim.copy(alpha = 0.8f)
+        Color(0xFF713600)
     }
 
     val tertiary = lerp(prim, sec, 0.5f)
+    val animatedPrim by animateColorAsState(prim, tween(200), label = "animPrim")
+    val animatedSec by animateColorAsState(sec, tween(200), label = "animSec")
+    val animatedTert by animateColorAsState(tertiary, tween(200), label = "animTert")
+
+    // Fast static ambient gradient on high-performance mode or canvas overlay so video & touch stay 120fps.
+    if (com.pulse.music.ui.theme.LocalHighPerformanceMode.current || alphaMultiplier < 0.45f) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .drawBehind {
+                    if (size.width <= 0f || size.height <= 0f) return@drawBehind
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                animatedPrim.copy(alpha = 0.38f * alphaMultiplier),
+                                animatedSec.copy(alpha = 0.24f * alphaMultiplier),
+                                Color.Black,
+                            ),
+                        ),
+                    )
+                },
+        )
+        return
+    }
 
     val infiniteTransition = rememberInfiniteTransition(label = "ambientMovement")
 
@@ -169,7 +194,7 @@ fun MovingAmbientLightBackground(
         initialValue = 0f,
         targetValue = 2f * PI.toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 11000, easing = LinearEasing),
+            animation = tween(durationMillis = 12000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "driftAngle1",
@@ -179,25 +204,21 @@ fun MovingAmbientLightBackground(
         initialValue = 0f,
         targetValue = 2f * PI.toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8500, easing = LinearEasing),
+            animation = tween(durationMillis = 9500, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "driftAngle2",
     )
 
     val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.14f,
+        initialValue = 0.92f,
+        targetValue = 1.10f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6500, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 7000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "pulseScale",
     )
-
-    val animatedPrim by animateColorAsState(prim, tween(200), label = "animPrim")
-    val animatedSec by animateColorAsState(sec, tween(200), label = "animSec")
-    val animatedTert by animateColorAsState(tertiary, tween(200), label = "animTert")
 
     Box(
         modifier = modifier
@@ -209,16 +230,15 @@ fun MovingAmbientLightBackground(
                 val w = size.width
                 val h = size.height
 
-                // Orb 1: Primary vibrant color moving around top-center
-                val x1 = w * 0.45f + cos(t1) * (w * 0.28f)
-                val y1 = h * 0.28f + sin(t1) * (h * 0.16f)
-                val r1 = (w * 0.85f) * pulseScale
+                val x1 = w * 0.45f + cos(t1) * (w * 0.26f)
+                val y1 = h * 0.28f + sin(t1) * (h * 0.14f)
+                val r1 = (w * 0.82f) * pulseScale
 
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            animatedPrim.copy(alpha = 0.48f * alphaMultiplier),
-                            animatedPrim.copy(alpha = 0.22f * alphaMultiplier),
+                            animatedPrim.copy(alpha = 0.44f * alphaMultiplier),
+                            animatedPrim.copy(alpha = 0.18f * alphaMultiplier),
                             Color.Transparent,
                         ),
                         center = Offset(x1, y1),
@@ -228,16 +248,15 @@ fun MovingAmbientLightBackground(
                     center = Offset(x1, y1),
                 )
 
-                // Orb 2: Secondary color moving diagonally across middle & bottom
-                val x2 = w * 0.55f + sin(t2) * (w * 0.30f)
-                val y2 = h * 0.62f + cos(t2) * (h * 0.20f)
-                val r2 = (w * 0.95f) * (2.02f - pulseScale)
+                val x2 = w * 0.55f + sin(t2) * (w * 0.28f)
+                val y2 = h * 0.62f + cos(t2) * (h * 0.18f)
+                val r2 = (w * 0.90f) * (2.02f - pulseScale)
 
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            animatedSec.copy(alpha = 0.42f * alphaMultiplier),
-                            animatedSec.copy(alpha = 0.16f * alphaMultiplier),
+                            animatedSec.copy(alpha = 0.38f * alphaMultiplier),
+                            animatedSec.copy(alpha = 0.14f * alphaMultiplier),
                             Color.Transparent,
                         ),
                         center = Offset(x2, y2),
@@ -247,16 +266,15 @@ fun MovingAmbientLightBackground(
                     center = Offset(x2, y2),
                 )
 
-                // Orb 3: Tertiary soft glow near upper-right / center
-                val x3 = w * 0.68f + cos(t2 + 1.5f) * (w * 0.22f)
-                val y3 = h * 0.22f + sin(t1 * 1.3f) * (h * 0.14f)
-                val r3 = w * 0.75f
+                val x3 = w * 0.68f + cos(t2 + 1.5f) * (w * 0.20f)
+                val y3 = h * 0.22f + sin(t1 * 1.3f) * (h * 0.12f)
+                val r3 = w * 0.70f
 
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            animatedTert.copy(alpha = 0.36f * alphaMultiplier),
-                            animatedTert.copy(alpha = 0.12f * alphaMultiplier),
+                            animatedTert.copy(alpha = 0.32f * alphaMultiplier),
+                            animatedTert.copy(alpha = 0.10f * alphaMultiplier),
                             Color.Transparent,
                         ),
                         center = Offset(x3, y3),

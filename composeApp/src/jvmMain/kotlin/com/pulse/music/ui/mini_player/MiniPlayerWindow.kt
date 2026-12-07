@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -25,6 +26,11 @@ import pulsemusic.composeapp.generated.resources.Res
 import pulsemusic.composeapp.generated.resources.circle_app_icon
 import java.awt.Dimension
 import java.util.prefs.Preferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.withContext
 
 /**
  * Mini player window - a separate always-on-top window for music controls.
@@ -71,16 +77,23 @@ fun MiniPlayerWindow(
         )
     }
 
-    // Save position on change
-    LaunchedEffect(windowState.position, windowState.size) {
-        val pos = windowState.position
-        Logger.w("MiniPlayerWindow", "Saving position: $pos")
-        if (pos is WindowPosition.Absolute) {
-            prefs.putFloat("windowX", pos.x.value)
-            prefs.putFloat("windowY", pos.y.value)
-        }
-        prefs.putFloat("windowWidth", windowState.size.width.value)
-        prefs.putFloat("windowHeight", windowState.size.height.value)
+    // Debounce and offload window geometry persistence so drags/resizes stay at native frame rate
+    LaunchedEffect(windowState) {
+        snapshotFlow { windowState.position to windowState.size }
+            .distinctUntilChanged()
+            .collectLatest { (pos, size) ->
+                delay(350)
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        if (pos is WindowPosition.Absolute) {
+                            prefs.putFloat("windowX", pos.x.value)
+                            prefs.putFloat("windowY", pos.y.value)
+                        }
+                        prefs.putFloat("windowWidth", size.width.value)
+                        prefs.putFloat("windowHeight", size.height.value)
+                    }
+                }
+            }
     }
 
     Window(

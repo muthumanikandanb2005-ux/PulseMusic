@@ -13,12 +13,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import org.jetbrains.compose.resources.Font
 import pulsemusic.composeapp.generated.resources.Res
+import pulsemusic.composeapp.generated.resources.poppins_bold
 import pulsemusic.composeapp.generated.resources.poppins_medium
+import pulsemusic.composeapp.generated.resources.poppins_regular
 
 @Composable
 fun fontFamily(): FontFamily =
     FontFamily(
-        Font(Res.font.poppins_medium, FontWeight.Normal, FontStyle.Normal),
+        Font(Res.font.poppins_regular, FontWeight.Normal, FontStyle.Normal),
+        Font(Res.font.poppins_medium, FontWeight.Medium, FontStyle.Normal),
+        Font(Res.font.poppins_medium, FontWeight.SemiBold, FontStyle.Normal),
+        Font(Res.font.poppins_bold, FontWeight.Bold, FontStyle.Normal),
     )
 
 /**
@@ -27,6 +32,101 @@ fun fontFamily(): FontFamily =
  * readable at light theme. Everything else leaves it false and gets theme-aware colors.
  */
 val LocalForceDarkText = staticCompositionLocalOf { false }
+
+/**
+ * Pixel / Material 3 Expressive typography helpers used on Home, Search, and Mood/Genre surfaces.
+ * Uses the multi-weight Poppins family with tight expressive tracking on headlines and open tracking
+ * on eyebrows and subtitles.
+ */
+object PixelTypography {
+    @Composable
+    fun heroTitle(color: Color = MaterialTheme.colorScheme.onBackground): TextStyle =
+        TextStyle(
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            letterSpacing = (-0.5).sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = fontFamily(),
+            color = color,
+        )
+
+    @Composable
+    fun eyebrow(color: Color = MaterialTheme.colorScheme.primary): TextStyle =
+        TextStyle(
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            letterSpacing = 1.25.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = fontFamily(),
+            color = color,
+        )
+
+    @Composable
+    fun sectionTitle(color: Color = MaterialTheme.colorScheme.onBackground): TextStyle =
+        TextStyle(
+            fontSize = 22.sp,
+            lineHeight = 27.sp,
+            letterSpacing = (-0.35).sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = fontFamily(),
+            color = color,
+        )
+
+    @Composable
+    fun sectionSubtitle(color: Color = MaterialTheme.colorScheme.onSurfaceVariant): TextStyle =
+        TextStyle(
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            letterSpacing = 0.15.sp,
+            fontWeight = FontWeight.Normal,
+            fontFamily = fontFamily(),
+            color = color,
+        )
+
+    @Composable
+    fun cardTitle(color: Color = MaterialTheme.colorScheme.onSurface): TextStyle =
+        TextStyle(
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            letterSpacing = (-0.1).sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = fontFamily(),
+            color = color,
+        )
+
+    @Composable
+    fun cardSubtitle(color: Color = MaterialTheme.colorScheme.onSurfaceVariant): TextStyle =
+        TextStyle(
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.1.sp,
+            fontWeight = FontWeight.Normal,
+            fontFamily = fontFamily(),
+            color = color,
+        )
+
+    @Composable
+    fun chipLabel(color: Color = Color.Unspecified): TextStyle =
+        TextStyle(
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            letterSpacing = 0.15.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = fontFamily(),
+            color = color,
+        )
+
+    @Composable
+    fun genreTitle(color: Color = MaterialTheme.colorScheme.onSurface): TextStyle =
+        TextStyle(
+            fontSize = 15.sp,
+            lineHeight = 19.sp,
+            letterSpacing = (-0.15).sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = fontFamily(),
+            color = color,
+        )
+}
 
 @Composable
 fun typo(
@@ -48,6 +148,8 @@ fun typo(
             titleSmall =
                 TextStyle(
                     fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    letterSpacing = (-0.05).sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = fontFamily,
                     color = titleColor,
@@ -55,6 +157,8 @@ fun typo(
             titleMedium =
                 TextStyle(
                     fontSize = 18.sp,
+                    lineHeight = 23.sp,
+                    letterSpacing = (-0.2).sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = fontFamily,
                     color = titleColor,
@@ -62,6 +166,8 @@ fun typo(
             titleLarge =
                 TextStyle(
                     fontSize = 25.sp,
+                    lineHeight = 31.sp,
+                    letterSpacing = (-0.4).sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily,
                     color = titleColor,
@@ -69,6 +175,8 @@ fun typo(
             bodySmall =
                 TextStyle(
                     fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    letterSpacing = 0.15.sp,
                     fontWeight = FontWeight.Normal,
                     fontFamily = fontFamily,
                     color = bodyColor,
@@ -76,6 +184,8 @@ fun typo(
             bodyMedium =
                 TextStyle(
                     fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    letterSpacing = 0.1.sp,
                     fontWeight = FontWeight.Normal,
                     fontFamily = fontFamily,
                     color = bodyColor,
@@ -83,6 +193,7 @@ fun typo(
             bodyLarge =
                 TextStyle(
                     fontSize = 18.sp,
+                    lineHeight = 24.sp,
                     fontWeight = FontWeight.Normal,
                     fontFamily = fontFamily,
                     color = bodyColor,
@@ -90,6 +201,8 @@ fun typo(
             displayLarge =
                 TextStyle(
                     fontSize = 20.sp,
+                    lineHeight = 26.sp,
+                    letterSpacing = (-0.25).sp,
                     fontWeight = FontWeight.Normal,
                     fontFamily = fontFamily,
                     color = bodyColor,
@@ -97,6 +210,8 @@ fun typo(
             headlineMedium =
                 TextStyle(
                     fontSize = 20.sp,
+                    lineHeight = 25.sp,
+                    letterSpacing = (-0.25).sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily,
                     color = bodyColor,
@@ -104,6 +219,8 @@ fun typo(
             headlineLarge =
                 TextStyle(
                     fontSize = 23.sp,
+                    lineHeight = 29.sp,
+                    letterSpacing = (-0.35).sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily,
                     color = bodyColor,
@@ -111,6 +228,8 @@ fun typo(
             labelMedium =
                 TextStyle(
                     fontSize = 16.sp,
+                    lineHeight = 21.sp,
+                    letterSpacing = 0.1.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily,
                     color = bodyColor,
@@ -118,6 +237,8 @@ fun typo(
             labelSmall =
                 TextStyle(
                     fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    letterSpacing = 0.15.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = fontFamily,
                     color = bodyColor,

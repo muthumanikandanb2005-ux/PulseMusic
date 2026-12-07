@@ -1,10 +1,12 @@
 package com.pulse.music.ui.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -12,7 +14,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,18 +28,20 @@ import com.pulse.music.ui.theme.LocalAppColors
 
 @Composable
 fun HomeItemShimmer() {
-    Column {
+    Column(modifier = Modifier.padding(vertical = 8.dp)) {
         Box(
             Modifier
-                .width(150.dp)
-                .height(36.dp)
-                .padding(vertical = 8.dp)
-                .background(
-                    color = LocalAppColors.current.shimmerBackground,
-                ).clip(RoundedCornerShape(10))
+                .width(160.dp)
+                .height(26.dp)
+                .clip(CircleShape)
+                .background(color = LocalAppColors.current.shimmerBackground)
                 .shimmer(),
         )
-        LazyRow(userScrollEnabled = false) {
+        Spacer(modifier = Modifier.height(10.dp))
+        LazyRow(
+            userScrollEnabled = false,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             items(10) {
                 PlaylistShimmer()
             }
@@ -47,39 +53,33 @@ fun HomeItemShimmer() {
 fun PlaylistShimmer() {
     Column(
         Modifier
-            .height(270.dp)
-            .padding(10.dp),
+            .height(260.dp)
+            .padding(6.dp),
     ) {
         Box(
             Modifier
                 .size(160.dp)
-                .clip(
-                    RoundedCornerShape(10),
-                ).background(
-                    color = LocalAppColors.current.shimmerBackground,
-                ).shimmer(),
+                .clip(RoundedCornerShape(20.dp))
+                .background(color = LocalAppColors.current.shimmerBackground)
+                .shimmer(),
         )
         Spacer(modifier = Modifier.size(10.dp))
         Box(
             Modifier
-                .width(130.dp)
-                .height(18.dp)
-                .clip(
-                    RoundedCornerShape(10),
-                ).background(
-                    color = LocalAppColors.current.shimmerBackground,
-                ).shimmer(),
+                .width(136.dp)
+                .height(16.dp)
+                .clip(CircleShape)
+                .background(color = LocalAppColors.current.shimmerBackground)
+                .shimmer(),
         )
-        Spacer(modifier = Modifier.size(10.dp))
+        Spacer(modifier = Modifier.size(8.dp))
         Box(
             Modifier
-                .width(130.dp)
-                .height(18.dp)
-                .clip(
-                    RoundedCornerShape(10),
-                ).background(
-                    color = LocalAppColors.current.shimmerBackground,
-                ).shimmer(),
+                .width(104.dp)
+                .height(14.dp)
+                .clip(CircleShape)
+                .background(color = LocalAppColors.current.shimmerBackground)
+                .shimmer(),
         )
     }
 }
@@ -88,36 +88,38 @@ fun PlaylistShimmer() {
 fun QuickPicksShimmerItem() {
     Row(
         Modifier
-            .height(70.dp)
-            .padding(10.dp),
+            .fillMaxWidth()
+            .height(64.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(50.dp)
-                .clip(RoundedCornerShape(10))
+                .size(46.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .background(LocalAppColors.current.shimmerBackground)
                 .shimmer(),
         )
         Column(
             Modifier
-                .padding(start = 10.dp)
+                .padding(start = 14.dp)
                 .wrapContentHeight(align = Alignment.CenterVertically)
                 .align(Alignment.CenterVertically),
         ) {
             Box(
                 Modifier
-                    .width(300.dp)
-                    .height(21.dp)
-                    .clip(RoundedCornerShape(10))
+                    .width(220.dp)
+                    .height(16.dp)
+                    .clip(CircleShape)
                     .background(LocalAppColors.current.shimmerBackground)
                     .shimmer(),
             )
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Box(
                 Modifier
-                    .width(260.dp)
-                    .height(21.dp)
-                    .clip(RoundedCornerShape(10))
+                    .width(150.dp)
+                    .height(13.dp)
+                    .clip(CircleShape)
                     .background(LocalAppColors.current.shimmerBackground)
                     .shimmer(),
             )
@@ -127,19 +129,25 @@ fun QuickPicksShimmerItem() {
 
 @Composable
 fun QuickPicksShimmer() {
-    Column {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(16.dp),
+    ) {
         Box(
             Modifier
-                .width(150.dp)
-                .height(36.dp)
-                .padding(vertical = 8.dp)
-                .background(
-                    color = LocalAppColors.current.shimmerBackground,
-                ).clip(RoundedCornerShape(10))
+                .width(140.dp)
+                .height(26.dp)
+                .clip(CircleShape)
+                .background(color = LocalAppColors.current.shimmerBackground)
                 .shimmer(),
         )
-        LazyColumn(userScrollEnabled = false) {
-            items(4) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Column {
+            repeat(4) {
                 QuickPicksShimmerItem()
             }
         }
@@ -149,11 +157,15 @@ fun QuickPicksShimmer() {
 @Composable
 fun HomeShimmer() {
     Column(
-        Modifier.padding(horizontal = 15.dp),
+        Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         QuickPicksShimmer()
-        LazyColumn(userScrollEnabled = false) {
-            items(10) {
+        LazyColumn(
+            userScrollEnabled = false,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(6) {
                 HomeItemShimmer()
             }
         }
@@ -163,53 +175,56 @@ fun HomeShimmer() {
 @Composable
 fun ShimmerSearchItem() {
     Row(
-        modifier = Modifier
-            .padding(vertical = 8.dp, horizontal = 16.dp)
-            .wrapContentHeight(),
-        verticalAlignment = Alignment.CenterVertically
+        modifier =
+            Modifier
+                .padding(vertical = 8.dp, horizontal = 16.dp)
+                .wrapContentHeight(),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Thumbnail shimmer
         Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(LocalAppColors.current.shimmerBackground)
-                .shimmer()
+            modifier =
+                Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LocalAppColors.current.shimmerBackground)
+                    .shimmer(),
         )
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(14.dp))
 
-        // Text content shimmer
         Column {
             Box(
-                modifier = Modifier
-                    .width(200.dp)
-                    .height(16.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(LocalAppColors.current.shimmerBackground)
-                    .shimmer()
+                modifier =
+                    Modifier
+                        .width(200.dp)
+                        .height(16.dp)
+                        .clip(CircleShape)
+                        .background(LocalAppColors.current.shimmerBackground)
+                        .shimmer(),
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Box(
-                modifier = Modifier
-                    .width(150.dp)
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(LocalAppColors.current.shimmerBackground)
-                    .shimmer()
+                modifier =
+                    Modifier
+                        .width(150.dp)
+                        .height(13.dp)
+                        .clip(CircleShape)
+                        .background(LocalAppColors.current.shimmerBackground)
+                        .shimmer(),
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Box(
-                modifier = Modifier
-                    .width(80.dp)
-                    .height(12.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(LocalAppColors.current.shimmerBackground)
-                    .shimmer()
+                modifier =
+                    Modifier
+                        .width(84.dp)
+                        .height(11.dp)
+                        .clip(CircleShape)
+                        .background(LocalAppColors.current.shimmerBackground)
+                        .shimmer(),
             )
         }
     }

@@ -126,9 +126,6 @@ import com.pulse.music.ui.icon.Share
 import com.pulse.music.ui.icon.ThumbsUpDown
 import com.pulse.music.viewModel.LyricsProvider
 
-import androidx.compose.foundation.isSystemInDarkTheme
-import com.pulse.music.ui.theme.LocalIsPearlLavenderTheme
-
 import com.manikandan.common.Config.MAIN_PLAYER
 import androidx.compose.animation.Crossfade
 import com.pulse.music.expect.ui.MediaPlayerView
@@ -136,7 +133,7 @@ import com.pulse.music.expect.ui.MediaPlayerViewWithSubtitle
 import com.pulse.music.ui.icon.Fullscreen
 import com.pulse.music.ui.screen.player.content.expressive.WavySeekBar
 
-internal val BitChordNeonAccent = Color(0xFFA788FA)
+internal val BitChordNeonAccent = Color(0xFFC05800)
 private val BitChordOledBlack = Color(0xFF000000)
 private val BitChordSurface = Color(0xFF0D0D10)
 
@@ -158,8 +155,6 @@ fun NowPlayingContentBitChord(
         val songTitle = state.screenData.nowPlayingTitle.ifEmpty { "Pulse Music" }
         val artistName = state.screenData.artistName.ifEmpty { "Manikandan" }
 
-        val isLavender = LocalIsPearlLavenderTheme.current
-        val isDark = isSystemInDarkTheme()
         var showShareLyricsSheet by rememberSaveable { mutableStateOf(false) }
 
         val albumThemeColor = remember(state.spotShadowColor, state.startColor.value) {
@@ -183,20 +178,14 @@ fun NowPlayingContentBitChord(
         BoxWithConstraints(
             modifier = modifier
                 .fillMaxSize()
-                .then(
-                    if (isLavender) {
-                        Modifier.background(MaterialTheme.colorScheme.background)
-                    } else {
-                        Modifier.background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    accentColor.copy(alpha = 0.28f),
-                                    BitChordOledBlack.copy(alpha = 0.82f),
-                                    BitChordOledBlack,
-                                ),
-                            ),
-                        )
-                    },
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = 0.28f),
+                            BitChordOledBlack.copy(alpha = 0.85f),
+                            BitChordOledBlack,
+                        ),
+                    ),
                 ),
         ) {
         val hasCanvas = state.screenData.canvasData != null
@@ -326,9 +315,9 @@ fun NowPlayingContentBitChord(
             ),
             label = "BreatheAlpha",
         )
-        if (!hasCanvas && (state.ambientModeEnabled || isLavender)) {
-            val fallbackA = Color(0xFFA788FA)
-            val fallbackB = if (isDark) Color(0xFFF288C6) else Color(0xFFF2B8C6)
+        if (!hasCanvas && state.ambientModeEnabled) {
+            val fallbackA = Color(0xFFC05800)
+            val fallbackB = Color(0xFF713600)
             val glowStop1 = if (animatedAmbientColor != Color.Black && animatedAmbientColor.isSpecified) animatedAmbientColor else fallbackA
             val glowStop2 = if (animatedSecondaryColor != Color.Black && animatedSecondaryColor.isSpecified) animatedSecondaryColor else fallbackB
 
@@ -675,7 +664,6 @@ private fun BitChordTopBar(
     actions: NowPlayingContentActions,
     accentColor: Color,
 ) {
-    val isLavender = LocalIsPearlLavenderTheme.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -690,7 +678,7 @@ private fun BitChordTopBar(
             Icon(
                 imageVector = state.dismissIcon,
                 contentDescription = "Dismiss",
-                tint = if (isLavender) MaterialTheme.colorScheme.onBackground else Color.White,
+                tint = Color.White,
                 modifier = Modifier.size(26.dp),
             )
         }
@@ -717,7 +705,7 @@ private fun BitChordTopBar(
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontWeight = FontWeight.Medium,
                 ),
-                color = if (isLavender) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.7f),
+                color = Color.White.copy(alpha = 0.7f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 200.dp),
@@ -732,7 +720,7 @@ private fun BitChordTopBar(
             Icon(
                 imageVector = PulseIcons.MoreVert,
                 contentDescription = "More Options",
-                tint = if (isLavender) MaterialTheme.colorScheme.onBackground else Color.White,
+                tint = Color.White,
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -1027,7 +1015,6 @@ internal fun BitChordTrackInfoRow(
     hideSongStatus: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val isLavender = LocalIsPearlLavenderTheme.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1043,7 +1030,7 @@ internal fun BitChordTrackInfoRow(
                     fontWeight = FontWeight.Bold,
                     fontSize = 22.sp,
                 ),
-                color = if (isLavender) MaterialTheme.colorScheme.onBackground else Color.White,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1058,7 +1045,7 @@ internal fun BitChordTrackInfoRow(
                         fontWeight = FontWeight.Normal,
                         fontSize = 15.sp,
                     ),
-                    color = if (isLavender) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.72f),
+                    color = Color.White.copy(alpha = 0.72f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false).clickable { onArtistClick() },
@@ -1125,7 +1112,6 @@ private fun BitChordIsolatedScrubber(
     actions: NowPlayingContentActions,
     accentColor: Color,
 ) {
-    val isLavender = LocalIsPearlLavenderTheme.current
     val timeline by state.timelineFlow.collectAsStateWithLifecycle()
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
@@ -1157,8 +1143,8 @@ private fun BitChordIsolatedScrubber(
             progressFraction = currentFraction,
             isPlaying = state.controllerState.isPlaying,
             activeColor = accentColor,
-            trackColor = if (isLavender) MaterialTheme.colorScheme.surfaceVariant else Color.White.copy(alpha = 0.2f),
-            thumbColor = if (isLavender) MaterialTheme.colorScheme.primary else Color.White,
+            trackColor = Color.White.copy(alpha = 0.2f),
+            thumbColor = Color.White,
             onSliderChange = { newPercent ->
                 isDragging = true
                 dragProgress = newPercent / 100f
@@ -1190,7 +1176,7 @@ private fun BitChordIsolatedScrubber(
                     fontWeight = FontWeight.SemiBold,
                     shadow = timeShadow,
                 ),
-                color = if (isLavender) MaterialTheme.colorScheme.primary else Color.White,
+                color = Color.White,
             )
 
             val remainingMs = (totalMs - currentMs).coerceAtLeast(0L)
@@ -1202,7 +1188,7 @@ private fun BitChordIsolatedScrubber(
                     fontWeight = FontWeight.Medium,
                     shadow = timeShadow,
                 ),
-                color = if (isLavender) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.85f),
+                color = Color.White.copy(alpha = 0.85f),
             )
         }
     }
@@ -1282,16 +1268,15 @@ private fun BitChordThinSlider(
                     size = Size(playedWidth, barHeight),
                     cornerRadius = cornerRadius,
                 )
-                // Visible playhead thumb for clear progressive timing indication
-                val thumbRadius = if (isTouching) 7.dp.toPx() else 4.5.dp.toPx()
-                val thumbCenter = Offset(
-                    x = playedWidth.coerceIn(thumbRadius, barWidth - thumbRadius),
-                    y = barHeight / 2f,
-                )
-                drawCircle(
-                    color = Color.White,
-                    radius = thumbRadius,
-                    center = thumbCenter,
+                // Visible capsule bar thumb for clear progressive timing indication (zero circular dots)
+                val thumbWidth = if (isTouching) 5.dp.toPx() else 3.5.dp.toPx()
+                val thumbHeight = if (isTouching) 16.dp.toPx() else 12.dp.toPx()
+                val thumbX = (playedWidth - thumbWidth / 2f).coerceIn(0f, (barWidth - thumbWidth).coerceAtLeast(0f))
+                drawRoundRect(
+                    color = Color(0xFFFDFBD4),
+                    topLeft = Offset(thumbX, (barHeight - thumbHeight) / 2f),
+                    size = Size(thumbWidth, thumbHeight),
+                    cornerRadius = CornerRadius(thumbWidth / 2f, thumbWidth / 2f),
                 )
             }
         }
@@ -1307,7 +1292,6 @@ internal fun BitChordTransportRow(
     accentColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val isLavender = LocalIsPearlLavenderTheme.current
     val isShuffle = state.controllerState.isShuffle
     val repeatState = state.controllerState.repeatState
     val haptic = LocalHapticFeedback.current
@@ -1356,13 +1340,7 @@ internal fun BitChordTransportRow(
                 .size(width = 56.dp, height = 52.dp)
                 .scale(prevScale)
                 .clip(RoundedCornerShape(26.dp))
-                .background(
-                    if (isLavender) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        Color.White.copy(alpha = 0.12f)
-                    }
-                )
+                .background(Color.White.copy(alpha = 0.12f))
                 .clickable(
                     interactionSource = prevInteraction,
                     indication = null,
@@ -1376,7 +1354,7 @@ internal fun BitChordTransportRow(
             Icon(
                 imageVector = PulseIcons.SkipPrevious,
                 contentDescription = "Previous",
-                tint = if (isLavender) MaterialTheme.colorScheme.onSecondaryContainer else Color.White,
+                tint = Color.White,
                 modifier = Modifier.size(30.dp),
             )
         }
@@ -1448,13 +1426,7 @@ internal fun BitChordTransportRow(
                 .size(width = 56.dp, height = 52.dp)
                 .scale(nextScale)
                 .clip(RoundedCornerShape(26.dp))
-                .background(
-                    if (isLavender) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        Color.White.copy(alpha = 0.12f)
-                    }
-                )
+                .background(Color.White.copy(alpha = 0.12f))
                 .clickable(
                     interactionSource = nextInteraction,
                     indication = null,
@@ -1468,7 +1440,7 @@ internal fun BitChordTransportRow(
             Icon(
                 imageVector = PulseIcons.SkipNext,
                 contentDescription = "Next",
-                tint = if (isLavender) MaterialTheme.colorScheme.onSecondaryContainer else Color.White,
+                tint = Color.White,
                 modifier = Modifier.size(30.dp),
             )
         }
@@ -1515,13 +1487,12 @@ private fun BitChordActionDock(
     actions: NowPlayingContentActions,
     accentColor: Color,
 ) {
-    val isLavender = LocalIsPearlLavenderTheme.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (isLavender) MaterialTheme.colorScheme.surface.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.06f))
+            .background(Color.White.copy(alpha = 0.06f))
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically,
@@ -1731,7 +1702,6 @@ private fun BitChordSpotifyLyricsCard(
     val hasLines = lyricsData.lyrics?.lines?.any { !it.words.isNullOrBlank() } == true
     if (!hasLines) return
 
-    val isLavender = LocalIsPearlLavenderTheme.current
     val infiniteTransition = rememberInfiniteTransition(label = "SpotifyCardNeon")
     val cardGlowAlpha by infiniteTransition.animateFloat(
         initialValue = 0.35f,
@@ -1758,7 +1728,7 @@ private fun BitChordSpotifyLyricsCard(
                 shape = RoundedCornerShape(22.dp),
             ),
         shape = RoundedCornerShape(22.dp),
-        color = if (isLavender) MaterialTheme.colorScheme.surface.copy(alpha = 0.5f) else Color(0xFF101015),
+        color = Color(0xFF0A0A0D),
     ) {
         Column(
             modifier = Modifier

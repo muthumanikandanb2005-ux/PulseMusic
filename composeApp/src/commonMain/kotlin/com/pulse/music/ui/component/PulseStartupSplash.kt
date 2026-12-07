@@ -54,10 +54,10 @@ import org.jetbrains.compose.resources.painterResource
 import pulsemusic.composeapp.generated.resources.Res
 import pulsemusic.composeapp.generated.resources.circle_app_icon
 
-private val PulseSoftMint = Color(0xFFA788FA)
-private val PulseSoftEmerald = Color(0xFF818CF8)
-private val PulseDeepBlack = Color(0xFF000000)
-private val PulseGoldAccent = Color(0xFFFFD700)
+private val PulseSoftMint = Color(0xFFC05800)
+private val PulseSoftEmerald = Color(0xFFE08334)
+private val PulseDeepBlack = Color(0xFF140C04)
+private val PulseGoldAccent = Color(0xFFFDFBD4)
 
 @Composable
 fun PulseStartupSplash(
@@ -198,29 +198,22 @@ fun PulseStartupSplash(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Premium Badge with soft styling
+                // Premium Badge with soft Chocolate Truffle styling
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = Color(0xFF101B15),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PulseSoftMint.copy(alpha = 0.45f)),
+                    color = Color(0xFF38240D),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, PulseSoftMint.copy(alpha = 0.55f)),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(PulseGoldAccent),
-                        )
-                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = "PREMIUM AUDIO",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 2.sp,
-                            color = PulseSoftEmerald,
+                            color = PulseGoldAccent,
                         )
                     }
                 }

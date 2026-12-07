@@ -3,13 +3,13 @@ package com.manikandan.kotlinytmusicscraper.utils
 import com.manikandan.kotlinytmusicscraper.models.response.AudioData
 import com.manikandan.logger.Logger
 import kotlinx.serialization.json.Json
-import java.security.MessageDigest
-import java.time.Instant
+import okio.ByteString.Companion.encodeUtf8
 import kotlin.io.encoding.Base64
+import kotlin.time.Clock
 
-fun ByteArray.toHex(): String = joinToString(separator = "") { eachByte -> "%02x".format(eachByte) }
+fun ByteArray.toHex(): String = joinToString(separator = "") { eachByte -> (eachByte.toInt() and 0xFF).toString(16).padStart(2, '0') }
 
-fun sha1(str: String): String = MessageDigest.getInstance("SHA-1").digest(str.toByteArray()).toHex()
+fun sha1(str: String): String = str.encodeUtf8().sha1().hex()
 
 fun parseCookieString(cookie: String): Map<String, String> =
     cookie
@@ -42,7 +42,7 @@ fun generateNetscapeCookies(
     path: String = "/",
     secure: Boolean = false,
     httpOnly: Boolean = false,
-    expirationTimeSeconds: Long = Instant.now().epochSecond + 86400 * 365,
+    expirationTimeSeconds: Long = Clock.System.now().epochSeconds + 86400 * 365,
 ): String {
     val header =
         "# Netscape HTTP Cookie File\n" +

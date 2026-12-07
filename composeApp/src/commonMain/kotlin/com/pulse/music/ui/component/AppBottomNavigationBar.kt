@@ -274,22 +274,6 @@ fun AppBottomNavigationBar(
                                     color = contentColor,
                                     maxLines = 1,
                                 )
-                                // Active Tab Dot Indicator with spring pop
-                                AnimatedVisibility(
-                                    visible = selected,
-                                    enter = scaleIn(PixelMotion.SpringBouncy) + fadeIn(tween(180)),
-                                    exit = scaleOut(PixelMotion.SpringFast) + fadeOut(tween(120)),
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Spacer(Modifier.height(2.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .size(4.dp)
-                                                .clip(CircleShape)
-                                                .background(contentColor),
-                                        )
-                                    }
-                                }
                             }
                         }
                     }

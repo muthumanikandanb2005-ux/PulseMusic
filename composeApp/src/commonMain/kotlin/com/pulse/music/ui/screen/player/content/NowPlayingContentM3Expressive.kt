@@ -64,11 +64,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -503,7 +505,6 @@ private fun NowPlayingM3ExpressiveLayout(
                         Spacer(
                             modifier =
                                 Modifier
-                                    .animateContentSize()
                                     .height(
                                         middleLayoutPaddingDp.dp,
                                     ).fillMaxWidth(),
@@ -537,7 +538,6 @@ private fun NowPlayingM3ExpressiveLayout(
                             contentAlignment = Alignment.Center,
                             modifier =
                                 Modifier
-                                    .animateContentSize()
                                     .height(
                                         middleLayoutPaddingDp.dp,
                                     ).fillMaxWidth(),
@@ -600,7 +600,7 @@ private fun NowPlayingM3ExpressiveLayout(
                                     },
                             ) {
                                 ExpressiveTrackInfoRow(state = state, actions = actions)
-                                if (getPlatform() == Platform.Android) {
+                                if (getPlatform() != Platform.Desktop) {
                                     ExpressivePlaybackControls(
                                         state = state,
                                         actions = actions,
@@ -660,8 +660,7 @@ private fun NowPlayingM3ExpressiveLayout(
                                     Column(
                                         modifier =
                                             Modifier
-                                                .fillMaxWidth()
-                                                .animateContentSize(),
+                                                .fillMaxWidth(),
                                     ) {
                                         this@Column.AnimatedVisibility(
                                             visible = state.currentLyricLineIndex > -1,
@@ -907,6 +906,22 @@ internal fun ColumnScope.ExpressivePlaybackControls(
     showShuffleAndRepeat: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val timeline by state.timelineFlow.collectAsStateWithLifecycle()
+    var isSliding by remember { mutableStateOf(false) }
+    var dragPercent by remember { mutableFloatStateOf(state.sliderValue) }
+    val progressFraction = if (isSliding) {
+        (dragPercent / 100f).coerceIn(0f, 1f)
+    } else if (timeline.total > 0L) {
+        (timeline.current.toFloat() / timeline.total.toFloat()).coerceIn(0f, 1f)
+    } else {
+        (state.sliderValue / 100f).coerceIn(0f, 1f)
+    }
+    val currentDisplayMs = if (isSliding && timeline.total > 0L) {
+        (timeline.total * (dragPercent / 100f)).roundToLong()
+    } else {
+        timeline.current
+    }
+
     Box(
         Modifier
             .padding(
@@ -915,38 +930,35 @@ internal fun ColumnScope.ExpressivePlaybackControls(
             .then(sliderModifier),
     ) {
         WavySeekBar(
-            progressFraction = state.sliderValue / 100f,
+            progressFraction = progressFraction,
             isPlaying = state.controllerState.isPlaying,
-            // Classic swaps the slider color to the rainbow while
-            // crossfading (state.sliderTrackColor); tonal primary
-            // otherwise.
             activeColor =
-                if (state.timelineState.isCrossfading) {
+                if (timeline.isCrossfading) {
                     state.sliderTrackColor
                 } else {
                     colorScheme.primary
                 },
             trackColor = colorScheme.secondaryContainer,
             thumbColor = colorScheme.primary,
-            onSliderChange = actions.onSliderChange,
-            onSliderChangeFinished = actions.onSliderChangeFinished,
+            onSliderChange = { pct ->
+                isSliding = true
+                dragPercent = pct
+                actions.onSliderChange(pct)
+            },
+            onSliderChangeFinished = {
+                isSliding = false
+                actions.onSliderChangeFinished()
+            },
         )
     }
-    // Time row — same math and negative guard as Classic
-    // (formatDuration renders any negative as NA:NA).
     Row(
         Modifier
             .fillMaxWidth()
-            // Drawn 8dp closer to the wave without shrinking the
-            // seekbar's 40dp touch target or moving the layout slot:
-            // the same 8dp visually opens the gap to the transport
-            // row below (owner: times sat too far from the slider,
-            // too close to the controls).
             .offset(y = (-8).dp)
             .padding(horizontal = 20.dp),
     ) {
         Text(
-            text = formatDuration((state.timelineState.total * (state.sliderValue / 100f)).roundToLong()),
+            text = formatDuration(currentDisplayMs),
             style = typo().bodyMedium,
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Left,
@@ -954,12 +966,12 @@ internal fun ColumnScope.ExpressivePlaybackControls(
         AnimatedVisibility(
             enter = fadeIn(),
             exit = fadeOut(),
-            visible = state.timelineState.isCrossfading,
+            visible = timeline.isCrossfading,
         ) {
             M3ECrossfadingLabel()
         }
         Text(
-            text = formatDuration(state.timelineState.total),
+            text = formatDuration(timeline.total),
             style = typo().bodyMedium,
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Right,
@@ -973,7 +985,7 @@ internal fun ColumnScope.ExpressivePlaybackControls(
     )
     ExpressiveTransportRow(
         controllerState = state.controllerState,
-        loading = state.timelineState.loading,
+        loading = timeline.loading,
         onUIEvent = actions.onUIEvent,
         modifier = Modifier.padding(horizontal = 20.dp),
         showShuffleAndRepeat = showShuffleAndRepeat,

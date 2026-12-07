@@ -42,7 +42,7 @@ fun AppUpdateDialog(viewModel: SharedViewModel) {
                 Text(
                     text = "⚡ Pulse Music ${update.tagName} Available",
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFA788FA),
+                    color = Color(0xFFE08334),
                 )
             },
             text = {
@@ -58,8 +58,8 @@ fun AppUpdateDialog(viewModel: SharedViewModel) {
                                 LinearProgressIndicator(
                                     progress = { state.progress },
                                     modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                                    color = Color(0xFFA788FA),
-                                    trackColor = Color(0xFF333333),
+                                    color = Color(0xFFC05800),
+                                    trackColor = Color(0xFF38240D),
                                 )
                                 val percent = (state.progress * 100).toInt()
                                 val mbDown = ((state.downloadedBytes * 10L) / (1024L * 1024L)).toFloat() / 10f
@@ -79,7 +79,7 @@ fun AppUpdateDialog(viewModel: SharedViewModel) {
                             Text(
                                 text = "Update downloaded! Installing and restarting Pulse Music...",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFA788FA),
+                                color = Color(0xFFE08334),
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -107,8 +107,8 @@ fun AppUpdateDialog(viewModel: SharedViewModel) {
                             viewModel.downloadAndInstallUpdate(update)
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFA788FA),
-                            contentColor = Color.Black,
+                            containerColor = Color(0xFFC05800),
+                            contentColor = Color(0xFFFDFBD4),
                         ),
                         shape = RoundedCornerShape(10.dp),
                     ) {
@@ -124,11 +124,11 @@ fun AppUpdateDialog(viewModel: SharedViewModel) {
                     TextButton(onClick = {
                         viewModel.dismissUpdate()
                     }) {
-                        Text("Later", color = Color(0xFFA788FA))
+                        Text("Later", color = Color(0xFFE08334))
                     }
                 }
             },
-            containerColor = Color(0xFF1A1A1A),
+            containerColor = Color(0xFF241708),
         )
     }
 }

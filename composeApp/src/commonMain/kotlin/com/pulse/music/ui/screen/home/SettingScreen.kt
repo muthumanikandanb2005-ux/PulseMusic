@@ -1,7 +1,4 @@
 package com.pulse.music.ui.screen.home
-import androidx.compose.foundation.verticalScroll
-import com.pulse.music.ui.navigation.destination.home.ListenTogetherDestination
-import androidx.compose.foundation.rememberScrollState
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -10,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -18,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,8 +38,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
@@ -51,6 +52,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -67,6 +69,9 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.pulse.music.ui.navigation.destination.home.ListenTogetherDestination
+import com.pulse.music.ui.navigation.destination.home.ListenTogetherSettingsDestination
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -138,12 +143,15 @@ import com.pulse.music.ui.component.EndOfPage
 import com.pulse.music.ui.component.ImportLinkDialog
 import com.pulse.music.ui.component.ImportProgressDialog
 import com.pulse.music.ui.component.LoadingDialog
+import com.pulse.music.ui.component.PixelTonalIconButton
 import com.pulse.music.ui.component.PulseSegmentedControl
 import com.pulse.music.ui.component.PulseSettingDivider
 import com.pulse.music.ui.component.PulseSettingRow
 import com.pulse.music.ui.component.PulseSettingsBadge
 import com.pulse.music.ui.component.PulseSettingsCard
+import com.pulse.music.ui.component.PulseSettingsCategoryStrip
 import com.pulse.music.ui.component.PulseSettingsHeader
+import com.pulse.music.ui.component.PulseSettingsHeroSummary
 import com.pulse.music.ui.component.PulseSettingsSearchBar
 import com.pulse.music.ui.component.RippleIconButton
 import com.pulse.music.ui.component.getSettingsThemeColors
@@ -161,6 +169,7 @@ import com.pulse.music.ui.icon.Error
 import com.pulse.music.ui.icon.FastForward
 import com.pulse.music.ui.icon.Fullscreen
 import com.pulse.music.ui.icon.GraphicEq
+import com.pulse.music.ui.icon.Groups
 import com.pulse.music.ui.icon.Headphones
 import com.pulse.music.ui.icon.Help
 import com.pulse.music.ui.icon.History
@@ -197,6 +206,7 @@ import com.pulse.music.ui.navigation.destination.login.DiscordLoginDestination
 import com.pulse.music.ui.navigation.destination.login.LastfmLoginDestination
 import com.pulse.music.ui.navigation.destination.login.LoginDestination
 import com.pulse.music.ui.navigation.destination.login.SpotifyLoginDestination
+import com.pulse.music.ui.theme.PixelTypography
 import com.pulse.music.ui.theme.md_theme_dark_primary
 import com.pulse.music.ui.theme.parseThemeColorHex
 import com.pulse.music.ui.theme.typo
@@ -222,6 +232,7 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.rememberHazeState
+import com.manikandan.domain.extension.epochMillisToLocalDateTime
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -291,9 +302,6 @@ import pulsemusic.composeapp.generated.resources.theme_mode_system
 import pulsemusic.composeapp.generated.resources.third_party_libraries
 import pulsemusic.composeapp.generated.resources.warning
 import pulsemusic.composeapp.generated.resources.youtube_account
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -368,7 +376,6 @@ fun SettingScreen(
     val fraction by viewModel.fraction.collectAsStateWithLifecycle()
     val lastCheckUpdate by viewModel.lastCheckForUpdate.collectAsStateWithLifecycle()
     val enableLiquidGlass by viewModel.enableLiquidGlass.collectAsStateWithLifecycle()
-    val pearlLavenderTheme by viewModel.pearlLavenderTheme.collectAsStateWithLifecycle()
     val themeMode by sharedViewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_LIGHT)
     val themeColorSource by sharedViewModel.getThemeColorSource().collectAsStateWithLifecycle(DataStoreManager.THEME_COLOR_DEFAULT)
     val customThemeColorHex by sharedViewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
@@ -411,8 +418,11 @@ fun SettingScreen(
     var fullScreenCover by rememberSaveable { mutableStateOf(true) }
     val legacyMesh by viewModel.legacyMesh.collectAsStateWithLifecycle()
     val playAnimOverCellular by viewModel.playAnimOverCellular.collectAsStateWithLifecycle()
-    var syncedLyricsEnabled by rememberSaveable { mutableStateOf(true) }
-    var blurLyricsEnabled by rememberSaveable { mutableStateOf(true) }
+    val syncedLyricsPref by remember { dataStoreManager.getString("synced_lyrics") }.collectAsStateWithLifecycle(initialValue = "true")
+    val blurLyricsPref by remember { dataStoreManager.getString("blur_lyrics") }.collectAsStateWithLifecycle(initialValue = "true")
+    val syncedLyricsEnabled = syncedLyricsPref != "false"
+    val blurLyricsEnabled = blurLyricsPref != "false"
+    val primaryMusicSource by remember { dataStoreManager.primaryMusicSource }.collectAsStateWithLifecycle(initialValue = DataStoreManager.MUSIC_SOURCE_AUTO)
     val highPerformanceMode by viewModel.highPerformanceMode.collectAsStateWithLifecycle()
     var filterNonMusicAudio by rememberSaveable { mutableStateOf(true) }
     var workOutGenres by rememberSaveable { mutableStateOf(true) }
@@ -457,13 +467,15 @@ fun SettingScreen(
     val checkingString = stringResource(Res.string.checking)
     val lastCheckedTemplate = stringResource(Res.string.last_checked_at)
     val lastCheckLong = remember(lastCheckUpdate) { lastCheckUpdate?.toLongOrNull() ?: 0L }
+    val lastCheckFormatter = remember {
+        LocalDateTime.Format {
+            byUnicodePattern("yyyy-MM-dd HH:mm:ss")
+        }
+    }
     val formattedDate = remember(lastCheckLong) {
         if (lastCheckLong > 0L) {
             try {
-                DateTimeFormatter
-                    .ofPattern("yyyy-MM-dd HH:mm:ss")
-                    .withZone(ZoneId.systemDefault())
-                    .format(Instant.ofEpochMilli(lastCheckLong))
+                epochMillisToLocalDateTime(lastCheckLong).format(lastCheckFormatter)
             } catch (e: Exception) {
                 ""
             }
@@ -489,22 +501,18 @@ fun SettingScreen(
     val requiresAndroid12 = " (" + stringResource(Res.string.requires_android_12) + ")"
     val themeModeLabels = listOf(
         DataStoreManager.THEME_MODE_SYSTEM to stringResource(Res.string.theme_mode_system),
-        DataStoreManager.THEME_MODE_DARK to stringResource(Res.string.theme_mode_dark),
-        DataStoreManager.THEME_MODE_LIGHT to stringResource(Res.string.theme_mode_light),
-        "PEARL_LAVENDER" to "Pearl Lavender Signature",
+        DataStoreManager.THEME_MODE_DARK to "Dark (AMOLED)",
+        DataStoreManager.THEME_MODE_LIGHT to "Light (Pure White)",
     )
-    val currentThemeKey = if (pearlLavenderTheme) "PEARL_LAVENDER" else themeMode
-    val currentThemeSubtitle = when (currentThemeKey) {
-        "PEARL_LAVENDER" -> "Pearl Lavender Signature"
-        DataStoreManager.THEME_MODE_LIGHT -> stringResource(Res.string.theme_mode_light)
+    val currentThemeSubtitle = when (themeMode) {
+        DataStoreManager.THEME_MODE_LIGHT -> "100% Pure White · Chocolate Truffle accents"
         DataStoreManager.THEME_MODE_SYSTEM -> stringResource(Res.string.theme_mode_system)
-        else -> stringResource(Res.string.theme_mode_dark)
+        else -> "True AMOLED Black (#000000) · Chocolate Truffle accents"
     }
-    val currentThemeTrailing = when (currentThemeKey) {
-        "PEARL_LAVENDER" -> "Pearl Lavender"
-        DataStoreManager.THEME_MODE_LIGHT -> "Light"
+    val currentThemeTrailing = when (themeMode) {
+        DataStoreManager.THEME_MODE_LIGHT -> "White"
         DataStoreManager.THEME_MODE_SYSTEM -> "System"
-        else -> "Dark (AMOLED)"
+        else -> "AMOLED"
     }
     val nowPlayingStyleLabels = listOf(
         DataStoreManager.NOW_PLAYING_STYLE_BITCHORD to "Pulse Dynamic Neon (Ultra-Smooth)",
@@ -526,1210 +534,1456 @@ fun SettingScreen(
     }
 
     val settingsColors = getSettingsThemeColors()
+    var selectedCategory by rememberSaveable { mutableStateOf(SettingCategory.ALL) }
+    val settingListState = rememberLazyListState()
+    val isSearching = searchQuery.isNotBlank()
 
-    Box(
+    fun shouldShowCategory(category: SettingCategory): Boolean =
+        isSearching || selectedCategory == SettingCategory.ALL || selectedCategory == category
+
+    val matchAccounts = matchesSearch("YouTube", "Sign in", "Login", "Logout", "Sign out", "Account & integrations", "Listen together", "Room Settings", "Spotify", "Last.fm", profileName, ytAccountName, spotifyAccountName)
+    val matchAudioQuality = matchesSearch("Sources", "On Wi-Fi", "On mobile data", "Dolby Atmos", "Audio Quality", "Studio EQ", "Equalizer", "Parametric", "Spatial 8D", "Cinematic", quality)
+    val matchListenHealthy = matchesSearch("Listen Healthy", "Hearing Safety", "Ear Care", "Volume Limit", "Break Reminder", "Safe", "Health")
+    val matchPlayback = matchesSearch("Prefer music-only version", "Output precision", "Prefer USB DAC", "Loudness normalization", "Crossfade", "Automix", "Equalizer", "Playback")
+    val matchDiscovery = matchesSearch("Discovery", "Song Discovery", "Explore", "Familiar", "Radio", "Smart Mix", "Discover")
+    val matchMisc = matchesSearch("Miscellaneous", "Behavior", "Play next on swipe", "Don't repeat songs in current session", "Stop music on close from recents", "Hide volume bar", "Hide Song Status", "Analytics")
+    val matchAppearance = matchesSearch("Appearance", "Now playing style", "Liquid Glass", "Full-screen cover art", "Legacy mesh gradient", "Animated cover art", "Spotify Canvas", "Theme", "Ambient", "AMOLED", "White", "Accent")
+    val matchLyrics = matchesSearch("Lyrics", "Synced lyrics", "Blur unfocused lyrics", "Lyrics sources", "Translation language", "Romanization")
+    val matchPerformance = matchesSearch("High performance mode", "Performance", "Smoothness")
+    val matchDownloads = matchesSearch("Download quality", "Download over Wi-Fi only", "Export compatible downloads", "Downloads")
+    val matchLocalMusic = matchesSearch("Local music", "Local music folder", "Filter non-music audio")
+    val matchStorage = matchesSearch("Storage", "Song cache limit", "Clear song cache", "Clear image cache")
+    val matchData = matchesSearch("Your Data", "Replay", "Daily Analytics", "Import playlist", "Work out genres", "Export data", "Import data")
+    val matchLanguage = matchesSearch("Language", "App language", "Content country", language, location)
+    val matchAdvanced = matchesSearch("Advanced", "Smart audio alignment", "Equalizer", "Cinematic Audio", "About Pulse Music", "Check for updates", "Licenses", "Privacy")
+
+    val hasVisibleMatch =
+        (shouldShowCategory(SettingCategory.ACCOUNTS) && matchAccounts) ||
+            (shouldShowCategory(SettingCategory.AUDIO) && (matchAudioQuality || matchListenHealthy)) ||
+            (shouldShowCategory(SettingCategory.PLAYBACK) && (matchPlayback || matchDiscovery || matchMisc)) ||
+            (shouldShowCategory(SettingCategory.APPEARANCE) && (matchAppearance || matchLyrics || matchPerformance)) ||
+            (shouldShowCategory(SettingCategory.STORAGE) && (matchDownloads || matchLocalMusic || matchStorage)) ||
+            (shouldShowCategory(SettingCategory.DATA) && matchData) ||
+            (shouldShowCategory(SettingCategory.SYSTEM) && (matchLanguage || matchAdvanced))
+
+    LaunchedEffect(selectedCategory) {
+        if (!isSearching) {
+            settingListState.scrollToItem(0)
+        }
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(settingsColors.screenBackground),
     ) {
-        val settingListState = rememberLazyListState()
+        val isWide = maxWidth >= 880.dp
 
-        LazyColumn(
-            state = settingListState,
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 40.dp,
-            ),
-            modifier = Modifier
-                .fillMaxSize()
-                .pixelVerticalOverscroll(),
-        ) {
-            // TOP BAR & SEARCH
-            item(key = "header_section") {
-                Column(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            // BOARDUI SIDEBAR RAIL ON WIDE SCREENS (Tablet / Desktop)
+            if (isWide) {
+                Column(
+                    modifier = Modifier
+                        .width(284.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(
+                            top = innerPadding.calculateTopPadding() + 14.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 18.dp,
+                            start = 16.dp,
+                            end = 16.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .clickable { navController.navigateUp() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = PulseIcons.ArrowBackIosNew,
-                                contentDescription = "Back",
-                                tint = settingsColors.titleText,
-                                modifier = Modifier.size(20.dp),
+                        PixelTonalIconButton(
+                            icon = PulseIcons.ArrowBackIosNew,
+                            contentDescription = "Back",
+                            onClick = { navController.navigateUp() },
+                        )
+                        Column {
+                            Text(
+                                text = "PULSE CONTROL",
+                                style = PixelTypography.eyebrow(),
+                            )
+                            Text(
+                                text = stringResource(Res.string.settings),
+                                style = PixelTypography.sectionTitle().copy(fontSize = 22.sp),
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Settings",
-                        style = typo().headlineLarge.copy(
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = settingsColors.titleText,
-                            letterSpacing = (-0.5).sp,
-                        ),
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
-
-                    Spacer(Modifier.height(14.dp))
                     PulseSettingsSearchBar(
                         query = searchQuery,
                         onQueryChange = { searchQuery = it },
-                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Spacer(Modifier.height(16.dp))
-                }
-            }
 
-            // GROUP 1: YOUTUBE & SPOTIFY LOGIN / LOGOUT
-            if (matchesSearch("YouTube", "Sign in", "Login", "Logout", "Sign out", "Account & integrations", "Listen together", "Spotify", "Last.fm", profileName, ytAccountName, spotifyAccountName)) {
-                item(key = "card_account") {
-                    PulseSettingsCard {
-                        if (!isYouTubeSignedIn) {
-                            PulseSettingRow(
-                                title = "YouTube Login",
-                                subtitle = "Sign in to YouTube Music to access your playlists, liked music, and subscriptions",
-                                leadingIcon = PulseIcons.PlayArrow,
-                                trailingText = "Log In",
-                                showChevron = true,
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        SettingCategory.entries.forEach { category ->
+                            val selected = !isSearching && category == selectedCategory
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 onClick = {
-                                    navController.navigate(LoginDestination)
+                                    searchQuery = ""
+                                    selectedCategory = category
                                 },
-                            )
-                        } else {
-                            PulseSettingRow(
-                                title = if (!ytAccountName.isNullOrBlank()) "YouTube: $ytAccountName" else "YouTube Account",
-                                subtitle = "Connected to YouTube Music • Tap to switch account",
-                                leadingIcon = PulseIcons.PlayArrow,
-                                badgeText = "ACTIVE",
-                                showChevron = true,
-                                onClick = {
-                                    showYouTubeAccountDialog = true
-                                },
-                            )
-                            PulseSettingDivider()
-                            PulseSettingRow(
-                                title = "YouTube Logout",
-                                subtitle = "Sign out of your connected YouTube Music account",
-                                leadingIcon = PulseIcons.Close,
-                                badgeText = "Log Out",
-                                badgeBg = Color(0x22EF4444),
-                                badgeTextColor = Color(0xFFEF4444),
-                                onClick = {
-                                    viewModel.confirmLogOut("YouTube Logout") {
-                                        viewModel.logOutAllYouTube()
-                                        sharedViewModel.makeToast("Signed out from YouTube")
-                                    }
-                                },
-                            )
-                        }
-                        PulseSettingDivider()
-                        if (!spotifyLoggedIn) {
-                            PulseSettingRow(
-                                title = "Spotify Login",
-                                subtitle = "Connect your Spotify account for playlists, trending songs, listening history, and Canvas",
-                                leadingIcon = PulseIcons.GraphicEq,
-                                trailingText = "Log In",
-                                showChevron = true,
-                                onClick = {
-                                    navController.navigate(SpotifyLoginDestination)
-                                },
-                            )
-                        } else {
-                            PulseSettingRow(
-                                title = if (spotifyAccountName.isNotBlank()) "Spotify: $spotifyAccountName" else "Spotify Account",
-                                subtitle = "Connected to Spotify • Playlists, history & Canvas active",
-                                leadingIcon = PulseIcons.GraphicEq,
-                                badgeText = "ACTIVE",
-                                showChevron = true,
-                                onClick = {
-                                    showSpotifyAccountDialog = true
-                                },
-                            )
-                            PulseSettingDivider()
-                            PulseSettingRow(
-                                title = "Spotify Logout",
-                                subtitle = "Sign out of Spotify and clear synced session data",
-                                leadingIcon = PulseIcons.Close,
-                                badgeText = "Log Out",
-                                badgeBg = Color(0x22EF4444),
-                                badgeTextColor = Color(0xFFEF4444),
-                                onClick = {
-                                    viewModel.confirmLogOut("Spotify Logout") {
-                                        viewModel.setSpotifyLogIn(false)
-                                        sharedViewModel.makeToast("Signed out from Spotify")
-                                    }
-                                },
-                            )
-                        }
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Account & integrations",
-                            subtitle = if (isYouTubeSignedIn) "YouTube Music connected • Tap for cookie login" else "Manage YouTube and external streaming sources",
-                            leadingIcon = PulseIcons.PersonAdd,
-                            showChevron = true,
-                            onClick = {
-                                showDevLoginSheet = true
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Listen together",
-                            subtitle = "Share a code and play the same music, in time",
-                            leadingIcon = PulseIcons.PeopleAlt,
-                            showChevron = true,
-                            onClick = {
-                                navController.navigate(ListenTogetherDestination)
-                            },
-                        )
-                    }
-                }
-            }
-
-            // GROUP 2: AUDIO QUALITY
-            if (matchesSearch("Sources", "On Wi-Fi", "On mobile data", "Dolby Atmos", "Audio Quality", quality)) {
-                item(key = "card_audio_quality") {
-                    PulseSettingsHeader(title = "AUDIO QUALITY")
-                    PulseSettingsCard {
-                        PulseSettingRow(
-                            title = "Sources",
-                            subtitle = "Where audio comes from and the order used",
-                            leadingIcon = PulseIcons.LogoDev,
-                            showChevron = true,
-                            onClick = {
-                                showAudioSourcesDialog = true
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "On Wi-Fi",
-                            leadingIcon = PulseIcons.Tune,
-                            trailingText = quality ?: "Lossless",
-                            showChevron = true,
-                            onClick = {
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = strQuality,
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = QUALITY.items.map { (it.toString() == quality) to it.toString() },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            viewModel.changeQuality(state.selectOne?.getSelected())
-                                        },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "On mobile data",
-                            badgeText = "IN USE",
-                            leadingIcon = PulseIcons.Sensors,
-                            trailingText = quality ?: "Lossless",
-                            showChevron = true,
-                            onClick = {
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = "Mobile Streaming Quality",
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = QUALITY.items.map { (it.toString() == quality) to it.toString() },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            viewModel.changeQuality(state.selectOne?.getSelected())
-                                        },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Dolby Atmos",
-                            subtitle = if (isDolbyAtmosSupported) {
-                                stringResource(Res.string.dolby_atmos_description)
-                            } else {
-                                stringResource(Res.string.dolby_atmos_unsupported)
-                            },
-                            badgeText = if (!isDolbyAtmosSupported) "UNSUPPORTED" else null,
-                            badgeBg = if (!isDolbyAtmosSupported) Color(0x229CA3AF) else null,
-                            badgeTextColor = if (!isDolbyAtmosSupported) settingsColors.subtitleText else null,
-                            leadingIcon = PulseIcons.GraphicEq,
-                            switchState = ((isDolbyAtmosSupported && dolbyAtmosEnabled) to {
-                                if (isDolbyAtmosSupported) {
-                                    viewModel.setDolbyAtmosEnabled(it)
-                                } else {
-                                    sharedViewModel.makeToast("Dolby Audio requires a device with native Dolby Atmos or Spatial Audio support")
-                                }
-                            }),
-                            enabled = isDolbyAtmosSupported,
-                        )
-                        AnimatedVisibility(visible = isDolbyAtmosSupported && dolbyAtmosEnabled) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-                                PulseSettingDivider()
-                                DolbyAtmosSection(viewModel)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // GROUP 3: DOWNLOADS
-            if (matchesSearch("Download quality", "Download over Wi-Fi only", "Export compatible downloads", "Downloads")) {
-                item(key = "card_downloads") {
-                    PulseSettingsHeader(title = "DOWNLOADS")
-                    PulseSettingsCard {
-                        PulseSettingRow(
-                            title = "Download quality",
-                            subtitle = "~35 MB per track, whatever the connection",
-                            leadingIcon = PulseIcons.Download,
-                            trailingText = downloadQuality ?: "Lossless",
-                            showChevron = true,
-                            onClick = {
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = strDownloadQuality,
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = QUALITY.items.map { (it.toString() == downloadQuality) to it.toString() },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            state.selectOne?.getSelected()?.let { viewModel.setDownloadQuality(it) }
-                                        },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Download over Wi-Fi only",
-                            badgeText = "BLOCKING",
-                            switchState = (autoDownloadLikedSongs to { viewModel.setAutoDownloadLikedSongs(it) }),
-                        )
-                        PulseSettingDivider(hasLeadingIcon = false)
-                        PulseSettingRow(
-                            title = "Export compatible downloads",
-                            switchState = (backupDownloaded to { viewModel.setBackupDownloaded(it) }),
-                        )
-                    }
-                }
-            }
-
-            // GROUP 4: PLAYBACK
-            if (matchesSearch("Prefer music-only version", "Output precision", "Prefer USB DAC", "Loudness normalization", "Crossfade", "Automix", "Playback")) {
-                item(key = "card_playback") {
-                    PulseSettingsHeader(title = "PLAYBACK")
-                    PulseSettingsCard {
-                        PulseSettingRow(
-                            title = "Prefer music-only version",
-                            subtitle = "For music videos, show the video details while finding and loading the catalogue audio version",
-                            leadingIcon = PulseIcons.PlayArrow,
-                            switchState = ((!playVideo) to { viewModel.setPlayVideoInsteadOfAudio(!it) }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Output precision",
-                            subtitle = "AudioTrack · 48.0 kHz · ${if (outputPrecision == "32") "32-bit float" else "16-bit PCM"}",
-                            leadingIcon = PulseIcons.GraphicEq,
-                            bottomContent = {
-                                PulseSegmentedControl(
-                                    options = listOf("16-bit PCM", "32-bit float"),
-                                    selectedIndex = if (outputPrecision == "32") 1 else 0,
-                                    onOptionSelected = {
-                                        viewModel.setOutputPrecision(if (it == 0) "16" else "32")
-                                    },
-                                )
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Prefer USB DAC",
-                            subtitle = "Prioritize external USB DAC / audio interface when connected",
-                            leadingIcon = PulseIcons.Headphones,
-                            switchState = (preferUsbDac to { viewModel.setPreferUsbDac(it) }),
-                        )
-                        PulseSettingDivider(hasLeadingIcon = false)
-                        PulseSettingRow(
-                            title = "Loudness normalization",
-                            subtitle = "Levels every track to the same loudness",
-                            leadingIcon = PulseIcons.VolumeUp,
-                            switchState = (normalizeVolume to { viewModel.setNormalizeVolume(it) }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Crossfade",
-                            subtitle = "Blends one track into the next",
-                            leadingIcon = PulseIcons.Tune,
-                            trailingText = if (crossfadeEnabled) "${crossfadeDuration / 1000}s" else "Off",
-                            bottomContent = {
-                                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                                    Slider(
-                                        value = if (crossfadeEnabled) (crossfadeDuration / 1000f) else 0f,
-                                        onValueChange = { sec ->
-                                            if (sec > 0f) {
-                                                viewModel.setCrossfadeEnabled(true)
-                                                viewModel.setCrossfadeDuration((sec * 1000).toInt())
-                                            } else {
-                                                viewModel.setCrossfadeEnabled(false)
-                                            }
-                                        },
-                                        valueRange = 0f..12f,
-                                        steps = 11,
-                                        colors = SliderDefaults.colors(
-                                            thumbColor = settingsColors.titleText,
-                                            activeTrackColor = settingsColors.titleText,
-                                            inactiveTrackColor = settingsColors.cardBorder,
-                                        ),
-                                    )
-                                }
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Automix [BETA]",
-                            subtitle = "Times and blends transitions automatically, without a slider. Performance may vary on different devices.",
-                            leadingIcon = PulseIcons.TipsAndUpdates,
-                            switchState = (crossfadeDjMode to { viewModel.setCrossfadeDjMode(it) }),
-                        )
-                        PulseSettingDivider()
-                        val equalizerEnabled by viewModel.equalizerEnabled.collectAsStateWithLifecycle()
-                        PulseSettingRow(
-                            title = "10-Band Equalizer",
-                            subtitle = if (equalizerEnabled) "Hardware & DSP peaking biquad EQ enabled" else "Adjust 10 frequency bands and preamp",
-                            leadingIcon = PulseIcons.GraphicEq,
-                            switchState = (equalizerEnabled to { viewModel.setEqualizerEnabled(it) }),
-                        )
-                        AnimatedVisibility(visible = equalizerEnabled) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-                                EqualizerSection(viewModel)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // GROUP: LISTEN HEALTHY & HEARING SAFETY
-            if (matchesSearch("Listen Healthy", "Hearing Safety", "Ear Care", "Volume Limit", "Break Reminder", "Safe", "Health")) {
-                item(key = "card_listen_healthy") {
-                    PulseSettingsHeader(title = "LISTEN HEALTHY & EAR CARE")
-                    PulseSettingsCard {
-                        val safetyBadgeText = when (healthState.hearingSafetyStatus) {
-                            HearingSafetyStatus.SAFE -> "SAFE"
-                            HearingSafetyStatus.MODERATE -> "MODERATE"
-                            HearingSafetyStatus.CAUTION -> "BREAK NEEDED"
-                        }
-                        val safetyBadgeColor = when (healthState.hearingSafetyStatus) {
-                            HearingSafetyStatus.SAFE -> Color(0xFFA788FA)
-                            HearingSafetyStatus.MODERATE -> Color(0xFFF59E0B)
-                            HearingSafetyStatus.CAUTION -> Color(0xFFEF4444)
-                        }
-                        PulseSettingRow(
-                            title = "Listen Healthy Monitor",
-                            subtitle = if (listeningHealthEnabled) "Actively monitoring continuous headphone exposure" else "Track headphone duration and prevent ear fatigue",
-                            leadingIcon = PulseIcons.Headphones,
-                            badgeText = if (listeningHealthEnabled) safetyBadgeText else null,
-                            badgeBg = safetyBadgeColor,
-                            switchState = (listeningHealthEnabled to { viewModel.setListeningHealthEnabled(it) }),
-                        )
-                        if (listeningHealthEnabled) {
-                            PulseSettingDivider()
-                            PulseSettingRow(
-                                title = "Safe Volume Limiter (85dB Cap)",
-                                subtitle = "Automatically caps headphone volume at 75% according to WHO hearing safety standards",
-                                leadingIcon = PulseIcons.VolumeUp,
-                                badgeText = if (saferVolumeLimitEnabled) "ACTIVE" else null,
-                                switchState = (saferVolumeLimitEnabled to { viewModel.setSaferVolumeLimitEnabled(it) }),
-                            )
-                            PulseSettingDivider()
-                            val reminderLabels = listOf(
-                                0 to "Off",
-                                30 to "Every 30 mins",
-                                45 to "Every 45 mins",
-                                60 to "Every 60 mins (Recommended)",
-                                90 to "Every 90 mins",
-                                120 to "Every 2 hours",
-                            )
-                            PulseSettingRow(
-                                title = "Ear Fatigue Break Reminder",
-                                subtitle = reminderLabels.firstOrNull { it.first == breakReminderMinutes }?.second ?: "${breakReminderMinutes} mins",
-                                leadingIcon = PulseIcons.TipsAndUpdates,
-                                trailingText = if (breakReminderMinutes > 0) "${breakReminderMinutes}m" else "Off",
-                                showChevron = true,
-                                onClick = {
-                                    viewModel.setAlertData(
-                                        SettingAlertState(
-                                            title = "Ear Fatigue Break Reminder",
-                                            selectOne = SettingAlertState.SelectData(
-                                                listSelect = reminderLabels.map { (it.first == breakReminderMinutes) to it.second },
-                                            ),
-                                            confirm = strChange to { state ->
-                                                val selected = state.selectOne?.getSelected()
-                                                val selectedMin = reminderLabels.firstOrNull { it.second == selected }?.first ?: 60
-                                                viewModel.setBreakReminderMinutes(selectedMin)
-                                            },
-                                            dismiss = strCancel,
-                                        ),
-                                    )
-                                },
-                            )
-                            PulseSettingDivider()
-                            PulseSettingRow(
-                                title = "Session Listening Duration",
-                                subtitle = if (healthState.isHeadphonesActive) {
-                                    "Headphones active • Session: ${healthState.sessionMinutes} mins • Volume: ${(healthState.currentVolumeRatio * 100).toInt()}%"
-                                } else {
-                                    "Speaker output • Session: ${healthState.sessionMinutes} mins"
-                                },
-                                leadingIcon = PulseIcons.AutoGraph,
-                                trailingText = "${healthState.sessionMinutes}m",
-                            )
-                        }
-                    }
-                }
-            }
-
-            // GROUP: SONG DISCOVERY & SMART RADIO
-            if (matchesSearch("Discovery", "Song Discovery", "Explore", "Familiar", "Radio", "Smart Mix", "Discover")) {
-                item(key = "card_discovery") {
-                    PulseSettingsHeader(title = "SONG DISCOVERY & SMART RADIO")
-                    PulseSettingsCard {
-                        val discoveryPercentage = (discoveryRatio * 100).toInt()
-                        PulseSettingRow(
-                            title = "Smart Mix Ratio",
-                            subtitle = "Balance familiar favorites vs. brand-new music discoveries when playing radio or autoplay",
-                            leadingIcon = PulseIcons.Insights,
-                            trailingText = "$discoveryPercentage% Discover",
-                            bottomContent = {
-                                DiscoveryMixSlider(
-                                    ratio = discoveryRatio,
-                                    onRatioChange = { viewModel.setDiscoveryRatio(it) },
-                                    containerColor = Color.Transparent,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-
-            // GROUP 5: APPEARANCE & PLAYER
-            if (matchesSearch("Appearance", "Now playing style", "Liquid Glass", "Full-screen cover art", "Legacy mesh gradient", "Animated cover art", "Spotify Canvas", "Theme", "Ambient", "Lavender", "Accent")) {
-                item(key = "card_appearance") {
-                    PulseSettingsHeader(title = "APPEARANCE & PLAYER")
-                    PulseSettingsCard {
-                        PulseSettingRow(
-                            title = stringResource(Res.string.theme),
-                            subtitle = currentThemeSubtitle,
-                            leadingIcon = PulseIcons.Album,
-                            trailingText = currentThemeTrailing,
-                            showChevron = true,
-                            onClick = {
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = strTheme,
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = themeModeLabels.map { (it.first == currentThemeKey) to it.second },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            val selected = state.selectOne?.getSelected()
-                                            val selectedKey = themeModeLabels.firstOrNull { it.second == selected }?.first
-                                            if (selectedKey == "PEARL_LAVENDER") {
-                                                viewModel.setPearlLavenderTheme(true)
-                                                sharedViewModel.setPearlLavenderTheme(true)
-                                            } else if (selectedKey != null) {
-                                                viewModel.setPearlLavenderTheme(false)
-                                                sharedViewModel.setPearlLavenderTheme(false)
-                                                sharedViewModel.setThemeMode(selectedKey)
-                                            }
-                                        },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Pearl Lavender Theme",
-                            subtitle = "Soft pastel lavender palette with coral accents (Light & Dark)",
-                            leadingIcon = PulseIcons.Tune,
-                            switchState = (pearlLavenderTheme to { enabled ->
-                                viewModel.setPearlLavenderTheme(enabled)
-                                sharedViewModel.setPearlLavenderTheme(enabled)
-                            }),
-                        )
-                        PulseSettingDivider()
-                        val themeColorSourceLabels = listOf(
-                            DataStoreManager.THEME_COLOR_DEFAULT to "Pulse Violet (Default)",
-                            DataStoreManager.THEME_COLOR_WALLPAPER to "Dynamic Wallpaper (Material You)",
-                            DataStoreManager.THEME_COLOR_CUSTOM to "Custom Accent Color",
-                        )
-                        PulseSettingRow(
-                            title = "Accent Color",
-                            subtitle = themeColorSourceLabels.firstOrNull { it.first == themeColorSource }?.second ?: "Pulse Violet",
-                            leadingIcon = PulseIcons.Tune,
-                            trailingText = if (themeColorSource == DataStoreManager.THEME_COLOR_CUSTOM) "#${customThemeColorHex.takeLast(6).uppercase()}" else null,
-                            showChevron = true,
-                            onClick = {
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = "Accent Color",
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = themeColorSourceLabels.map { (it.first == themeColorSource) to it.second },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            val selected = state.selectOne?.getSelected()
-                                            themeColorSourceLabels.firstOrNull { it.second == selected }?.first?.let { source ->
-                                                sharedViewModel.setThemeColorSource(source)
-                                                if (source == DataStoreManager.THEME_COLOR_CUSTOM) {
-                                                    showColorPickerDialog = true
-                                                }
-                                            }
-                                        },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                        )
-                        if (themeColorSource == DataStoreManager.THEME_COLOR_CUSTOM) {
-                            PulseSettingDivider()
-                            PulseSettingRow(
-                                title = "Customize Accent Color",
-                                subtitle = "Current: #${customThemeColorHex.takeLast(6).uppercase()}",
-                                leadingIcon = PulseIcons.Tune,
-                                trailingText = "Pick Color",
-                                showChevron = true,
-                                onClick = {
-                                    showColorPickerDialog = true
-                                },
-                            )
-                        }
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = stringResource(Res.string.now_playing_style),
-                            subtitle = nowPlayingStyleLabels.firstOrNull { it.first == nowPlayingStyle }?.second ?: "Pulse Dynamic Neon",
-                            leadingIcon = PulseIcons.LibraryMusic,
-                            trailingText = "Pulse Neon",
-                            showChevron = true,
-                            onClick = {
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = strNowPlayingStyle,
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = nowPlayingStyleLabels.map { (it.first == nowPlayingStyle) to it.second },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            val selected = state.selectOne?.getSelected()
-                                            nowPlayingStyleLabels.firstOrNull { it.second == selected }?.first?.let {
-                                                sharedViewModel.setNowPlayingStyle(it)
-                                            }
-                                        },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Liquid Glass",
-                            subtitle = "Real refracting glass on the floating nav bar. Android 12+ only; uses more GPU.",
-                            leadingIcon = PulseIcons.TipsAndUpdates,
-                            switchState = (enableLiquidGlass to { viewModel.setEnableLiquidGlass(it) }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Full-screen cover art",
-                            subtitle = "Runs the cover to the edges of the player instead of a square sleeve",
-                            leadingIcon = PulseIcons.Fullscreen,
-                            switchState = (fullScreenCover to {
-                                fullScreenCover = it
-                                coroutineScope.launch {
-                                    dataStoreManager.putString("fullscreen_cover", if (it) "true" else "false")
-                                }
-                            }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Legacy mesh gradient",
-                            subtitle = "Brings back the drifting colour blobs behind the player from v1.5",
-                            leadingIcon = PulseIcons.Tune,
-                            switchState = (legacyMesh to { viewModel.setLegacyMesh(it) }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Animated cover art",
-                            subtitle = "Plays the looping video some releases ship instead of a still sleeve",
-                            leadingIcon = PulseIcons.PlayCircle,
-                            switchState = (amAnimatedArtwork to { viewModel.setAMAnimatedArtwork(it) }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Play animated cover over cellular",
-                            subtitle = "Stream canvas video loops when connected to mobile data",
-                            leadingIcon = PulseIcons.Sensors,
-                            switchState = (playAnimOverCellular to { viewModel.setPlayAnimOverCellular(it) }),
-                        )
-                        PulseSettingDivider(hasLeadingIcon = false)
-                        PulseSettingRow(
-                            title = "Set up Spotify Canvas",
-                            subtitle = if (spotifyCanvas) "Spotify video loop canvases active" else "Connect Spotify account for looping canvas videos",
-                            showChevron = true,
-                            onClick = {
-                                navController.navigate(SpotifyLoginDestination)
-                            },
-                        )
-                    }
-                }
-            }
-
-            // GROUP 6: LYRICS
-            if (matchesSearch("Lyrics", "Synced lyrics", "Blur unfocused lyrics", "Lyrics sources", "Translation language", "Romanization")) {
-                item(key = "card_lyrics") {
-                    PulseSettingsHeader(title = "LYRICS")
-                    PulseSettingsCard {
-                        PulseSettingRow(
-                            title = stringResource(Res.string.lyrics_style),
-                            subtitle = lyricsStyleLabels.firstOrNull { it.first == lyricsStyle }?.second ?: "Pulse Moving Light",
-                            leadingIcon = PulseIcons.Lyrics,
-                            trailingText = "Pulse Light",
-                            showChevron = true,
-                            onClick = {
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = strLyricsStyle,
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = lyricsStyleLabels.map { (it.first == lyricsStyle) to it.second },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            val selected = state.selectOne?.getSelected()
-                                            lyricsStyleLabels.firstOrNull { it.second == selected }?.first?.let {
-                                                sharedViewModel.setLyricsStyle(it)
-                                            }
-                                        },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Synced lyrics",
-                            subtitle = "Lights up the words on the player as they're sung",
-                            leadingIcon = PulseIcons.Lyrics,
-                            switchState = (syncedLyricsEnabled to {
-                                syncedLyricsEnabled = it
-                                coroutineScope.launch {
-                                    dataStoreManager.putString("synced_lyrics", if (it) "true" else "false")
-                                }
-                            }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Blur unfocused lyrics",
-                            subtitle = "Keeps the spotlight on the current line",
-                            leadingIcon = PulseIcons.Tune,
-                            switchState = (blurLyricsEnabled to {
-                                blurLyricsEnabled = it
-                                coroutineScope.launch {
-                                    dataStoreManager.putString("blur_lyrics", if (it) "true" else "false")
-                                }
-                            }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Lyrics sources",
-                            subtitle = "BiniLyrics (High Priority Rich Synced), Lyrica (Multi-Provider AI), LRCLIB, YouTube Captions, Musixmatch, Genius",
-                            leadingIcon = PulseIcons.Help,
-                            showChevron = true,
-                            onClick = {
-                                val providers = listOf("BiniLyrics (lrc.red - High Priority Rich Synced)", "Lyrica (Multi-Provider AI Synced)", "LRCLIB", "YouTube Captions", "Genius / Musixmatch")
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = "Main Lyrics Provider",
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = providers.map { providerName ->
-                                                val isSelected = when {
-                                                    providerName.contains("BiniLyrics") -> mainLyricsProvider == DataStoreManager.BINI_LYRICS || (mainLyricsProvider != DataStoreManager.LYRICA && mainLyricsProvider != DataStoreManager.LRCLIB)
-                                                    providerName.contains("Lyrica") -> mainLyricsProvider == DataStoreManager.LYRICA
-                                                    providerName.contains("LRCLIB") -> mainLyricsProvider == DataStoreManager.LRCLIB
-                                                    else -> false
-                                                }
-                                                isSelected to providerName
-                                            },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            val selectedText = state.selectOne?.getSelected() ?: ""
-                                            val chosen = when {
-                                                selectedText.contains("Lyrica") -> DataStoreManager.LYRICA
-                                                selectedText.contains("BiniLyrics") -> DataStoreManager.BINI_LYRICS
-                                                else -> DataStoreManager.LRCLIB
-                                            }
-                                            viewModel.setLyricsProvider(chosen)
-                                        },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Translation language",
-                            subtitle = translationLanguage ?: "Follows the app language",
-                            leadingIcon = PulseIcons.Subtitles,
-                            showChevron = true,
-                            onClick = {
-                                val langs = listOf("English", "Spanish", "French", "German", "Hindi", "Japanese", "Vietnamese", "Chinese")
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = "Lyrics Translation Language",
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = langs.map { (it == translationLanguage) to it },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            state.selectOne?.getSelected()?.let {
-                                                viewModel.setTranslationLanguage(it)
-                                            }
-                                        },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-
-            // GROUP 7: PERFORMANCE
-            if (matchesSearch("High performance mode", "Performance")) {
-                item(key = "card_performance") {
-                    PulseSettingsHeader(title = "PERFORMANCE")
-                    PulseSettingsCard {
-                        PulseSettingRow(
-                            title = "High performance mode",
-                            subtitle = "Disables heavy background blurs and GPU load for maximum smoothness and battery life",
-                            leadingIcon = PulseIcons.Speed,
-                            switchState = (highPerformanceMode to { viewModel.setHighPerformanceMode(it) }),
-                        )
-                    }
-                }
-            }
-
-            // GROUP 8: LOCAL MUSIC
-            if (matchesSearch("Local music", "Local music folder", "Filter non-music audio")) {
-                item(key = "card_local_music") {
-                    PulseSettingsHeader(title = "LOCAL MUSIC")
-                    PulseSettingsCard {
-                        PulseSettingRow(
-                            title = "Local music folder",
-                            subtitle = "All audio folders",
-                            leadingIcon = PulseIcons.LibraryMusic,
-                            showChevron = true,
-                            onClick = {
-                                showLocalFolderDialog = true
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Filter non-music audio",
-                            subtitle = "Hides clips under 30 seconds, WAV files, voice notes, recordings and system sounds",
-                            leadingIcon = PulseIcons.Sort,
-                            switchState = (filterNonMusicAudio to {
-                                filterNonMusicAudio = it
-                                coroutineScope.launch {
-                                    dataStoreManager.putString("filter_non_music", if (it) "true" else "false")
-                                }
-                            }),
-                        )
-                    }
-                }
-            }
-
-            // GROUP 9: STORAGE
-            if (matchesSearch("Storage", "Song cache limit", "Clear song cache", "Clear image cache")) {
-                item(key = "card_storage") {
-                    PulseSettingsHeader(title = "STORAGE")
-                    PulseSettingsCard {
-                        val limitCacheSize = listOf(0, 256, 512, 1024, 2048, 4096)
-                        PulseSettingRow(
-                            title = "Song cache limit",
-                            subtitle = "Keeps downloaded audio on disk for instant seeking and replays",
-                            leadingIcon = PulseIcons.QueueMusic,
-                            trailingText = limitPlayerCache?.let { if (it == 0) "Unlimited" else "$it MB" } ?: "512 MB",
-                            onClick = {
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = strLimitPlayerCache,
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = limitCacheSize.map { (it == limitPlayerCache) to if (it == 0) "Unlimited" else "$it MB" },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            val selected = state.selectOne?.getSelected()
-                                            limitCacheSize.firstOrNull { (if (it == 0) "Unlimited" else "$it MB") == selected }?.let {
-                                                viewModel.setPlayerCacheLimit(it)
-                                            }
-                                        },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                            bottomContent = {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(settingsColors.cardBorder),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth(fraction = (fraction.playerCache).coerceIn(0.05f, 1f))
-                                            .fillMaxHeight()
-                                            .background(settingsColors.iconTint),
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = category.icon,
+                                            contentDescription = null,
+                                            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = category.label,
+                                            style = typo().titleSmall.copy(
+                                                fontSize = 14.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = category.subtitle,
+                                            style = typo().bodySmall.copy(
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(settingsColors.cardBorder),
+                )
+            }
+
+            // MAIN SETTINGS WORKSPACE (SINGLE PARAMETERIZED LAZYCOLUMN)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                LazyColumn(
+                    state = settingListState,
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = innerPadding.calculateTopPadding() + 8.dp,
+                        bottom = innerPadding.calculateBottomPadding() + 40.dp,
+                    ),
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .widthIn(max = 800.dp)
+                        .fillMaxWidth()
+                        .pixelVerticalOverscroll(),
+                ) {
+                    if (!isWide) {
+                        // COMPACT HEADER: Back, Settings Hero Headline, Search Bar & Interactive Category Pills
+                        item(key = "compact_header_section") {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        PixelTonalIconButton(
+                                            icon = PulseIcons.ArrowBackIosNew,
+                                            contentDescription = "Back",
+                                            onClick = { navController.navigateUp() },
+                                        )
+                                        Column {
+                                            Text(
+                                                text = "PREFERENCES",
+                                                style = PixelTypography.eyebrow(),
+                                            )
+                                            Text(
+                                                text = stringResource(Res.string.settings),
+                                                style = PixelTypography.heroTitle().copy(fontSize = 28.sp),
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        border = BorderStroke(1.dp, settingsColors.cardBorder),
+                                        onClick = { navController.navigate(ListenTogetherSettingsDestination) },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = PulseIcons.Tune,
+                                                contentDescription = "Room Settings",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = "Rooms",
+                                                style = typo().labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                PulseSettingsSearchBar(
+                                    query = searchQuery,
+                                    onQueryChange = { searchQuery = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+
+                                PulseSettingsCategoryStrip(
+                                    categories = SettingCategory.entries,
+                                    selectedCategory = if (isSearching) SettingCategory.ALL else selectedCategory,
+                                    labelOf = { it.label },
+                                    iconOf = { it.icon },
+                                    onSelect = {
+                                        searchQuery = ""
+                                        selectedCategory = it
+                                    },
+                                )
+                            }
+                        }
+                    } else {
+                        // WIDE CATEGORY HEADER
+                        item(key = "wide_category_banner") {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = if (isSearching) "SEARCH RESULTS" else selectedCategory.label.uppercase(),
+                                    style = PixelTypography.eyebrow(),
+                                )
+                                Text(
+                                    text = if (isSearching) "Matching \"$searchQuery\"" else selectedCategory.subtitle,
+                                    style = PixelTypography.sectionTitle().copy(fontSize = 22.sp),
+                                )
+                            }
+                        }
+                    }
+
+                    // BOARDUI SUMMARY HERO (Shown on All / Accounts when not actively searching)
+                    if (!isSearching && (selectedCategory == SettingCategory.ALL || selectedCategory == SettingCategory.ACCOUNTS)) {
+                        item(key = "settings_hero_summary") {
+                            Spacer(Modifier.height(14.dp))
+                            PulseSettingsHeroSummary(
+                                displayName = profileName.trim().ifEmpty { ytAccountName?.trim().orEmpty() },
+                                isYouTubeConnected = isYouTubeSignedIn,
+                                isSpotifyConnected = spotifyLoggedIn,
+                                qualityLabel = quality ?: "Lossless",
+                                themeLabel = currentThemeTrailing,
+                                cacheSummary = "${playerCache.bytesToMB()} MB",
+                                onOpenListenTogether = { navController.navigate(ListenTogetherDestination) },
+                                onOpenListenTogetherSettings = { navController.navigate(ListenTogetherSettingsDestination) },
+                            )
+                        }
+                    }
+
+                    if (isSearching && !hasVisibleMatch) {
+                        item(key = "no_search_results") {
+                            Spacer(Modifier.height(20.dp))
+                            PulseSettingsCard {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = PulseIcons.Search,
+                                        contentDescription = null,
+                                        tint = settingsColors.iconTint,
+                                        modifier = Modifier.size(32.dp),
+                                    )
+                                    Text(
+                                        text = "No matching preferences",
+                                        style = PixelTypography.sectionTitle(),
+                                    )
+                                    Text(
+                                        text = "Nothing matched \"$searchQuery\". Try searching for Audio, EQ, Lyrics, Theme, or Backup.",
+                                        style = typo().bodySmall.copy(color = settingsColors.subtitleText),
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    TextButton(onClick = { searchQuery = "" }) {
+                                        Text("Clear Search")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 1. ACCOUNTS & LISTEN TOGETHER
+                    if (shouldShowCategory(SettingCategory.ACCOUNTS) && matchAccounts) {
+                        item(key = "card_account") {
+                            PulseSettingsHeader(title = "ACCOUNTS & SOCIAL ROOMS")
+                            PulseSettingsCard {
+                                if (!isYouTubeSignedIn) {
+                                    PulseSettingRow(
+                                        title = "YouTube Login",
+                                        subtitle = "Sign in to YouTube Music to access your playlists, liked music, and subscriptions",
+                                        leadingIcon = PulseIcons.PlayArrow,
+                                        trailingText = "Log In",
+                                        showChevron = true,
+                                        onClick = { navController.navigate(LoginDestination) },
+                                    )
+                                } else {
+                                    PulseSettingRow(
+                                        title = if (!ytAccountName.isNullOrBlank()) "YouTube: $ytAccountName" else "YouTube Account",
+                                        subtitle = "Connected to YouTube Music • Tap to switch account",
+                                        leadingIcon = PulseIcons.PlayArrow,
+                                        badgeText = "ACTIVE",
+                                        showChevron = true,
+                                        onClick = { showYouTubeAccountDialog = true },
+                                    )
+                                    PulseSettingDivider()
+                                    PulseSettingRow(
+                                        title = "YouTube Logout",
+                                        subtitle = "Sign out of your connected YouTube Music account",
+                                        leadingIcon = PulseIcons.Close,
+                                        badgeText = "Log Out",
+                                        badgeBg = Color(0x22EF4444),
+                                        badgeTextColor = Color(0xFFEF4444),
+                                        iconContainerColor = Color(0x1AEF4444),
+                                        iconTintOverride = Color(0xFFEF4444),
+                                        onClick = {
+                                            viewModel.confirmLogOut("YouTube Logout") {
+                                                viewModel.logOutAllYouTube()
+                                                sharedViewModel.makeToast("Signed out from YouTube")
+                                            }
+                                        },
                                     )
                                 }
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Clear song cache",
-                            subtitle = "Frees space used by downloaded audio (${playerCache.bytesToMB()})",
-                            leadingIcon = PulseIcons.Delete,
-                            showChevron = true,
-                            onClick = {
-                                viewModel.clearPlayerCache()
-                                sharedViewModel.makeToast("Song cache cleared")
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Clear image cache",
-                            subtitle = "Frees space used by album artwork (${thumbnailCache?.bytesToMB() ?: "0 MB"})",
-                            leadingIcon = PulseIcons.Delete,
-                            showChevron = true,
-                            onClick = {
-                                viewModel.clearThumbnailCache(platformContext)
-                                sharedViewModel.makeToast("Image cache cleared")
-                            },
-                        )
-                    }
-                }
-            }
-
-            // GROUP 10: YOUR DATA
-            if (matchesSearch("Your Data", "Replay", "Daily Analytics", "Import playlist", "Work out genres", "Export data", "Import data")) {
-                item(key = "card_your_data") {
-                    PulseSettingsHeader(title = "YOUR DATA")
-                    PulseSettingsCard {
-                        PulseSettingRow(
-                            title = "Replay",
-                            subtitle = "Your top songs, artists, albums and genres",
-                            leadingIcon = PulseIcons.Insights,
-                            showChevron = true,
-                            onClick = {
-                                navController.navigate(AnalyticsDestination)
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Daily Song Analytics & Play Data",
-                            subtitle = if (dailyAnalyticsEnabled) "Tracking daily plays and song stats (takes phone storage)" else "Tracking disabled (saves phone storage)",
-                            leadingIcon = PulseIcons.GraphicEq,
-                            switchState = (dailyAnalyticsEnabled to { viewModel.setDailyAnalyticsEnabled(it) }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Clear Analytics & Play History",
-                            subtitle = "Delete all stored playback history events to reclaim phone storage",
-                            leadingIcon = PulseIcons.Delete,
-                            showChevron = true,
-                            onClick = {
-                                viewModel.clearAllAnalyticsData {
-                                    sharedViewModel.makeToast("Analytics and play data deleted from storage")
+                                PulseSettingDivider()
+                                if (!spotifyLoggedIn) {
+                                    PulseSettingRow(
+                                        title = "Spotify Login",
+                                        subtitle = "Connect your Spotify account for playlists, trending songs, listening history, and Canvas",
+                                        leadingIcon = PulseIcons.GraphicEq,
+                                        trailingText = "Log In",
+                                        showChevron = true,
+                                        onClick = { navController.navigate(SpotifyLoginDestination) },
+                                    )
+                                } else {
+                                    PulseSettingRow(
+                                        title = if (spotifyAccountName.isNotBlank()) "Spotify: $spotifyAccountName" else "Spotify Account",
+                                        subtitle = "Connected to Spotify • Playlists, history & Canvas active",
+                                        leadingIcon = PulseIcons.GraphicEq,
+                                        badgeText = "ACTIVE",
+                                        showChevron = true,
+                                        onClick = { showSpotifyAccountDialog = true },
+                                    )
+                                    PulseSettingDivider()
+                                    PulseSettingRow(
+                                        title = "Spotify Logout",
+                                        subtitle = "Sign out of Spotify and clear synced session data",
+                                        leadingIcon = PulseIcons.Close,
+                                        badgeText = "Log Out",
+                                        badgeBg = Color(0x22EF4444),
+                                        badgeTextColor = Color(0xFFEF4444),
+                                        iconContainerColor = Color(0x1AEF4444),
+                                        iconTintOverride = Color(0xFFEF4444),
+                                        onClick = {
+                                            viewModel.confirmLogOut("Spotify Logout") {
+                                                viewModel.setSpotifyLogIn(false)
+                                                sharedViewModel.makeToast("Signed out from Spotify")
+                                            }
+                                        },
+                                    )
                                 }
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Import playlist from other streaming apps",
-                            subtitle = "Import playlists from Spotify, Apple Music, YouTube Music, or M3U",
-                            leadingIcon = PulseIcons.Download,
-                            showChevron = true,
-                            onClick = {
-                                showImportLinkDialog = true
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Work out genres",
-                            subtitle = "Asks Last.fm for an artist's genres. Only the artist name is sent.",
-                            leadingIcon = PulseIcons.PushPin,
-                            switchState = (workOutGenres to {
-                                workOutGenres = it
-                                coroutineScope.launch {
-                                    dataStoreManager.putString("workout_genres", if (it) "true" else "false")
-                                }
-                            }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Export data",
-                            subtitle = "Settings and listening history, as one JSON file",
-                            leadingIcon = PulseIcons.ArrowOutward,
-                            showChevron = true,
-                            onClick = {
-                                backupLauncher.launch()
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Import data",
-                            subtitle = "Replaces the settings and history on this device",
-                            leadingIcon = PulseIcons.Download,
-                            showChevron = true,
-                            onClick = {
-                                restoreLauncher.launch()
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Anonymous analytics & crash reports",
-                            subtitle = "Share anonymous usage statistics and diagnostics to help improve app reliability",
-                            leadingIcon = PulseIcons.Insights,
-                            switchState = (analyticsEnabled to { viewModel.setAnalyticsEnabled(it) }),
-                        )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Account & integrations",
+                                    subtitle = if (isYouTubeSignedIn) "YouTube Music connected • Tap for cookie login" else "Manage YouTube and external streaming sources",
+                                    leadingIcon = PulseIcons.PersonAdd,
+                                    showChevron = true,
+                                    onClick = { showDevLoginSheet = true },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Listen Together",
+                                    subtitle = "Share a room code and stream in real-time sync with friends",
+                                    leadingIcon = PulseIcons.Groups,
+                                    badgeText = "LIVE",
+                                    showChevron = true,
+                                    onClick = { navController.navigate(ListenTogetherDestination) },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Listen Together Settings",
+                                    subtitle = "Custom sync server URL, auto-approve joins & name blocklist",
+                                    leadingIcon = PulseIcons.Tune,
+                                    showChevron = true,
+                                    onClick = { navController.navigate(ListenTogetherSettingsDestination) },
+                                )
+                            }
+                        }
                     }
-                }
-            }
 
-            // GROUP 11: MISCELLANEOUS
-            if (matchesSearch("Miscellaneous", "Play next on swipe", "Don't repeat songs in current session", "Stop music on close from recents", "Hide volume bar", "Hide Song Status", "Analytics")) {
-                item(key = "card_miscellaneous") {
-                    PulseSettingsHeader(title = "MISCELLANEOUS")
-                    PulseSettingsCard {
-                        PulseSettingRow(
-                            title = "Play next on swipe",
-                            subtitle = "When disabled, swiping adds the song to the end of the queue",
-                            leadingIcon = PulseIcons.PlaylistAdd,
-                            switchState = (playNextOnSwipe to { viewModel.setPlayNextOnSwipe(it) }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Don't repeat songs in current session",
-                            subtitle = "AutoPlay won't suggest a song already played or suggested this session",
-                            leadingIcon = PulseIcons.History,
-                            switchState = (dontRepeatSongsSession to { viewModel.setDontRepeatSongsSession(it) }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Stop music on close from recents",
-                            subtitle = "Stops playback when swiped away from recent apps",
-                            leadingIcon = PulseIcons.PauseCircle,
-                            switchState = (stopOnCloseRecents to { viewModel.setStopOnCloseRecents(it) }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Hide volume bar",
-                            subtitle = "Removes the volume slider from the main player",
-                            leadingIcon = PulseIcons.VolumeOff,
-                            switchState = (hideVolumeBar to { viewModel.setHideVolumeBar(it) }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Hide Song Status",
-                            subtitle = "Hides the \"Playing from\" or \"Played by\" text in the main player",
-                            leadingIcon = PulseIcons.SubtitlesOff,
-                            switchState = (hideSongStatus to { viewModel.setHideSongStatus(it) }),
-                        )
-                    }
-                }
-            }
-
-            // GROUP 12: LANGUAGE
-            if (matchesSearch("Language", "App language", "Content country", language, location)) {
-                item(key = "card_language") {
-                    PulseSettingsHeader(title = "LANGUAGE")
-                    PulseSettingsCard {
-                        PulseSettingRow(
-                            title = "App language",
-                            subtitle = SUPPORTED_LANGUAGE.getLanguageFromCode(language ?: "en-US"),
-                            leadingIcon = PulseIcons.Help,
-                            showChevron = true,
-                            onClick = {
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = strLanguage,
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = SUPPORTED_LANGUAGE.items.map {
-                                                (it.toString() == SUPPORTED_LANGUAGE.getLanguageFromCode(language ?: "en-US")) to it.toString()
+                    // 2. AUDIO & EQ
+                    if (shouldShowCategory(SettingCategory.AUDIO) && matchAudioQuality) {
+                        item(key = "card_audio_quality") {
+                            PulseSettingsHeader(title = "AUDIO ENGINE & STREAMING")
+                            PulseSettingsCard {
+                                PulseSettingRow(
+                                    title = "Sources",
+                                    subtitle = when (primaryMusicSource) {
+                                        DataStoreManager.MUSIC_SOURCE_SPOTIFY -> "Priority: Live Spotify & Local • YouTube fallback"
+                                        DataStoreManager.MUSIC_SOURCE_YOUTUBE -> "Priority: YouTube Music HQ & Local • Spotify metadata"
+                                        else -> "Auto-blended Live Spotify & YouTube Music + Local"
+                                    },
+                                    leadingIcon = PulseIcons.LogoDev,
+                                    trailingText = when (primaryMusicSource) {
+                                        DataStoreManager.MUSIC_SOURCE_SPOTIFY -> "Spotify"
+                                        DataStoreManager.MUSIC_SOURCE_YOUTUBE -> "YouTube"
+                                        else -> "Auto"
+                                    },
+                                    showChevron = true,
+                                    onClick = { showAudioSourcesDialog = true },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "On Wi-Fi",
+                                    leadingIcon = PulseIcons.Tune,
+                                    trailingText = quality ?: "Lossless",
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = strQuality,
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = QUALITY.items.map { (it.toString() == quality) to it.toString() },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    viewModel.changeQuality(state.selectOne?.getSelected())
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "On mobile data",
+                                    badgeText = "IN USE",
+                                    leadingIcon = PulseIcons.Sensors,
+                                    trailingText = quality ?: "Lossless",
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = "Mobile Streaming Quality",
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = QUALITY.items.map { (it.toString() == quality) to it.toString() },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    viewModel.changeQuality(state.selectOne?.getSelected())
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Output precision",
+                                    subtitle = "AudioTrack · 48.0 kHz · ${if (outputPrecision == "32") "32-bit float" else "16-bit PCM"}",
+                                    leadingIcon = PulseIcons.GraphicEq,
+                                    bottomContent = {
+                                        PulseSegmentedControl(
+                                            options = listOf("16-bit PCM", "32-bit float"),
+                                            selectedIndex = if (outputPrecision == "32") 1 else 0,
+                                            onOptionSelected = {
+                                                viewModel.setOutputPrecision(if (it == 0) "16" else "32")
                                             },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            val code = SUPPORTED_LANGUAGE.getCodeFromLanguage(state.selectOne?.getSelected() ?: "English")
-                                            viewModel.setBasicAlertData(
-                                                SettingBasicAlertState(
-                                                    title = strWarning,
-                                                    message = strChangeLanguageWarning,
-                                                    confirm = strChange to {
-                                                        sharedViewModel.activityRecreate()
-                                                        viewModel.setBasicAlertData(null)
-                                                        viewModel.changeLanguage(code)
+                                        )
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Prefer USB DAC",
+                                    subtitle = "Prioritize external USB DAC / audio interface when connected",
+                                    leadingIcon = PulseIcons.Headphones,
+                                    switchState = (preferUsbDac to { viewModel.setPreferUsbDac(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Studio EQ & Spatial Audio",
+                                    subtitle = "Parametric 10-band EQ, 8D rotation orbit & Dolby Atmos",
+                                    leadingIcon = PulseIcons.Tune,
+                                    showChevron = true,
+                                    onClick = { showSoundEffectsDialog = true },
+                                )
+                                PulseSettingDivider()
+                                val equalizerEnabled by viewModel.equalizerEnabled.collectAsStateWithLifecycle()
+                                PulseSettingRow(
+                                    title = "Parametric 10-Band EQ",
+                                    subtitle = if (equalizerEnabled) "Studio peaking biquad EQ active (31Hz - 16kHz)" else "Shape 10 frequency bands, AutoEq & preamp",
+                                    leadingIcon = PulseIcons.GraphicEq,
+                                    switchState = (equalizerEnabled to { viewModel.setEqualizerEnabled(it) }),
+                                )
+                                AnimatedVisibility(visible = equalizerEnabled) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                        EqualizerSection(viewModel)
+                                    }
+                                }
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Spatial 8D & Cinematic Audio",
+                                    subtitle = stringResource(Res.string.cinematic_audio_description),
+                                    leadingIcon = PulseIcons.Headphones,
+                                    switchState = (cinematicAudioEnabled to { viewModel.setCinematicAudioEnabled(it) }),
+                                )
+                                AnimatedVisibility(visible = cinematicAudioEnabled) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                        CinematicAudioSection(viewModel)
+                                    }
+                                }
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Dolby Atmos",
+                                    subtitle = if (isDolbyAtmosSupported) {
+                                        stringResource(Res.string.dolby_atmos_description)
+                                    } else {
+                                        stringResource(Res.string.dolby_atmos_unsupported)
+                                    },
+                                    badgeText = if (!isDolbyAtmosSupported) "UNSUPPORTED" else null,
+                                    badgeBg = if (!isDolbyAtmosSupported) Color(0x229CA3AF) else null,
+                                    badgeTextColor = if (!isDolbyAtmosSupported) settingsColors.subtitleText else null,
+                                    leadingIcon = PulseIcons.GraphicEq,
+                                    switchState = ((isDolbyAtmosSupported && dolbyAtmosEnabled) to {
+                                        if (isDolbyAtmosSupported) {
+                                            viewModel.setDolbyAtmosEnabled(it)
+                                        } else {
+                                            sharedViewModel.makeToast("Dolby Audio requires a device with native Dolby Atmos or Spatial Audio support")
+                                        }
+                                    }),
+                                    enabled = isDolbyAtmosSupported,
+                                )
+                                AnimatedVisibility(visible = isDolbyAtmosSupported && dolbyAtmosEnabled) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                        PulseSettingDivider()
+                                        DolbyAtmosSection(viewModel)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (shouldShowCategory(SettingCategory.AUDIO) && matchListenHealthy) {
+                        item(key = "card_listen_healthy") {
+                            PulseSettingsHeader(title = "LISTEN HEALTHY & EAR CARE")
+                            PulseSettingsCard {
+                                val safetyBadgeText = when (healthState.hearingSafetyStatus) {
+                                    HearingSafetyStatus.SAFE -> "SAFE"
+                                    HearingSafetyStatus.MODERATE -> "MODERATE"
+                                    HearingSafetyStatus.CAUTION -> "BREAK NEEDED"
+                                }
+                                val safetyBadgeColor = when (healthState.hearingSafetyStatus) {
+                                    HearingSafetyStatus.SAFE -> Color(0xFFC05800).copy(alpha = 0.22f)
+                                    HearingSafetyStatus.MODERATE -> Color(0xFFF59E0B).copy(alpha = 0.22f)
+                                    HearingSafetyStatus.CAUTION -> Color(0xFFEF4444).copy(alpha = 0.22f)
+                                }
+                                val safetyBadgeTextColor = when (healthState.hearingSafetyStatus) {
+                                    HearingSafetyStatus.SAFE -> Color(0xFFE08334)
+                                    HearingSafetyStatus.MODERATE -> Color(0xFFF59E0B)
+                                    HearingSafetyStatus.CAUTION -> Color(0xFFEF4444)
+                                }
+                                PulseSettingRow(
+                                    title = "Listen Healthy Monitor",
+                                    subtitle = if (listeningHealthEnabled) "Actively monitoring continuous headphone exposure" else "Track headphone duration and prevent ear fatigue",
+                                    leadingIcon = PulseIcons.Headphones,
+                                    badgeText = if (listeningHealthEnabled) safetyBadgeText else null,
+                                    badgeBg = safetyBadgeColor,
+                                    badgeTextColor = safetyBadgeTextColor,
+                                    switchState = (listeningHealthEnabled to { viewModel.setListeningHealthEnabled(it) }),
+                                )
+                                if (listeningHealthEnabled) {
+                                    PulseSettingDivider()
+                                    PulseSettingRow(
+                                        title = "Safe Volume Limiter (85dB Cap)",
+                                        subtitle = "Automatically caps headphone volume at 75% according to WHO hearing safety standards",
+                                        leadingIcon = PulseIcons.VolumeUp,
+                                        badgeText = if (saferVolumeLimitEnabled) "ACTIVE" else null,
+                                        switchState = (saferVolumeLimitEnabled to { viewModel.setSaferVolumeLimitEnabled(it) }),
+                                    )
+                                    PulseSettingDivider()
+                                    val reminderLabels = listOf(
+                                        0 to "Off",
+                                        30 to "Every 30 mins",
+                                        45 to "Every 45 mins",
+                                        60 to "Every 60 mins (Recommended)",
+                                        90 to "Every 90 mins",
+                                        120 to "Every 2 hours",
+                                    )
+                                    PulseSettingRow(
+                                        title = "Ear Fatigue Break Reminder",
+                                        subtitle = reminderLabels.firstOrNull { it.first == breakReminderMinutes }?.second ?: "${breakReminderMinutes} mins",
+                                        leadingIcon = PulseIcons.TipsAndUpdates,
+                                        trailingText = if (breakReminderMinutes > 0) "${breakReminderMinutes}m" else "Off",
+                                        showChevron = true,
+                                        onClick = {
+                                            viewModel.setAlertData(
+                                                SettingAlertState(
+                                                    title = "Ear Fatigue Break Reminder",
+                                                    selectOne = SettingAlertState.SelectData(
+                                                        listSelect = reminderLabels.map { (it.first == breakReminderMinutes) to it.second },
+                                                    ),
+                                                    confirm = strChange to { state ->
+                                                        val selected = state.selectOne?.getSelected()
+                                                        val selectedMin = reminderLabels.firstOrNull { it.second == selected }?.first ?: 60
+                                                        viewModel.setBreakReminderMinutes(selectedMin)
                                                     },
                                                     dismiss = strCancel,
                                                 ),
                                             )
                                         },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = stringResource(Res.string.content_country),
-                            subtitle = location ?: "Default",
-                            leadingIcon = PulseIcons.TipsAndUpdates,
-                            showChevron = true,
-                            onClick = {
-                                viewModel.setAlertData(
-                                    SettingAlertState(
-                                        title = strContentCountry,
-                                        selectOne = SettingAlertState.SelectData(
-                                            listSelect = SUPPORTED_LOCATION.items.map { item ->
-                                                (item.toString() == location) to item.toString()
-                                            },
-                                        ),
-                                        confirm = strChange to { state ->
-                                            viewModel.changeLocation(state.selectOne?.getSelected() ?: "US")
+                                    )
+                                    PulseSettingDivider()
+                                    PulseSettingRow(
+                                        title = "Session Listening Duration",
+                                        subtitle = if (healthState.isHeadphonesActive) {
+                                            "Headphones active • Session: ${healthState.sessionMinutes} mins • Volume: ${(healthState.currentVolumeRatio * 100).toInt()}%"
+                                        } else {
+                                            "Speaker output • Session: ${healthState.sessionMinutes} mins"
                                         },
-                                        dismiss = strCancel,
-                                    ),
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-
-            // GROUP 13: ADVANCED & EXPERIMENTAL OPTIONS
-            if (matchesSearch("Advanced", "Smart audio alignment", "Equalizer", "Cinematic Audio", "About Pulse Music", "Check for updates")) {
-                item(key = "card_advanced") {
-                    PulseSettingsHeader(title = "ADVANCED & EXPERIMENTAL OPTIONS")
-                    PulseSettingsCard {
-                        PulseSettingRow(
-                            title = "Smart audio alignment",
-                            subtitle = "Analyze audio waveforms to match the exact beat drops and seamless transitions",
-                            leadingIcon = PulseIcons.GraphicEq,
-                            switchState = (smartAudioAlignment to {
-                                smartAudioAlignment = it
-                                coroutineScope.launch {
-                                    dataStoreManager.putString("smart_audio_align", if (it) "true" else "false")
+                                        leadingIcon = PulseIcons.AutoGraph,
+                                        trailingText = "${healthState.sessionMinutes}m",
+                                    )
                                 }
-                            }),
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Equalizer & Sound Effects",
-                            subtitle = "10-band equalizer, bass boost, and audio reverberation",
-                            leadingIcon = PulseIcons.Tune,
-                            showChevron = true,
-                            onClick = {
-                                showSoundEffectsDialog = true
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Cinematic Audio (8D Audio)",
-                            subtitle = stringResource(Res.string.cinematic_audio_description),
-                            leadingIcon = PulseIcons.Headphones,
-                            switchState = (cinematicAudioEnabled to { viewModel.setCinematicAudioEnabled(it) }),
-                        )
-                        AnimatedVisibility(visible = cinematicAudioEnabled) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-                                CinematicAudioSection(viewModel)
                             }
                         }
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "Check for updates",
-                            subtitle = checkForUpdateSubtitle,
-                            leadingIcon = PulseIcons.Update,
-                            showChevron = true,
-                            onClick = {
-                                coroutineScope.launch {
-                                    sharedViewModel.makeToast("Checking for updates...")
-                                    sharedViewModel.checkForAppUpdate(silent = false)
+                    }
+
+                    // 3. PLAYBACK, SMART RADIO & BEHAVIOR
+                    if (shouldShowCategory(SettingCategory.PLAYBACK) && matchPlayback) {
+                        item(key = "card_playback") {
+                            PulseSettingsHeader(title = "PLAYBACK & MIXING")
+                            PulseSettingsCard {
+                                PulseSettingRow(
+                                    title = "Prefer music-only version",
+                                    subtitle = "For music videos, show video details while finding and loading catalogue audio",
+                                    leadingIcon = PulseIcons.PlayArrow,
+                                    switchState = ((!playVideo) to { viewModel.setPlayVideoInsteadOfAudio(!it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Loudness normalization",
+                                    subtitle = "Levels every track to the same loudness",
+                                    leadingIcon = PulseIcons.VolumeUp,
+                                    switchState = (normalizeVolume to { viewModel.setNormalizeVolume(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Crossfade",
+                                    subtitle = "Blends one track smoothly into the next",
+                                    leadingIcon = PulseIcons.Tune,
+                                    trailingText = if (crossfadeEnabled) "${crossfadeDuration / 1000}s" else "Off",
+                                    bottomContent = {
+                                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                                            Slider(
+                                                value = if (crossfadeEnabled) (crossfadeDuration / 1000f) else 0f,
+                                                onValueChange = { sec ->
+                                                    if (sec > 0f) {
+                                                        viewModel.setCrossfadeEnabled(true)
+                                                        viewModel.setCrossfadeDuration((sec * 1000).toInt())
+                                                    } else {
+                                                        viewModel.setCrossfadeEnabled(false)
+                                                    }
+                                                },
+                                                valueRange = 0f..12f,
+                                                steps = 11,
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                                                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                ),
+                                            )
+                                        }
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Automix",
+                                    badgeText = "BETA",
+                                    subtitle = "Times and blends transitions automatically without a slider",
+                                    leadingIcon = PulseIcons.TipsAndUpdates,
+                                    switchState = (crossfadeDjMode to { viewModel.setCrossfadeDjMode(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Smart audio alignment",
+                                    subtitle = "Analyze audio waveforms to match beat drops and transitions",
+                                    leadingIcon = PulseIcons.GraphicEq,
+                                    switchState = (smartAudioAlignment to {
+                                        smartAudioAlignment = it
+                                        coroutineScope.launch {
+                                            dataStoreManager.putString("smart_audio_align", if (it) "true" else "false")
+                                        }
+                                    }),
+                                )
+                            }
+                        }
+                    }
+
+                    if (shouldShowCategory(SettingCategory.PLAYBACK) && matchDiscovery) {
+                        item(key = "card_discovery") {
+                            PulseSettingsHeader(title = "SONG DISCOVERY & SMART RADIO")
+                            PulseSettingsCard {
+                                val discoveryPercentage = (discoveryRatio * 100).toInt()
+                                PulseSettingRow(
+                                    title = "Smart Mix Ratio",
+                                    subtitle = "Balance familiar favorites vs. brand-new music discoveries during autoplay",
+                                    leadingIcon = PulseIcons.Insights,
+                                    trailingText = "$discoveryPercentage% Discover",
+                                    bottomContent = {
+                                        DiscoveryMixSlider(
+                                            ratio = discoveryRatio,
+                                            onRatioChange = { viewModel.setDiscoveryRatio(it) },
+                                            containerColor = Color.Transparent,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    if (shouldShowCategory(SettingCategory.PLAYBACK) && matchMisc) {
+                        item(key = "card_miscellaneous") {
+                            PulseSettingsHeader(title = "QUEUE & PLAYER CONTROLS")
+                            PulseSettingsCard {
+                                PulseSettingRow(
+                                    title = "Play next on swipe",
+                                    subtitle = "When disabled, swiping adds the song to the end of the queue",
+                                    leadingIcon = PulseIcons.PlaylistAdd,
+                                    switchState = (playNextOnSwipe to { viewModel.setPlayNextOnSwipe(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Don't repeat songs in current session",
+                                    subtitle = "AutoPlay won't suggest a song already played this session",
+                                    leadingIcon = PulseIcons.History,
+                                    switchState = (dontRepeatSongsSession to { viewModel.setDontRepeatSongsSession(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Stop music on close from recents",
+                                    subtitle = "Stops playback when swiped away from recent apps",
+                                    leadingIcon = PulseIcons.PauseCircle,
+                                    switchState = (stopOnCloseRecents to { viewModel.setStopOnCloseRecents(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Hide volume bar",
+                                    subtitle = "Removes the volume slider from the main player",
+                                    leadingIcon = PulseIcons.VolumeOff,
+                                    switchState = (hideVolumeBar to { viewModel.setHideVolumeBar(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Hide Song Status",
+                                    subtitle = "Hides \"Playing from\" or \"Played by\" text in the main player",
+                                    leadingIcon = PulseIcons.SubtitlesOff,
+                                    switchState = (hideSongStatus to { viewModel.setHideSongStatus(it) }),
+                                )
+                            }
+                        }
+                    }
+
+                    // 4. APPEARANCE & LYRICS
+                    if (shouldShowCategory(SettingCategory.APPEARANCE) && matchAppearance) {
+                        item(key = "card_appearance") {
+                            PulseSettingsHeader(title = "APPEARANCE & PLAYER")
+                            PulseSettingsCard {
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.theme),
+                                    subtitle = currentThemeSubtitle,
+                                    leadingIcon = PulseIcons.Album,
+                                    trailingText = currentThemeTrailing,
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = strTheme,
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = themeModeLabels.map { (it.first == themeMode) to it.second },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    val selected = state.selectOne?.getSelected()
+                                                    val selectedKey = themeModeLabels.firstOrNull { it.second == selected }?.first
+                                                    if (selectedKey != null) {
+                                                        sharedViewModel.setThemeMode(selectedKey)
+                                                    }
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                                PulseSettingDivider()
+                                val themeColorSourceLabels = listOf(
+                                    DataStoreManager.THEME_COLOR_DEFAULT to "Chocolate Truffle (Default)",
+                                    DataStoreManager.THEME_COLOR_WALLPAPER to "Dynamic Wallpaper (Material You)",
+                                    DataStoreManager.THEME_COLOR_CUSTOM to "Custom Accent Color",
+                                )
+                                PulseSettingRow(
+                                    title = "Accent Color",
+                                    subtitle = themeColorSourceLabels.firstOrNull { it.first == themeColorSource }?.second ?: "Chocolate Truffle",
+                                    leadingIcon = PulseIcons.Tune,
+                                    trailingText = if (themeColorSource == DataStoreManager.THEME_COLOR_CUSTOM) "#${customThemeColorHex.takeLast(6).uppercase()}" else null,
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = "Accent Color",
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = themeColorSourceLabels.map { (it.first == themeColorSource) to it.second },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    val selected = state.selectOne?.getSelected()
+                                                    themeColorSourceLabels.firstOrNull { it.second == selected }?.first?.let { source ->
+                                                        sharedViewModel.setThemeColorSource(source)
+                                                        if (source == DataStoreManager.THEME_COLOR_CUSTOM) {
+                                                            showColorPickerDialog = true
+                                                        }
+                                                    }
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                                if (themeColorSource == DataStoreManager.THEME_COLOR_CUSTOM) {
+                                    PulseSettingDivider()
+                                    PulseSettingRow(
+                                        title = "Customize Accent Color",
+                                        subtitle = "Current: #${customThemeColorHex.takeLast(6).uppercase()}",
+                                        leadingIcon = PulseIcons.Tune,
+                                        trailingText = "Pick Color",
+                                        showChevron = true,
+                                        onClick = { showColorPickerDialog = true },
+                                    )
                                 }
-                            },
-                        )
-                        WindowsTrustSealSettingsRow(
-                            isDark = com.pulse.music.ui.theme.isDarkTheme(themeMode),
-                            titleColor = settingsColors.titleText,
-                            subtitleColor = settingsColors.subtitleText,
-                            cardBackground = settingsColors.cardBackground,
-                            divider = { PulseSettingDivider() },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = "About Pulse Music",
-                            subtitle = "Version ${VersionManager.getVersionName()} (Build ${VersionManager.getVersionCode()}) • Owned and developed by Manikandan",
-                            leadingIcon = PulseIcons.Info,
-                            showChevron = true,
-                            onClick = {
-                                navController.navigate(CreditDestination)
-                            },
-                        )
-                        PulseSettingDivider()
-                        PulseSettingRow(
-                            title = stringResource(Res.string.third_party_libraries),
-                            subtitle = stringResource(Res.string.description_and_licenses),
-                            showChevron = true,
-                            onClick = {
-                                showThirdPartyLibraries = true
-                            },
-                        )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.now_playing_style),
+                                    subtitle = nowPlayingStyleLabels.firstOrNull { it.first == nowPlayingStyle }?.second ?: "Pulse Dynamic Neon",
+                                    leadingIcon = PulseIcons.LibraryMusic,
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = strNowPlayingStyle,
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = nowPlayingStyleLabels.map { (it.first == nowPlayingStyle) to it.second },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    val selected = state.selectOne?.getSelected()
+                                                    nowPlayingStyleLabels.firstOrNull { it.second == selected }?.first?.let {
+                                                        sharedViewModel.setNowPlayingStyle(it)
+                                                    }
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Liquid Glass",
+                                    subtitle = "Real refracting glass on the floating nav bar (Android 12+)",
+                                    leadingIcon = PulseIcons.TipsAndUpdates,
+                                    switchState = (enableLiquidGlass to { viewModel.setEnableLiquidGlass(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Full-screen cover art",
+                                    subtitle = "Runs the cover to the edges of the player",
+                                    leadingIcon = PulseIcons.Fullscreen,
+                                    switchState = (fullScreenCover to {
+                                        fullScreenCover = it
+                                        coroutineScope.launch {
+                                            dataStoreManager.putString("fullscreen_cover", if (it) "true" else "false")
+                                        }
+                                    }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Legacy mesh gradient",
+                                    subtitle = "Brings back drifting color blobs behind the player",
+                                    leadingIcon = PulseIcons.Tune,
+                                    switchState = (legacyMesh to { viewModel.setLegacyMesh(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Animated cover art",
+                                    subtitle = "Plays looping artwork video when supported by releases",
+                                    leadingIcon = PulseIcons.PlayCircle,
+                                    switchState = (amAnimatedArtwork to { viewModel.setAMAnimatedArtwork(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Play animated cover over cellular",
+                                    subtitle = "Stream canvas video loops when connected to mobile data",
+                                    leadingIcon = PulseIcons.Sensors,
+                                    switchState = (playAnimOverCellular to { viewModel.setPlayAnimOverCellular(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Set up Spotify Canvas",
+                                    subtitle = if (spotifyCanvas) "Spotify video loop canvases active" else "Connect Spotify account for looping canvas videos",
+                                    leadingIcon = PulseIcons.GraphicEq,
+                                    showChevron = true,
+                                    onClick = { navController.navigate(SpotifyLoginDestination) },
+                                )
+                            }
+                        }
+                    }
+
+                    if (shouldShowCategory(SettingCategory.APPEARANCE) && matchPerformance) {
+                        item(key = "card_performance") {
+                            PulseSettingsHeader(title = "PERFORMANCE & SMOOTHNESS")
+                            PulseSettingsCard {
+                                PulseSettingRow(
+                                    title = "High performance mode",
+                                    subtitle = "On by default for silky 120fps scrolling and zero blur frame drops",
+                                    leadingIcon = PulseIcons.Speed,
+                                    switchState = (highPerformanceMode to { viewModel.setHighPerformanceMode(it) }),
+                                )
+                            }
+                        }
+                    }
+
+                    if (shouldShowCategory(SettingCategory.APPEARANCE) && matchLyrics) {
+                        item(key = "card_lyrics") {
+                            PulseSettingsHeader(title = "LYRICS ENGINE")
+                            PulseSettingsCard {
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.lyrics_style),
+                                    subtitle = lyricsStyleLabels.firstOrNull { it.first == lyricsStyle }?.second ?: "Pulse Moving Light",
+                                    leadingIcon = PulseIcons.Lyrics,
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = strLyricsStyle,
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = lyricsStyleLabels.map { (it.first == lyricsStyle) to it.second },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    val selected = state.selectOne?.getSelected()
+                                                    lyricsStyleLabels.firstOrNull { it.second == selected }?.first?.let {
+                                                        sharedViewModel.setLyricsStyle(it)
+                                                    }
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Synced lyrics",
+                                    subtitle = "Highlights each word line as it is sung with instant timestamp alignment",
+                                    leadingIcon = PulseIcons.Lyrics,
+                                    switchState = (syncedLyricsEnabled to {
+                                        coroutineScope.launch {
+                                            dataStoreManager.putString("synced_lyrics", if (it) "true" else "false")
+                                        }
+                                    }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Blur unfocused lyrics",
+                                    subtitle = "Keeps the spotlight centered on the active lyric line",
+                                    leadingIcon = PulseIcons.Tune,
+                                    switchState = (blurLyricsEnabled to {
+                                        coroutineScope.launch {
+                                            dataStoreManager.putString("blur_lyrics", if (it) "true" else "false")
+                                        }
+                                    }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Lyrics sources",
+                                    subtitle = "BiniLyrics (Synced), Lyrica (AI Synced), LRCLIB, YouTube Captions",
+                                    leadingIcon = PulseIcons.Help,
+                                    showChevron = true,
+                                    onClick = {
+                                        val providers = listOf(
+                                            "BiniLyrics (lrc.red - High Priority Rich Synced)",
+                                            "Lyrica (Multi-Provider AI Synced)",
+                                            "LRCLIB",
+                                            "YouTube Captions",
+                                            "Genius / Musixmatch",
+                                        )
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = "Main Lyrics Provider",
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = providers.map { providerName ->
+                                                        val isSelected = when {
+                                                            providerName.contains("BiniLyrics") -> mainLyricsProvider == DataStoreManager.BINI_LYRICS || (mainLyricsProvider != DataStoreManager.LYRICA && mainLyricsProvider != DataStoreManager.LRCLIB)
+                                                            providerName.contains("Lyrica") -> mainLyricsProvider == DataStoreManager.LYRICA
+                                                            providerName.contains("LRCLIB") -> mainLyricsProvider == DataStoreManager.LRCLIB
+                                                            else -> false
+                                                        }
+                                                        isSelected to providerName
+                                                    },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    val selectedText = state.selectOne?.getSelected() ?: ""
+                                                    val chosen = when {
+                                                        selectedText.contains("Lyrica") -> DataStoreManager.LYRICA
+                                                        selectedText.contains("BiniLyrics") -> DataStoreManager.BINI_LYRICS
+                                                        else -> DataStoreManager.LRCLIB
+                                                    }
+                                                    viewModel.setLyricsProvider(chosen)
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Translation language",
+                                    subtitle = translationLanguage ?: "Follows the app language",
+                                    leadingIcon = PulseIcons.Subtitles,
+                                    showChevron = true,
+                                    onClick = {
+                                        val langs = listOf("English", "Spanish", "French", "German", "Hindi", "Japanese", "Vietnamese", "Chinese")
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = "Lyrics Translation Language",
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = langs.map { (it == translationLanguage) to it },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    state.selectOne?.getSelected()?.let {
+                                                        viewModel.setTranslationLanguage(it)
+                                                    }
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    // 5. STORAGE, DOWNLOADS & LOCAL MUSIC
+                    if (shouldShowCategory(SettingCategory.STORAGE) && matchDownloads) {
+                        item(key = "card_downloads") {
+                            PulseSettingsHeader(title = "DOWNLOADS")
+                            PulseSettingsCard {
+                                PulseSettingRow(
+                                    title = "Download quality",
+                                    subtitle = "~35 MB per lossless track, whatever the connection",
+                                    leadingIcon = PulseIcons.Download,
+                                    trailingText = downloadQuality ?: "Lossless",
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = strDownloadQuality,
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = QUALITY.items.map { (it.toString() == downloadQuality) to it.toString() },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    state.selectOne?.getSelected()?.let { viewModel.setDownloadQuality(it) }
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Download over Wi-Fi only",
+                                    badgeText = "BLOCKING",
+                                    leadingIcon = PulseIcons.Sensors,
+                                    switchState = (autoDownloadLikedSongs to { viewModel.setAutoDownloadLikedSongs(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Export compatible downloads",
+                                    leadingIcon = PulseIcons.ArrowOutward,
+                                    switchState = (backupDownloaded to { viewModel.setBackupDownloaded(it) }),
+                                )
+                            }
+                        }
+                    }
+
+                    if (shouldShowCategory(SettingCategory.STORAGE) && matchLocalMusic) {
+                        item(key = "card_local_music") {
+                            PulseSettingsHeader(title = "LOCAL MUSIC")
+                            PulseSettingsCard {
+                                PulseSettingRow(
+                                    title = "Local music folder",
+                                    subtitle = "All indexed audio folders on device",
+                                    leadingIcon = PulseIcons.LibraryMusic,
+                                    showChevron = true,
+                                    onClick = { showLocalFolderDialog = true },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Filter non-music audio",
+                                    subtitle = "Hides clips under 30 seconds, WAV voice notes and system sounds",
+                                    leadingIcon = PulseIcons.Sort,
+                                    switchState = (filterNonMusicAudio to {
+                                        filterNonMusicAudio = it
+                                        coroutineScope.launch {
+                                            dataStoreManager.putString("filter_non_music", if (it) "true" else "false")
+                                        }
+                                    }),
+                                )
+                            }
+                        }
+                    }
+
+                    if (shouldShowCategory(SettingCategory.STORAGE) && matchStorage) {
+                        item(key = "card_storage") {
+                            PulseSettingsHeader(title = "STORAGE & CACHE")
+                            PulseSettingsCard {
+                                val limitCacheSize = listOf(0, 256, 512, 1024, 2048, 4096)
+                                PulseSettingRow(
+                                    title = "Song cache limit",
+                                    subtitle = "Keeps downloaded audio on disk for instant seeking and replays",
+                                    leadingIcon = PulseIcons.QueueMusic,
+                                    trailingText = limitPlayerCache?.let { if (it == 0) "Unlimited" else "$it MB" } ?: "512 MB",
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = strLimitPlayerCache,
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = limitCacheSize.map { (it == limitPlayerCache) to if (it == 0) "Unlimited" else "$it MB" },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    val selected = state.selectOne?.getSelected()
+                                                    limitCacheSize.firstOrNull { (if (it == 0) "Unlimited" else "$it MB") == selected }?.let {
+                                                        viewModel.setPlayerCacheLimit(it)
+                                                    }
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                    bottomContent = {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(fraction = (fraction.playerCache).coerceIn(0.05f, 1f))
+                                                    .fillMaxHeight()
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary),
+                                            )
+                                        }
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Clear song cache",
+                                    subtitle = "Frees space used by cached audio (${playerCache.bytesToMB()})",
+                                    leadingIcon = PulseIcons.Delete,
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.clearPlayerCache()
+                                        sharedViewModel.makeToast("Song cache cleared")
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Clear image cache",
+                                    subtitle = "Frees space used by album artwork (${thumbnailCache?.bytesToMB() ?: "0 MB"})",
+                                    leadingIcon = PulseIcons.Delete,
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.clearThumbnailCache(platformContext)
+                                        sharedViewModel.makeToast("Image cache cleared")
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    // 6. DATA & PRIVACY
+                    if (shouldShowCategory(SettingCategory.DATA) && matchData) {
+                        item(key = "card_your_data") {
+                            PulseSettingsHeader(title = "YOUR DATA & BACKUPS")
+                            PulseSettingsCard {
+                                PulseSettingRow(
+                                    title = "Replay & Stats",
+                                    subtitle = "Your top songs, artists, albums and genres",
+                                    leadingIcon = PulseIcons.Insights,
+                                    showChevron = true,
+                                    onClick = { navController.navigate(AnalyticsDestination) },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Daily Song Analytics & Play Data",
+                                    subtitle = if (dailyAnalyticsEnabled) "Tracking daily plays and song stats" else "Tracking disabled to save storage",
+                                    leadingIcon = PulseIcons.GraphicEq,
+                                    switchState = (dailyAnalyticsEnabled to { viewModel.setDailyAnalyticsEnabled(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Clear Analytics & Play History",
+                                    subtitle = "Delete all stored playback history events to reclaim storage",
+                                    leadingIcon = PulseIcons.Delete,
+                                    iconContainerColor = Color(0x1AEF4444),
+                                    iconTintOverride = Color(0xFFEF4444),
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.clearAllAnalyticsData {
+                                            sharedViewModel.makeToast("Analytics and play data deleted from storage")
+                                        }
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Import playlist from other streaming apps",
+                                    subtitle = "Import playlists from Spotify, Apple Music, YouTube Music, or M3U",
+                                    leadingIcon = PulseIcons.Download,
+                                    showChevron = true,
+                                    onClick = { showImportLinkDialog = true },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Work out genres",
+                                    subtitle = "Looks up artist genres via Last.fm (only artist name is sent)",
+                                    leadingIcon = PulseIcons.PushPin,
+                                    switchState = (workOutGenres to {
+                                        workOutGenres = it
+                                        coroutineScope.launch {
+                                            dataStoreManager.putString("workout_genres", if (it) "true" else "false")
+                                        }
+                                    }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Export data",
+                                    subtitle = "Settings and listening history as one backup file",
+                                    leadingIcon = PulseIcons.ArrowOutward,
+                                    showChevron = true,
+                                    onClick = { backupLauncher.launch() },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Import data",
+                                    subtitle = "Restores settings and history onto this device",
+                                    leadingIcon = PulseIcons.Download,
+                                    showChevron = true,
+                                    onClick = { restoreLauncher.launch() },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Anonymous analytics & crash reports",
+                                    subtitle = "Share anonymous diagnostics to improve stability",
+                                    leadingIcon = PulseIcons.Insights,
+                                    switchState = (analyticsEnabled to { viewModel.setAnalyticsEnabled(it) }),
+                                )
+                            }
+                        }
+                    }
+
+                    // 7. SYSTEM, LANGUAGE & ABOUT
+                    if (shouldShowCategory(SettingCategory.SYSTEM) && matchLanguage) {
+                        item(key = "card_language") {
+                            PulseSettingsHeader(title = "LANGUAGE & REGION")
+                            PulseSettingsCard {
+                                PulseSettingRow(
+                                    title = "App language",
+                                    subtitle = SUPPORTED_LANGUAGE.getLanguageFromCode(language ?: "en-US"),
+                                    leadingIcon = PulseIcons.Help,
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = strLanguage,
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = SUPPORTED_LANGUAGE.items.map {
+                                                        (it.toString() == SUPPORTED_LANGUAGE.getLanguageFromCode(language ?: "en-US")) to it.toString()
+                                                    },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    val code = SUPPORTED_LANGUAGE.getCodeFromLanguage(state.selectOne?.getSelected() ?: "English")
+                                                    viewModel.setBasicAlertData(
+                                                        SettingBasicAlertState(
+                                                            title = strWarning,
+                                                            message = strChangeLanguageWarning,
+                                                            confirm = strChange to {
+                                                                sharedViewModel.activityRecreate()
+                                                                viewModel.setBasicAlertData(null)
+                                                                viewModel.changeLanguage(code)
+                                                            },
+                                                            dismiss = strCancel,
+                                                        ),
+                                                    )
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.content_country),
+                                    subtitle = location ?: "Default",
+                                    leadingIcon = PulseIcons.TipsAndUpdates,
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = strContentCountry,
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = SUPPORTED_LOCATION.items.map { item ->
+                                                        (item.toString() == location) to item.toString()
+                                                    },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    viewModel.changeLocation(state.selectOne?.getSelected() ?: "US")
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    if (shouldShowCategory(SettingCategory.SYSTEM) && matchAdvanced) {
+                        item(key = "card_advanced") {
+                            PulseSettingsHeader(title = "ABOUT & SYSTEM")
+                            PulseSettingsCard {
+                                PulseSettingRow(
+                                    title = "Check for updates",
+                                    subtitle = checkForUpdateSubtitle,
+                                    leadingIcon = PulseIcons.Update,
+                                    showChevron = true,
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            sharedViewModel.makeToast("Checking for updates...")
+                                            sharedViewModel.checkForAppUpdate(silent = false)
+                                        }
+                                    },
+                                )
+                                WindowsTrustSealSettingsRow(
+                                    isDark = com.pulse.music.ui.theme.isDarkTheme(themeMode),
+                                    titleColor = settingsColors.titleText,
+                                    subtitleColor = settingsColors.subtitleText,
+                                    cardBackground = settingsColors.cardBackground,
+                                    divider = { PulseSettingDivider() },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "About Pulse Music",
+                                    subtitle = "Version ${VersionManager.getVersionName()} (Build ${VersionManager.getVersionCode()}) • Owned and developed by Manikandan",
+                                    leadingIcon = PulseIcons.Info,
+                                    showChevron = true,
+                                    onClick = { navController.navigate(CreditDestination) },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.third_party_libraries),
+                                    subtitle = stringResource(Res.string.description_and_licenses),
+                                    leadingIcon = PulseIcons.LibraryMusic,
+                                    showChevron = true,
+                                    onClick = { showThirdPartyLibraries = true },
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "end_padding") {
+                        Spacer(Modifier.height(28.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "Designed & Developed by Manikandan",
+                                style = typo().bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = settingsColors.iconTint,
+                                    letterSpacing = 0.2.sp,
+                                ),
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Owned and developed by Manikandan • Version ${VersionManager.getVersionName()} (Build ${VersionManager.getVersionCode()})",
+                                style = typo().bodySmall.copy(
+                                    color = settingsColors.subtitleText,
+                                ),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        EndOfPage(withoutCredit = true)
                     }
                 }
-            }
-
-            item(key = "end_padding") {
-                Spacer(Modifier.height(36.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "Designed & Developed by Manikandan",
-                        style = typo().bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = settingsColors.iconTint,
-                            letterSpacing = 0.2.sp,
-                        ),
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Owned and developed by Manikandan • Version ${VersionManager.getVersionName()} (Build ${VersionManager.getVersionCode()})",
-                        style = typo().bodySmall.copy(
-                            color = settingsColors.subtitleText,
-                        ),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                EndOfPage(withoutCredit = true)
             }
         }
     }
@@ -1858,16 +2112,16 @@ fun SettingScreen(
     if (showColorPickerDialog) {
         val presetColors =
             listOf(
-                "FF8ECAE6",
-                "FF4C82EF",
-                "FF9B72CF",
-                "FFEF6C9B",
-                "FFEF5350",
-                "FFF4A340",
+                "FFC05800",
+                "FF713600",
+                "FF38240D",
+                "FFE08334",
+                "FFF3B574",
+                "FFD97724",
+                "FFA45A28",
+                "FF8B4513",
                 "FFFFCA28",
-                "FF66BB6A",
-                "FF26A69A",
-                "FFBDBDBD",
+                "FFFDFBD4",
             )
         var pendingHex by rememberSaveable { mutableStateOf(customThemeColorHex.takeLast(6)) }
         val parsedColor = parseThemeColorHex(pendingHex)
@@ -1889,12 +2143,12 @@ fun SettingScreen(
                                         Modifier
                                             .padding(4.dp)
                                             .size(36.dp)
-                                            .clip(CircleShape)
+                                            .clip(RoundedCornerShape(10.dp))
                                             .background(color)
                                             .border(
-                                                width = if (isSelected) 3.dp else 0.dp,
-                                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                                shape = CircleShape,
+                                                width = if (isSelected) 3.dp else 1.dp,
+                                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                shape = RoundedCornerShape(10.dp),
                                             ).clickable { pendingHex = hex.takeLast(6) },
                                 )
                             }
@@ -2169,6 +2423,23 @@ fun SettingScreen(
 
     // AUDIO SOURCES DIALOG
     if (showAudioSourcesDialog) {
+        val sourceOptions = listOf(
+            Triple(
+                DataStoreManager.MUSIC_SOURCE_AUTO,
+                "Auto (Spotify & YouTube Music)",
+                "Blends live top artists, charts & streams from connected sources",
+            ),
+            Triple(
+                DataStoreManager.MUSIC_SOURCE_YOUTUBE,
+                "YouTube Music Priority",
+                "Prioritizes YouTube Music regional charts, top artists & OPUS streams",
+            ),
+            Triple(
+                DataStoreManager.MUSIC_SOURCE_SPOTIFY,
+                "Spotify Priority",
+                "Prioritizes your live Spotify top artists, personalized charts & playlists",
+            ),
+        )
         AlertDialog(
             onDismissRequest = { showAudioSourcesDialog = false },
             containerColor = settingsColors.cardBackground,
@@ -2176,41 +2447,67 @@ fun SettingScreen(
             textContentColor = settingsColors.subtitleText,
             title = {
                 Text(
-                    text = "Audio Sources & Priority",
+                    text = "Music Sources & Top Artists",
                     style = typo().titleMedium,
                     color = settingsColors.titleText,
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Pulse Music resolves audio streams in the following priority order for optimal fidelity and zero buffering:",
+                        text = "Choose how Pulse Music ranks live Top Artists and resolves streams on Home:",
                         style = typo().bodySmall,
                         color = settingsColors.subtitleText,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(PulseIcons.PlayArrow, contentDescription = null, tint = settingsColors.iconTint, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text("1. YouTube Music HQ (Primary)", style = typo().bodyMedium, color = settingsColors.titleText, fontWeight = FontWeight.SemiBold)
-                            Text("256kbps OPUS / AAC lossless stream cache", style = typo().bodySmall, color = settingsColors.subtitleText)
+                    sourceOptions.forEach { (key, title, desc) ->
+                        val selected = primaryMusicSource == key
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                            ),
+                            onClick = {
+                                coroutineScope.launch {
+                                    dataStoreManager.setPrimaryMusicSource(key)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = null,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = title,
+                                        style = typo().bodyMedium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else settingsColors.titleText,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = desc,
+                                        style = typo().bodySmall,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else settingsColors.subtitleText,
+                                    )
+                                }
+                            }
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(PulseIcons.LibraryMusic, contentDescription = null, tint = Color(0xFFA788FA), modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text("2. Local Device Storage (Fallback)", style = typo().bodyMedium, color = settingsColors.titleText, fontWeight = FontWeight.SemiBold)
-                            Text("Device MP3 / FLAC / M4A offline library", style = typo().bodySmall, color = settingsColors.subtitleText)
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(PulseIcons.Album, contentDescription = null, tint = Color(0xFF60A5FA), modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text("3. Spotify Integration", style = typo().bodyMedium, color = settingsColors.titleText, fontWeight = FontWeight.SemiBold)
-                            Text("Canvas looping videos & synched lyrics", style = typo().bodySmall, color = settingsColors.subtitleText)
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        Icon(PulseIcons.LibraryMusic, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Offline device MP3 / FLAC / M4A files always remain available.",
+                            style = typo().bodySmall,
+                            color = settingsColors.subtitleText,
+                        )
                     }
                 }
             },
@@ -2281,7 +2578,7 @@ fun SettingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Equalizer & Sound Effects",
+                        text = "Studio EQ & Spatial Audio",
                         style = typo().titleMedium,
                         color = settingsColors.titleText,
                     )
@@ -2299,8 +2596,8 @@ fun SettingScreen(
                 ) {
                     PulseSettingsCard {
                         PulseSettingRow(
-                            title = "10-Band Equalizer",
-                            subtitle = if (eqEnabled) "Peaking biquad EQ enabled (31Hz - 16kHz)" else "Tap switch to enable EQ curve",
+                            title = "Parametric 10-Band EQ",
+                            subtitle = if (eqEnabled) "Peaking biquad EQ active (31Hz - 16kHz)" else "Tap switch to shape frequency curve",
                             leadingIcon = PulseIcons.GraphicEq,
                             switchState = (eqEnabled to { viewModel.setEqualizerEnabled(it) }),
                         )
@@ -2313,8 +2610,8 @@ fun SettingScreen(
 
                     PulseSettingsCard {
                         PulseSettingRow(
-                            title = "Open System Equalizer",
-                            subtitle = "Launch device vendor DSP (Samsung SoundAlive, Dolby, etc.)",
+                            title = "Device Hardware DSP",
+                            subtitle = "Launch device vendor equalizer (SoundAlive, Dolby, Dirac)",
                             leadingIcon = PulseIcons.Tune,
                             showChevron = true,
                             onClick = {
@@ -2325,7 +2622,7 @@ fun SettingScreen(
 
                     PulseSettingsCard {
                         PulseSettingRow(
-                            title = "Cinematic Audio (8D Audio)",
+                            title = "Spatial 8D & Cinematic Audio",
                             subtitle = stringResource(Res.string.cinematic_audio_description),
                             leadingIcon = PulseIcons.Headphones,
                             switchState = (cinematicAudioEnabled to { viewModel.setCinematicAudioEnabled(it) }),
@@ -2372,5 +2669,19 @@ fun SettingScreen(
             },
         )
     }
+}
 
+private enum class SettingCategory(
+    val label: String,
+    val icon: ImageVector,
+    val subtitle: String,
+) {
+    ALL("All", PulseIcons.Settings, "Every setting in one clean feed"),
+    ACCOUNTS("Accounts", PulseIcons.PeopleAlt, "YouTube, Spotify & Listen Together rooms"),
+    AUDIO("Audio & EQ", PulseIcons.GraphicEq, "Hi-Res stream, USB DAC, EQ & ear safety"),
+    PLAYBACK("Playback", PulseIcons.PlayCircle, "Crossfade, Automix, Discovery & queue"),
+    APPEARANCE("Look & Lyrics", PulseIcons.Lyrics, "Themes, accent colors & synced lyrics"),
+    STORAGE("Storage", PulseIcons.LibraryMusic, "Downloads, local folders & caches"),
+    DATA("Data", PulseIcons.Insights, "Replay stats, backups & privacy"),
+    SYSTEM("System", PulseIcons.Info, "Language, diagnostics & about Pulse"),
 }

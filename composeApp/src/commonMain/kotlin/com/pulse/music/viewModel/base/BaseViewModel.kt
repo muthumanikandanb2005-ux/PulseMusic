@@ -6,11 +6,11 @@ import com.manikandan.domain.mediaservice.handler.MediaPlayerHandler
 import com.manikandan.domain.mediaservice.handler.QueueData
 import com.manikandan.logger.LogLevel
 import com.manikandan.logger.Logger
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import multiplatform.network.cmptoast.ToastDuration
@@ -59,12 +59,23 @@ abstract class BaseViewModel :
      */
     override fun onCleared() {
         super.onCleared()
-        viewModelScope.cancel()
         log("ViewModel cleared", LogLevel.WARN)
     }
 
     init {
         getNowPlayingVideoId()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                org.jetbrains.compose.resources
+                    .getString(Res.string.loading)
+            }.onSuccess { resolved ->
+                defaultLoadingLabel = resolved
+                val current = _showLoadingDialog.value
+                if (!current.first) {
+                    _showLoadingDialog.value = false to resolved
+                }
+            }
+        }
     }
 
     fun makeToast(message: String?) {
@@ -83,21 +94,24 @@ abstract class BaseViewModel :
     }
 
     protected fun getString(resId: StringResource): String =
-        runBlocking {
+        runBlocking(Dispatchers.IO) {
             org.jetbrains.compose.resources
                 .getString(resId)
         }
 
+    @kotlin.concurrent.Volatile
+    private var defaultLoadingLabel: String = "Loading..."
+
     // Loading dialog
-    private val _showLoadingDialog: MutableStateFlow<Pair<Boolean, String>> = MutableStateFlow(false to getString(Res.string.loading))
+    private val _showLoadingDialog: MutableStateFlow<Pair<Boolean, String>> = MutableStateFlow(false to defaultLoadingLabel)
     val showLoadingDialog: StateFlow<Pair<Boolean, String>> get() = _showLoadingDialog
 
     fun showLoadingDialog(message: String? = null) {
-        _showLoadingDialog.value = true to (message ?: getString(Res.string.loading))
+        _showLoadingDialog.value = true to (message ?: defaultLoadingLabel)
     }
 
     fun hideLoadingDialog() {
-        _showLoadingDialog.value = false to getString(Res.string.loading)
+        _showLoadingDialog.value = false to defaultLoadingLabel
     }
 
     private fun getNowPlayingVideoId() {

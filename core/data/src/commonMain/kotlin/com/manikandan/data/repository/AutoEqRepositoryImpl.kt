@@ -8,6 +8,7 @@ import com.manikandan.domain.data.model.autoeq.AutoEqCurve
 import com.manikandan.domain.repository.AutoEqRepository
 import com.manikandan.logger.Logger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import org.pulsemusic.autoeq.AutoEq
 import org.pulsemusic.autoeq.AutoEqIndexResult

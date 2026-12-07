@@ -112,6 +112,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,6 +130,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kmpalette.rememberPaletteState
 import com.manikandan.domain.data.entities.SongEntity
+import com.manikandan.domain.data.model.metadata.Line
 import com.manikandan.domain.extension.upgradeArtworkUrl
 import com.manikandan.domain.manager.DataStoreManager
 import com.manikandan.domain.utils.connectArtists
@@ -154,14 +156,17 @@ import com.pulse.music.ui.icon.QueueMusic
 import com.pulse.music.ui.icon.PulseIcons
 import com.pulse.music.ui.icon.VolumeOff
 import com.pulse.music.ui.icon.VolumeUp
+import com.pulse.music.ui.theme.LocalHighPerformanceMode
 import com.pulse.music.ui.theme.LocalIsDarkTheme
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.SharedViewModel
 import com.pulse.music.viewModel.UIEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -187,7 +192,7 @@ fun MiniPlayer(
 ) {
     val isLiquidGlassEnabled by sharedViewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.FALSE)
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
-    val timelineState by sharedViewModel.timeline.collectAsStateWithLifecycle()
+    val timelineFlow = sharedViewModel.timeline
 
     val layer = rememberGraphicsLayer()
     val luminanceAnimation = remember { Animatable(0f) }
@@ -198,6 +203,7 @@ fun MiniPlayer(
     // 0.12 darken, which is why it looked like a smear rather than glass. The setting still governs
     // the Android card below.
     val useGlassSurface = isLiquidGlassEnabled == DataStoreManager.TRUE || getPlatform() == Platform.Desktop
+    val isHighPerformanceMode = LocalHighPerformanceMode.current
 
     val isDarkTheme = LocalIsDarkTheme.current
     val textColor by animateColorAsState(
@@ -215,31 +221,41 @@ fun MiniPlayer(
         animationSpec = tween(180),
     )
 
-    LaunchedEffect(layer, useGlassSurface) {
+    LaunchedEffect(layer, useGlassSurface, isHighPerformanceMode) {
+        if (!useGlassSurface || isHighPerformanceMode) return@LaunchedEffect
+        delay(250)
         val buffer = IntArray(25)
-        while (isActive && useGlassSurface) {
-            try {
+        while (isActive) {
+            val captured = try {
                 withContext(Dispatchers.Main) {
-                    val imageBitmap = layer.toImageBitmap()
-                    val thumbnail = imageBitmap.toResizedBitmap(5, 5)
-                    thumbnail.readPixels(buffer)
+                    if (layer.size.width > 0 && layer.size.height > 0) {
+                        val imageBitmap = layer.toImageBitmap()
+                        val thumbnail = imageBitmap.toResizedBitmap(5, 5)
+                        thumbnail.readPixels(buffer)
+                        true
+                    } else {
+                        false
+                    }
                 }
             } catch (e: Exception) {
                 Logger.e(TAG, "Error getting pixels from layer: ${e.message}")
+                false
             }
-            val averageLuminance =
-                (0 until 25).sumOf { index ->
-                    val color = buffer.get(index)
-                    val r = (color shr 16 and 0xFF) / 255f
-                    val g = (color shr 8 and 0xFF) / 255f
-                    val b = (color and 0xFF) / 255f
-                    0.2126 * r + 0.7152 * g + 0.0722 * b
-                } / 25
-            luminanceAnimation.animateTo(
-                averageLuminance.coerceIn(0.3, 0.8).toFloat(),
-                tween(500),
-            )
-            delay(2.5.seconds)
+            if (captured) {
+                val averageLuminance =
+                    (0 until 25).sumOf { index ->
+                        val color = buffer[index]
+                        val r = (color shr 16 and 0xFF) / 255f
+                        val g = (color shr 8 and 0xFF) / 255f
+                        val b = (color and 0xFF) / 255f
+                        0.2126 * r + 0.7152 * g + 0.0722 * b
+                    } / 25
+                luminanceAnimation.animateTo(
+                    averageLuminance.coerceIn(0.3, 0.8).toFloat(),
+                    tween(500),
+                )
+            }
+            delay(3.seconds)
         }
     }
 
@@ -255,14 +271,6 @@ fun MiniPlayer(
         remember {
             mutableStateOf(false)
         }
-    val (progress, setProgress) =
-        remember {
-            mutableFloatStateOf(0f)
-        }
-    val (isCrossfading, setIsCrossfading) =
-        remember {
-            mutableStateOf(false)
-        }
 
     val formatState by sharedViewModel.format.collectAsStateWithLifecycle(null)
     val audioQualityLabel = remember(formatState) {
@@ -271,30 +279,11 @@ fun MiniPlayer(
     val nowPlayingScreenData by sharedViewModel.nowPlayingScreenData.collectAsStateWithLifecycle()
     val lyrics = nowPlayingScreenData.lyricsData?.lyrics
     val lines = lyrics?.lines
-    val currentLyricText = remember(lines, timelineState.current) {
-        if (lines.isNullOrEmpty()) null
-        else {
-            val currMs = timelineState.current
-            (lines.findLast { line ->
-                val start = line.startTimeMs.toLongOrNull() ?: 0L
-                val end = line.endTimeMs.toLongOrNull() ?: Long.MAX_VALUE
-                currMs in start..end
-            }?.words ?: lines.findLast { line ->
-                val start = line.startTimeMs.toLongOrNull() ?: 0L
-                start <= currMs
-            }?.words)?.stripRichSyncTimestamps()
-        }
-    }
+    val lyricIndex = remember(lines) { TimedLyricIndex.from(lines) }
     var isIslandExpanded by rememberSaveable { mutableStateOf(false) }
     var showLyricsTicker by rememberSaveable { mutableStateOf(true) }
 
     val coroutineScope = rememberCoroutineScope()
-
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress,
-        animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
-        label = "",
-    )
 
     // Palette state
     val paletteState = rememberPaletteState()
@@ -305,10 +294,6 @@ fun MiniPlayer(
 
     val offsetX = remember { Animatable(initialValue = 0f) }
     val offsetY = remember { Animatable(0f) }
-
-    var loading by rememberSaveable {
-        mutableStateOf(true)
-    }
 
     var bitmap by remember {
         mutableStateOf<ImageBitmap?>(null)
@@ -343,28 +328,13 @@ fun MiniPlayer(
                 sharedViewModel.controllerState.collectLatest { state ->
                     setLiked(state.isLiked)
                     setIsPlaying(state.isPlaying)
-                    setIsCrossfading(state.isCrossfading)
-                }
-            }
-        val job4 =
-            launch {
-                sharedViewModel.timeline.collect { timeline ->
-                    loading = timeline.loading
-                    val prog =
-                        if (timeline.total > 0L && timeline.current >= 0L) {
-                            timeline.current.toFloat() / timeline.total
-                        } else {
-                            0f
-                        }
-                    setProgress(prog)
                 }
             }
         job1.join()
         job2.join()
-        job4.join()
     }
 
-    if (getPlatform() == Platform.Android) {
+    if (getPlatform() != Platform.Desktop) {
         // One shape for both the Card and the clip below. They must not diverge: the clip wraps
         // the Card's own background draw, so the larger radius wins and silently becomes the
         // visible one.
@@ -609,56 +579,18 @@ fun MiniPlayer(
                                             QualityBadge(label = audioQualityLabel, tint = textColor)
                                         }
                                     }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                if (!currentLyricText.isNullOrBlank()) {
-                                                    showLyricsTicker = !showLyricsTicker
-                                                }
-                                            },
-                                    ) {
-                                        androidx.compose.animation.AnimatedVisibility(visible = isExplicitTrack) {
-                                            ExplicitBadge(
-                                                modifier =
-                                                    Modifier
-                                                        .size(14.dp)
-                                                        .padding(end = 3.dp),
-                                            )
-                                        }
-                                        if (showLyricsTicker && !currentLyricText.isNullOrBlank()) {
-                                            Text(
-                                                text = "♫ ${currentLyricText?.stripRichSyncTimestamps() ?: ""}",
-                                                style = subtitleStyle.copy(fontWeight = FontWeight.Medium),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                color = if (isDarkTheme) Color(0xFF64B5F6) else MaterialTheme.colorScheme.primary,
-                                                modifier =
-                                                    Modifier
-                                                        .weight(1f)
-                                                        .basicMarquee(
-                                                            iterations = Int.MAX_VALUE,
-                                                            animationMode = MarqueeAnimationMode.Immediately,
-                                                        ),
-                                            )
-                                        } else {
-                                            Text(
-                                                text = artistText,
-                                                style = subtitleStyle,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                color = textColor.copy(alpha = 0.78f),
-                                                modifier =
-                                                    Modifier
-                                                        .weight(1f)
-                                                        .basicMarquee(
-                                                            iterations = Int.MAX_VALUE,
-                                                            animationMode = MarqueeAnimationMode.Immediately,
-                                                        ),
-                                            )
-                                        }
-                                    }
+                                    MiniPlayerSubtitleTicker(
+                                        artistText = artistText,
+                                        isExplicit = isExplicitTrack,
+                                        showLyricsTicker = showLyricsTicker,
+                                        lyricIndex = lyricIndex,
+                                        timelineFlow = timelineFlow,
+                                        subtitleStyle = subtitleStyle,
+                                        textColor = textColor,
+                                        isDarkTheme = isDarkTheme,
+                                        onToggleLyricsTicker = { showLyricsTicker = !showLyricsTicker },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
                                 }
                             }
                         }
@@ -682,8 +614,9 @@ fun MiniPlayer(
                                 horizontal = 10.dp,
                             ).align(Alignment.BottomCenter),
                 ) {
-                    LinearProgressIndicator(
-                        progress = { animatedProgress },
+                    MiniPlayerMobileProgressBar(
+                        timelineFlow = timelineFlow,
+                        textColor = textColor,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
@@ -692,10 +625,6 @@ fun MiniPlayer(
                                     color = Color.Transparent,
                                     shape = RoundedCornerShape(4.dp),
                                 ),
-                        color = textColor,
-                        trackColor = Color.Transparent,
-                        strokeCap = StrokeCap.Round,
-                        drawStopIndicator = {},
                     )
                 }
             }
@@ -717,21 +646,8 @@ fun MiniPlayer(
         var isSliding by rememberSaveable {
             mutableStateOf(false)
         }
-        var sliderValue by rememberSaveable {
-            mutableFloatStateOf(0f)
-        }
         var showQueueBottomSheet by rememberSaveable {
             mutableStateOf(false)
-        }
-        LaunchedEffect(key1 = timelineState, key2 = isSliding) {
-            if (!isSliding) {
-                sliderValue =
-                    if (timelineState.total > 0L) {
-                        timelineState.current.toFloat() * 100 / timelineState.total.toFloat()
-                    } else {
-                        0f
-                    }
-            }
         }
         if (showQueueBottomSheet) {
             QueueBottomSheet(
@@ -752,10 +668,10 @@ fun MiniPlayer(
                     ),
                 isPlaying = isPlaying,
                 liked = liked,
-                timelineState = timelineState,
+                timelineFlow = timelineFlow,
                 volume = controllerState.volume,
                 audioQualityLabel = audioQualityLabel,
-                currentLyricText = currentLyricText,
+                lyricIndex = lyricIndex,
                 sharedViewModel = sharedViewModel,
                 onOpenFullPlayer = onClick,
                 onDismiss = { isIslandExpanded = false },
@@ -948,130 +864,54 @@ fun MiniPlayer(
                                     QualityBadge(label = audioQualityLabel, tint = textColor)
                                 }
                             }
+                            val desktopSubStyle =
+                                typo().bodySmall.copy(
+                                    lineHeight = 14.sp,
+                                    lineHeightStyle =
+                                        LineHeightStyle(
+                                            alignment = LineHeightStyle.Alignment.Center,
+                                            trim = LineHeightStyle.Trim.Both,
+                                        ),
+                                )
+                            val desktopArtistText =
+                                nowPlayingScreenData.artistName.takeIf { it.isNotBlank() }
+                                    ?: songEntity?.artistName?.connectArtists().orEmpty()
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (!currentLyricText.isNullOrBlank()) {
-                                            showLyricsTicker = !showLyricsTicker
-                                        }
-                                    },
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                androidx.compose.animation.AnimatedVisibility(visible = songEntity?.isExplicit == true) {
-                                    ExplicitBadge(
-                                        modifier =
-                                            Modifier
-                                                .size(14.dp)
-                                                .padding(end = 3.dp),
-                                    )
-                                }
-                                val desktopSubStyle =
-                                    typo().bodySmall.copy(
-                                        lineHeight = 14.sp,
-                                        lineHeightStyle =
-                                            LineHeightStyle(
-                                                alignment = LineHeightStyle.Alignment.Center,
-                                                trim = LineHeightStyle.Trim.Both,
-                                            ),
-                                    )
-                                if (showLyricsTicker && !currentLyricText.isNullOrBlank()) {
-                                    Text(
-                                        text = "♫ ${currentLyricText?.stripRichSyncTimestamps() ?: ""}",
-                                        style = desktopSubStyle.copy(fontWeight = FontWeight.Medium),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        color = if (isDarkTheme) Color(0xFF64B5F6) else MaterialTheme.colorScheme.primary,
-                                        modifier =
-                                            Modifier
-                                                .weight(1f)
-                                                .basicMarquee(
-                                                    iterations = Int.MAX_VALUE,
-                                                    animationMode = MarqueeAnimationMode.Immediately,
-                                                ),
-                                    )
-                                } else {
-                                    Text(
-                                        text =
-                                            nowPlayingScreenData.artistName.takeIf { it.isNotBlank() }
-                                                ?: songEntity?.artistName?.connectArtists().orEmpty(),
-                                        style = desktopSubStyle,
-                                        color = textColor.copy(alpha = 0.78f),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier =
-                                            Modifier
-                                                .weight(1f)
-                                                .basicMarquee(
-                                                    iterations = Int.MAX_VALUE,
-                                                    animationMode = MarqueeAnimationMode.Immediately,
-                                                ),
-                                    )
-                                }
-                                AnimatedVisibility(
-                                    visible = timelineState.isCrossfading,
-                                    enter = fadeIn(),
-                                    exit = fadeOut(),
-                                ) {
-                                    CrossfadingShimmerLabel(textColor = textColor)
-                                }
+                                MiniPlayerSubtitleTicker(
+                                    artistText = desktopArtistText,
+                                    isExplicit = songEntity?.isExplicit == true,
+                                    showLyricsTicker = showLyricsTicker,
+                                    lyricIndex = lyricIndex,
+                                    timelineFlow = timelineFlow,
+                                    subtitleStyle = desktopSubStyle,
+                                    textColor = textColor,
+                                    isDarkTheme = isDarkTheme,
+                                    onToggleLyricsTicker = { showLyricsTicker = !showLyricsTicker },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                MiniPlayerCrossfadeStatus(
+                                    timelineFlow = timelineFlow,
+                                    textColor = textColor,
+                                )
                             }
                         }
                     }
-                    // The timestamps take the content's place on the same axis, spanning the whole
-                    // cluster rather than only the text column — so the elapsed digit starts where the
-                    // artwork was, which is what makes the swap read as one block being replaced.
-                    Row(
-                        modifier =
-                            Modifier
-                                .align(Alignment.Center)
-                                .fillMaxWidth()
-                                .graphicsLayer { alpha = 1f - infoAlpha },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = formatDuration((timelineState.total * (sliderValue / 100f)).roundToLong()),
-                            style = scrubberDigits,
-                            color = textColor.copy(alpha = 0.7f),
-                            maxLines = 1,
-                        )
-                        Text(
-                            // Time REMAINING, signed, which is what Apple's capsule reports on the
-                            // right — not the track's total length.
-                            text =
-                                "−" +
-                                    formatDuration(
-                                        (timelineState.total * (1f - sliderValue / 100f)).roundToLong(),
-                                    ),
-                            style = scrubberDigits,
-                            color = textColor.copy(alpha = 0.7f),
-                            maxLines = 1,
-                        )
-                    }
-                    // The timestamps now sit on the content line, so the track no longer has to
-                    // inset itself to keep clear of them.
-                    CapsuleProgress(
-                        sliderValue = sliderValue,
-                        loading = loading,
-                        trackHeight = if (showScrubber) 4.dp else 2.dp,
-                        thumbSize = 0.dp,
+                    MiniPlayerDesktopProgressArea(
+                        timelineFlow = timelineFlow,
+                        infoAlpha = infoAlpha,
+                        showScrubber = showScrubber,
+                        isSliding = isSliding,
+                        onSlidingChange = { isSliding = it },
+                        scrubberDigits = scrubberDigits,
                         textColor = textColor,
                         progressColor = progressColor,
-                        modifier =
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth(),
-                        onValueChange = {
-                            isSliding = true
-                            sliderValue = it * 100f
+                        onSeek = { targetPercent ->
+                            sharedViewModel.onUIEvent(UIEvent.UpdateProgress(targetPercent))
                         },
-                        onValueChangeFinished = {
-                            isSliding = false
-                            sharedViewModel.onUIEvent(
-                                UIEvent.UpdateProgress(sliderValue),
-                            )
-                        },
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
                 VerticalDivider(
@@ -1558,15 +1398,19 @@ private fun DynamicIslandOverlay(
     artworkUrl: String?,
     isPlaying: Boolean,
     liked: Boolean,
-    timelineState: TimeLine,
+    timelineFlow: StateFlow<TimeLine>,
     volume: Float,
     audioQualityLabel: String?,
-    currentLyricText: String?,
+    lyricIndex: TimedLyricIndex?,
     sharedViewModel: SharedViewModel,
     onOpenFullPlayer: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
+        val timelineState by timelineFlow.collectAsStateWithLifecycle()
+        val currentLyricText = remember(lyricIndex, timelineState.current) {
+            lyricIndex?.lineAt(timelineState.current)
+        }
         val isDarkTheme = LocalIsDarkTheme.current
         val cardBg = if (isDarkTheme) Color(0xFF1E1E1E).copy(alpha = 0.96f) else Color(0xFFF7F7F7).copy(alpha = 0.96f)
         val contentColor = if (isDarkTheme) Color.White else Color.Black
@@ -1829,5 +1673,261 @@ private fun DynamicIslandOverlay(
                 )
             }
         }
+    }
+}
+
+private data class ParsedLyricLine(
+    val startMs: Long,
+    val endMs: Long,
+    val cleanWords: String,
+)
+
+private class TimedLyricIndex(
+    private val items: List<ParsedLyricLine>,
+) {
+    val isNotEmpty: Boolean get() = items.isNotEmpty()
+
+    fun lineAt(positionMs: Long): String? {
+        if (items.isEmpty()) return null
+        var lo = 0
+        var hi = items.lastIndex
+        var upperBound = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (items[mid].startMs <= positionMs) {
+                upperBound = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        if (upperBound < 0) return null
+        for (i in upperBound downTo 0) {
+            val item = items[i]
+            if (positionMs <= item.endMs) {
+                return item.cleanWords
+            }
+            if (positionMs - item.startMs > 30_000L) break
+        }
+        return items[upperBound].cleanWords
+    }
+
+    companion object {
+        fun from(lines: List<Line>?): TimedLyricIndex? {
+            if (lines.isNullOrEmpty()) return null
+            val parsed =
+                lines
+                    .map { line ->
+                        ParsedLyricLine(
+                            startMs = line.startTimeMs.toLongOrNull() ?: 0L,
+                            endMs = line.endTimeMs.toLongOrNull() ?: Long.MAX_VALUE,
+                            cleanWords = line.words.stripRichSyncTimestamps(),
+                        )
+                    }.sortedBy { it.startMs }
+            return TimedLyricIndex(parsed)
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerSubtitleTicker(
+    artistText: String,
+    isExplicit: Boolean,
+    showLyricsTicker: Boolean,
+    lyricIndex: TimedLyricIndex?,
+    timelineFlow: StateFlow<TimeLine>,
+    subtitleStyle: TextStyle,
+    textColor: Color,
+    isDarkTheme: Boolean,
+    onToggleLyricsTicker: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hasSyncedLyrics = lyricIndex?.isNotEmpty == true
+    val activeLyric by remember(timelineFlow, lyricIndex, showLyricsTicker) {
+        if (showLyricsTicker && lyricIndex != null && lyricIndex.isNotEmpty) {
+            timelineFlow
+                .map { lyricIndex.lineAt(it.current) }
+                .distinctUntilChanged()
+        } else {
+            kotlinx.coroutines.flow.flowOf(null)
+        }
+    }.collectAsStateWithLifecycle(initialValue = null)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            modifier.clickable(enabled = hasSyncedLyrics) {
+                onToggleLyricsTicker()
+            },
+    ) {
+        AnimatedVisibility(visible = isExplicit) {
+            ExplicitBadge(
+                modifier =
+                    Modifier
+                        .size(14.dp)
+                        .padding(end = 3.dp),
+            )
+        }
+        val lyric = activeLyric
+        if (showLyricsTicker && !lyric.isNullOrBlank()) {
+            Text(
+                text = "♫ $lyric",
+                style = subtitleStyle.copy(fontWeight = FontWeight.Medium),
+                maxLines = 1,
+                softWrap = false,
+                color = if (isDarkTheme) Color(0xFF64B5F6) else MaterialTheme.colorScheme.primary,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            animationMode = MarqueeAnimationMode.Immediately,
+                        ),
+            )
+        } else {
+            Text(
+                text = artistText,
+                style = subtitleStyle,
+                maxLines = 1,
+                softWrap = false,
+                color = textColor.copy(alpha = 0.78f),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            animationMode = MarqueeAnimationMode.Immediately,
+                        ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerMobileProgressBar(
+    timelineFlow: StateFlow<TimeLine>,
+    textColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val rawProgress by remember(timelineFlow) {
+        timelineFlow
+            .map { tl ->
+                if (tl.total > 0L && tl.current >= 0L) {
+                    (tl.current.toFloat() / tl.total.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+            }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = 0f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
+        label = "miniPlayerMobileProgress",
+    )
+    LinearProgressIndicator(
+        progress = { animatedProgress },
+        modifier = modifier,
+        color = textColor,
+        trackColor = Color.Transparent,
+        strokeCap = StrokeCap.Round,
+        drawStopIndicator = {},
+    )
+}
+
+@Composable
+private fun MiniPlayerCrossfadeStatus(
+    timelineFlow: StateFlow<TimeLine>,
+    textColor: Color,
+) {
+    val isCrossfading by remember(timelineFlow) {
+        timelineFlow.map { it.isCrossfading }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    AnimatedVisibility(
+        visible = isCrossfading,
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        CrossfadingShimmerLabel(textColor = textColor)
+    }
+}
+
+@Composable
+private fun MiniPlayerDesktopProgressArea(
+    timelineFlow: StateFlow<TimeLine>,
+    infoAlpha: Float,
+    showScrubber: Boolean,
+    isSliding: Boolean,
+    onSlidingChange: (Boolean) -> Unit,
+    scrubberDigits: TextStyle,
+    textColor: Color,
+    progressColor: Color,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val timelineState by timelineFlow.collectAsStateWithLifecycle()
+    var sliderValue by rememberSaveable { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(timelineFlow, isSliding) {
+        if (!isSliding) {
+            timelineFlow.collect { tl ->
+                sliderValue =
+                    if (tl.total > 0L) {
+                        (tl.current.toFloat() * 100f / tl.total.toFloat()).coerceIn(0f, 100f)
+                    } else {
+                        0f
+                    }
+            }
+        }
+    }
+
+    Box(modifier = modifier) {
+        if (infoAlpha < 0.99f) {
+            Row(
+                modifier =
+                    Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = 1f - infoAlpha },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = formatDuration((timelineState.total * (sliderValue / 100f)).roundToLong()),
+                    style = scrubberDigits,
+                    color = textColor.copy(alpha = 0.7f),
+                    maxLines = 1,
+                )
+                Text(
+                    text =
+                        "−" +
+                            formatDuration(
+                                (timelineState.total * (1f - sliderValue / 100f)).roundToLong(),
+                            ),
+                    style = scrubberDigits,
+                    color = textColor.copy(alpha = 0.7f),
+                    maxLines = 1,
+                )
+            }
+        }
+        CapsuleProgress(
+            sliderValue = sliderValue,
+            loading = timelineState.loading,
+            trackHeight = if (showScrubber) 4.dp else 2.dp,
+            thumbSize = 0.dp,
+            textColor = textColor,
+            progressColor = progressColor,
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+            onValueChange = {
+                onSlidingChange(true)
+                sliderValue = it * 100f
+            },
+            onValueChangeFinished = {
+                onSlidingChange(false)
+                onSeek(sliderValue)
+            },
+        )
     }
 }

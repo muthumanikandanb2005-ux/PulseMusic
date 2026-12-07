@@ -51,7 +51,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.core.context.loadKoinModules
 import org.koin.core.context.unloadKoinModules
@@ -182,56 +182,45 @@ class PulseMusicActivity : AppCompatActivity(), EasyPermissions.PermissionCallba
         }
         Logger.d("Italy", "Key: ${Locale.ITALY.toLanguageTag()}")
 
-        // Check if the migration has already been done or not
-        if (getString(FIRST_TIME_MIGRATION) != STATUS_DONE) {
-            Logger.d("Locale Key", "onCreate: ${Locale.getDefault().toLanguageTag()}")
-            if (SUPPORTED_LANGUAGE.codes.contains(Locale.getDefault().toLanguageTag())) {
-                Logger.d(
-                    "Contains",
-                    "onCreate: ${
-                        SUPPORTED_LANGUAGE.codes.contains(
-                            Locale.getDefault().toLanguageTag(),
-                        )
-                    }",
-                )
-                putString(SELECTED_LANGUAGE, Locale.getDefault().toLanguageTag())
-                if (SUPPORTED_LOCATION.items.contains(Locale.getDefault().country)) {
+        // Perform DataStore migration, locale sync, and location loading off the UI thread
+        // so Activity.onCreate reaches first frame immediately.
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (getString(FIRST_TIME_MIGRATION) != STATUS_DONE) {
+                val defaultTag = Locale.getDefault().toLanguageTag()
+                Logger.d("Locale Key", "onCreate: $defaultTag")
+                if (SUPPORTED_LANGUAGE.codes.contains(defaultTag)) {
+                    putString(SELECTED_LANGUAGE, defaultTag)
                     val country = Locale.getDefault().country
-                    if (country == "VN") {
-                        putString("location", "IN")
-                    } else {
+                    if (SUPPORTED_LOCATION.items.contains(country) && country != "VN") {
                         putString("location", country)
+                    } else {
+                        putString("location", "IN")
                     }
                 } else {
+                    putString(SELECTED_LANGUAGE, "en-US")
                     putString("location", "IN")
                 }
-            } else {
-                putString(SELECTED_LANGUAGE, "en-US")
-                putString("location", "IN")
+                if (getString("location") == null || getString("location") == "VN") {
+                    putString("location", "IN")
+                }
+                val selectedLang = getString(SELECTED_LANGUAGE)
+                if (selectedLang != null) {
+                    Logger.d("Locale Key", "getString: $selectedLang")
+                    withContext(Dispatchers.Main) {
+                        val localeList = LocaleListCompat.forLanguageTags(selectedLang)
+                        AppCompatDelegate.setApplicationLocales(localeList)
+                    }
+                    putString(FIRST_TIME_MIGRATION, STATUS_DONE)
+                }
             }
-            if (getString("location") == null || getString("location") == "VN") {
-                putString("location", "IN")
+            val currentTags = withContext(Dispatchers.Main) {
+                AppCompatDelegate.getApplicationLocales().toLanguageTags()
             }
-            // Fetch the selected language from wherever it was stored. In this case its SharedPref
-            getString(SELECTED_LANGUAGE)?.let {
-                Logger.d("Locale Key", "getString: $it")
-                // Set this locale using the AndroidX library that will handle the storage itself
-                val localeList = LocaleListCompat.forLanguageTags(it)
-                AppCompatDelegate.setApplicationLocales(localeList)
-                // Set the migration flag to ensure that this is executed only once
-                putString(FIRST_TIME_MIGRATION, STATUS_DONE)
+            if (currentTags != getString(SELECTED_LANGUAGE)) {
+                Logger.d("Locale Key", "onCreate: $currentTags")
+                putString(SELECTED_LANGUAGE, currentTags)
             }
-        }
-        if (AppCompatDelegate.getApplicationLocales().toLanguageTags() !=
-            getString(
-                SELECTED_LANGUAGE,
-            )
-        ) {
-            Logger.d(
-                "Locale Key",
-                "onCreate: ${AppCompatDelegate.getApplicationLocales().toLanguageTags()}",
-            )
-            putString(SELECTED_LANGUAGE, AppCompatDelegate.getApplicationLocales().toLanguageTags())
+            viewModel.getLocation()
         }
 
         // Initialize Live Zero-PII App Usage Telemetry session on launch
@@ -368,18 +357,23 @@ class PulseMusicActivity : AppCompatActivity(), EasyPermissions.PermissionCallba
             triggerInitialNotifications()
         } else if (!EasyPermissions.hasPermissions(this, Manifest.permission.POST_NOTIFICATIONS)) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val rationale = runCatching {
-                    runBlocking { ComposeResUtils.getResString(ComposeResUtils.StringType.NOTIFICATION_REQUEST) }
-                }.getOrDefault("This app needs access to notifications to display playback controls.")
-                EasyPermissions.requestPermissions(
-                    this,
-                    rationale,
-                    1,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                )
+                lifecycleScope.launch(Dispatchers.Default) {
+                    val rationale = runCatching {
+                        ComposeResUtils.getResString(ComposeResUtils.StringType.NOTIFICATION_REQUEST)
+                    }.getOrDefault("This app needs access to notifications to display playback controls.")
+                    withContext(Dispatchers.Main) {
+                        if (!isFinishing && !isDestroyed) {
+                            EasyPermissions.requestPermissions(
+                                this@PulseMusicActivity,
+                                rationale,
+                                1,
+                                Manifest.permission.POST_NOTIFICATIONS,
+                            )
+                        }
+                    }
+                }
             }
         }
-        viewModel.getLocation()
 
         setContent {
             App(viewModel)
@@ -428,19 +422,17 @@ class PulseMusicActivity : AppCompatActivity(), EasyPermissions.PermissionCallba
             pushPlayerError(it)
         }
         mediaPlayerHandler.showToast = { type ->
-            runOnUiThread {
-                runCatching {
-                    viewModel.makeToast(
-                when (type) {
+            lifecycleScope.launch(Dispatchers.Default) {
+                val message = when (type) {
                     is ToastType.ExplicitContent -> {
                         runCatching {
-                            runBlocking { ComposeResUtils.getResString(ComposeResUtils.StringType.EXPLICIT_CONTENT_BLOCKED) }
+                            ComposeResUtils.getResString(ComposeResUtils.StringType.EXPLICIT_CONTENT_BLOCKED)
                         }.getOrDefault("Explicit content blocked")
                     }
 
                     is ToastType.PlayerError -> {
                         runCatching {
-                            runBlocking { ComposeResUtils.getResString(ComposeResUtils.StringType.TIME_OUT_ERROR, type.error) }
+                            ComposeResUtils.getResString(ComposeResUtils.StringType.TIME_OUT_ERROR, type.error)
                         }.getOrDefault("Playback error: ${type.error}")
                     }
 
@@ -451,10 +443,13 @@ class PulseMusicActivity : AppCompatActivity(), EasyPermissions.PermissionCallba
                     is ToastType.SaferVolumeLimitActive -> {
                         "Safer Volume Limit active: Volume capped at 75% to protect your hearing."
                     }
-                },
-            )
-                }.onFailure {
-                    Logger.e("PulseMusicActivity", "Error displaying toast: ${it.message}")
+                }
+                withContext(Dispatchers.Main) {
+                    runCatching {
+                        viewModel.makeToast(message)
+                    }.onFailure {
+                        Logger.e("PulseMusicActivity", "Error displaying toast: ${it.message}")
+                    }
                 }
             }
         }

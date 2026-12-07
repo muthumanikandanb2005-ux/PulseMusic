@@ -74,6 +74,7 @@ import com.pulse.music.getPlatform
 import com.pulse.music.utils.VersionManager
 import com.pulse.music.viewModel.base.BaseViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -115,7 +116,9 @@ import pulsemusic.composeapp.generated.resources.removed_from_youtube_liked
 import pulsemusic.composeapp.generated.resources.shared
 import pulsemusic.composeapp.generated.resources.updated
 import pulsemusic.composeapp.generated.resources.vote_submitted
-import java.io.FileOutputStream
+import okio.FileSystem
+import okio.Path.Companion.toPath
+import okio.SYSTEM
 import kotlin.math.abs
 import kotlin.reflect.KClass
 
@@ -250,6 +253,15 @@ class SharedViewModel(
      */
     private val _lastPlayerViewTab = MutableStateFlow<String?>(null)
     val lastPlayerViewTab: StateFlow<String?> = _lastPlayerViewTab
+
+    @kotlin.concurrent.Volatile
+    private var cachedKillServiceOnExit = false
+
+    @kotlin.concurrent.Volatile
+    private var cachedIsLoggedIn = false
+
+    @kotlin.concurrent.Volatile
+    private var cachedCombineFavAndLiked = false
 
     fun setLastPlayerViewTab(tabName: String) {
         _lastPlayerViewTab.value = tabName
@@ -398,6 +410,17 @@ class SharedViewModel(
             }
             dataStoreManager.getString("liked_guide").first().let {
                 isFirstLiked = it != STATUS_DONE
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            launch {
+                dataStoreManager.killServiceOnExit.collect { cachedKillServiceOnExit = (it == TRUE) }
+            }
+            launch {
+                dataStoreManager.cookie.collect { cachedIsLoggedIn = it.isNotEmpty() }
+            }
+            launch {
+                dataStoreManager.combineLocalAndYouTubeLiked.collect { cachedCombineFavAndLiked = (it == TRUE) }
             }
         }
         viewModelScope.launch {
@@ -791,13 +814,13 @@ class SharedViewModel(
         }
     }
 
-    fun getString(key: String): String? = runBlocking { dataStoreManager.getString(key).first() }
+    fun getString(key: String): String? = runBlocking(Dispatchers.IO) { dataStoreManager.getString(key).first() }
 
     fun putString(
         key: String,
         value: String,
     ) {
-        runBlocking { dataStoreManager.putString(key, value) }
+        viewModelScope.launch(Dispatchers.IO) { dataStoreManager.putString(key, value) }
     }
 
     fun setSleepTimer(minutes: Int) {
@@ -2322,14 +2345,6 @@ class SharedViewModel(
 
     fun getAmbientMode() = dataStoreManager.ambientMode
 
-    fun getPearlLavenderTheme() = dataStoreManager.pearlLavenderTheme
-
-    fun setPearlLavenderTheme(enabled: Boolean) {
-        viewModelScope.launch {
-            dataStoreManager.setPearlLavenderTheme(enabled)
-        }
-    }
-
     fun setAmbientMode(enabled: Boolean) {
         viewModelScope.launch {
             dataStoreManager.setAmbientMode(enabled)
@@ -2498,10 +2513,12 @@ class SharedViewModel(
             nowPlayingState.value?.track?.let { track ->
                 val bytesArray = bitmap.toByteArray()
                 try {
-                    val fileOutputStream = FileOutputStream("$path.jpg")
-                    fileOutputStream.write(bytesArray)
-                    fileOutputStream.close()
-                    Logger.d(tag, "Thumbnail saved to $path.jpg")
+                    if (bytesArray != null) {
+                        FileSystem.SYSTEM.write("$path.jpg".toPath()) {
+                            write(bytesArray)
+                        }
+                        Logger.d(tag, "Thumbnail saved to $path.jpg")
+                    }
                 } catch (e: Exception) {
                     throw RuntimeException(e)
                 }
@@ -2658,15 +2675,15 @@ class SharedViewModel(
         }
     }
 
-    fun shouldStopMusicService(): Boolean = runBlocking { dataStoreManager.killServiceOnExit.first() == TRUE }
+    fun shouldStopMusicService(): Boolean = cachedKillServiceOnExit
 
-    fun isUserLoggedIn(): Boolean = runBlocking { dataStoreManager.cookie.first().isNotEmpty() }
+    fun isUserLoggedIn(): Boolean = cachedIsLoggedIn
 
     // Flow-based variant of [isUserLoggedIn] so composables can collect login state once
     // instead of calling runBlocking inside composition (used by NowPlayingScreenContent).
     fun isUserLoggedInFlow(): Flow<Boolean> = dataStoreManager.cookie.map { it.isNotEmpty() }
 
-    fun isCombineFavoriteAndYTLiked(): Boolean = runBlocking { dataStoreManager.combineLocalAndYouTubeLiked.first() == TRUE }
+    fun isCombineFavoriteAndYTLiked(): Boolean = cachedCombineFavAndLiked
 }
 
 sealed class UIEvent {

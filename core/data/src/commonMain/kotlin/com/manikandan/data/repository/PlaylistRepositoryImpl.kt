@@ -31,6 +31,7 @@ import com.manikandan.spotify.Spotify
 import com.manikandan.domain.data.model.browse.album.Track
 import com.manikandan.domain.data.model.browse.playlist.Author
 import com.manikandan.domain.data.model.browse.playlist.PlaylistBrowse
+import com.manikandan.domain.data.model.home.chart.ItemArtist
 import com.manikandan.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.manikandan.domain.data.model.searchResult.songs.Thumbnail
 import com.manikandan.domain.data.type.ChartItem
@@ -125,6 +126,16 @@ private data class CachedThumbnailItemDto(
     val height: Int = 0,
     val width: Int = 0,
     val url: String = "",
+)
+
+@Serializable
+private data class CachedTopArtistDto(
+    val browseId: String = "",
+    val rank: String = "",
+    val subscribers: String = "",
+    val thumbUrl: String? = null,
+    val title: String = "",
+    val trend: String = "",
 )
 
 internal class PlaylistRepositoryImpl(
@@ -1518,6 +1529,68 @@ internal class PlaylistRepositoryImpl(
             }
         }.flowOn(Dispatchers.IO)
 
+    override fun getSpotifyTopArtists(): Flow<List<ItemArtist>> =
+        flow {
+            val cached = runCatching {
+                val raw = dataStoreManager.getString(CACHE_SP_TOP_ARTISTS).firstOrNull()?.takeIf { it.isNotBlank() }
+                    ?: return@runCatching emptyList()
+                cacheJson.decodeFromString<List<CachedTopArtistDto>>(raw).map { dto ->
+                    ItemArtist(
+                        browseId = dto.browseId,
+                        rank = dto.rank,
+                        subscribers = dto.subscribers,
+                        thumbnails = dto.thumbUrl?.let {
+                            listOf(Thumbnail(width = 640, height = 640, url = upgradeArtworkUrl(it) ?: it))
+                        } ?: emptyList(),
+                        title = dto.title,
+                        trend = dto.trend,
+                    )
+                }
+            }.getOrDefault(emptyList())
+            if (cached.isNotEmpty()) {
+                emit(cached)
+            }
+
+            val spdc = dataStoreManager.spdc.first()
+            seedSpotifySessionFromDataStore(spdc)
+            val artistsRes = spotify.fetchTopArtistsWithSpdc(spdc, limit = 18)
+            val liveItems = artistsRes.getOrNull().orEmpty()
+            val mapped = liveItems.mapIndexed { idx, artist ->
+                val followerCount = artist.followers?.total ?: 0
+                val followerLabel = when {
+                    followerCount >= 1_000_000 -> "${(followerCount / 100_000) / 10.0}M • Spotify"
+                    followerCount >= 1_000 -> "${followerCount / 1_000}K • Spotify"
+                    else -> "Live on Spotify"
+                }
+                ItemArtist(
+                    browseId = if (artist.id.isNotBlank()) "sp_artist:${artist.id}" else "sp_artist_name:${artist.name}",
+                    rank = "#${idx + 1}",
+                    subscribers = followerLabel,
+                    thumbnails = bestSpotifyImagesToThumbnails(artist.images),
+                    title = artist.name,
+                    trend = "Spotify",
+                )
+            }
+            if (mapped.isNotEmpty()) {
+                runCatching {
+                    val dtos = mapped.map { a ->
+                        CachedTopArtistDto(
+                            browseId = a.browseId,
+                            rank = a.rank,
+                            subscribers = a.subscribers,
+                            thumbUrl = a.thumbnails.lastOrNull()?.url,
+                            title = a.title,
+                            trend = a.trend,
+                        )
+                    }
+                    dataStoreManager.putString(CACHE_SP_TOP_ARTISTS, cacheJson.encodeToString(dtos))
+                }
+                if (mapped != cached) emit(mapped)
+            } else if (cached.isEmpty()) {
+                emit(emptyList())
+            }
+        }.flowOn(Dispatchers.IO)
+
     override suspend fun syncSpotifyPlaylists(spdc: String): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -1568,6 +1641,7 @@ internal class PlaylistRepositoryImpl(
         private const val CACHE_SP_PLAYLISTS_PREFIX = "cache_sp_playlists_v1_"
         private const val CACHE_SP_TRENDING_PLAYLISTS = "cache_sp_trending_playlists_v1"
         private const val CACHE_SP_TRENDING_TRACKS = "cache_sp_trending_tracks_v1"
+        private const val CACHE_SP_TOP_ARTISTS = "cache_sp_top_artists_v1"
         private const val CACHE_SP_RECENT_TRACKS_PREFIX = "cache_sp_recent_tracks_v1_"
         private const val CACHE_YT_LIBRARY_PLAYLISTS = "cache_yt_library_playlists_v1"
         private const val CACHE_YT_MIXED_PLAYLISTS = "cache_yt_mixed_playlists_v1"

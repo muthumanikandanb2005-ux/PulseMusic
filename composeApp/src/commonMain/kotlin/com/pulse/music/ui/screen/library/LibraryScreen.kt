@@ -159,9 +159,10 @@ fun LibraryScreen(
     var showSelectionSheet by rememberSaveable { mutableStateOf(false) }
     var showSelectionAddToPlaylist by rememberSaveable { mutableStateOf(false) }
     val accountThumbnail by viewModel.accountThumbnail.collectAsStateWithLifecycle()
+    val enableHeaderBlur = com.pulse.music.getPlatform() != com.pulse.music.Platform.Android && !com.pulse.music.ui.theme.LocalHighPerformanceMode.current
     val hazeState =
         rememberHazeState(
-            blurEnabled = true,
+            blurEnabled = enableHeaderBlur,
         )
 
     var topAppBarHeight by remember {
@@ -236,7 +237,7 @@ fun LibraryScreen(
     }
 
     Crossfade(
-        modifier = Modifier.hazeSource(hazeState),
+        modifier = if (enableHeaderBlur) Modifier.hazeSource(hazeState) else Modifier,
         targetState = currentFilter,
     ) { filter ->
         when (filter) {
@@ -537,10 +538,17 @@ fun LibraryScreen(
     }
     Column(
         Modifier
-            .background(Color.Transparent)
-            .hazeEffect(hazeState, style = HazeMaterials.ultraThin()) {
-                blurEnabled = true
-            }.onGloballyPositioned { coordinates ->
+            .then(
+                if (enableHeaderBlur) {
+                    Modifier
+                        .background(Color.Transparent)
+                        .hazeEffect(hazeState, style = HazeMaterials.ultraThin()) {
+                            blurEnabled = true
+                        }
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f))
+                },
+            ).onGloballyPositioned { coordinates ->
                 topAppBarHeight = with(density) { coordinates.size.height.toDp() }
             },
     ) {

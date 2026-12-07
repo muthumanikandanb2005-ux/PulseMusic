@@ -24,9 +24,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pulse.music.Platform
+import com.pulse.music.expect.ui.isLyricsBlurSupported
 import com.pulse.music.getPlatform
-import androidx.compose.foundation.isSystemInDarkTheme
-import com.pulse.music.ui.theme.LocalIsPearlLavenderTheme
 import com.pulse.music.ui.theme.typo
 import kotlin.math.abs
 
@@ -52,8 +51,8 @@ import kotlin.math.abs
 //
 // Expressed against the font size rather than in fixed dp, so changing the type size keeps the
 // depth of field proportional.
-private const val BLUR_PER_LINE_EM = 0.22f
-private const val BLUR_MAX_EM = 0.75f
+private const val BLUR_PER_LINE_EM = 0.24f
+private const val BLUR_MAX_EM = 0.85f
 // AMLL's resolveOpacity returns a flat 1 for unsung lines, but the reference screenshots plainly
 // fade with distance — the line under the sung one sits at roughly half, the next at a third, and
 // beyond that they all but vanish. AMLL is reproducing Apple, not defining it, and on this point
@@ -186,34 +185,31 @@ fun Modifier.appleMusicLyricFocus(
             else -> distanceFromCurrent
         }
     val fontSizeDp = with(LocalDensity.current) { AppleMusicLyricFontSize.toDp() }
+    val supportsNativeBlur = isLyricsBlurSupported()
+    val effectiveBlur = blurEnabled && supportsNativeBlur
     val targetBlur: Dp =
-        if (!blurEnabled || allLinesCurrent || !hasActiveLine || distanceFromCurrent == 0) {
+        if (!effectiveBlur || allLinesCurrent || !hasActiveLine || distanceFromCurrent == 0) {
             0.dp
         } else {
             fontSizeDp * (distance * BLUR_PER_LINE_EM).coerceAtMost(BLUR_MAX_EM)
         }
     val targetAlpha =
         when {
-            // Ahead of the [hasActiveLine] branch, because an unsynced sheet satisfies both and
-            // wants the opposite answer: every line is the sung line, so every line is fully lit.
             allLinesCurrent -> ACTIVE_LINE_ALPHA
-            // Checked before the distance test: the caller passes distance 0 for every line while
-            // no line is active, and 0 otherwise means "this is the sung line". Read in the other
-            // order, the whole sheet would take the sung line's full opacity during an intro.
             !hasActiveLine -> PRE_ROLL_LINE_ALPHA
             distanceFromCurrent == 0 -> ACTIVE_LINE_ALPHA
+            !supportsNativeBlur && blurEnabled ->
+                (1f - distance * 0.34f).coerceAtLeast(0.18f)
             else -> (1f - distance * ALPHA_FALLOFF_PER_LINE).coerceAtLeast(MIN_LINE_ALPHA)
         }
 
     val blurRadius by animateDpAsState(targetValue = targetBlur, animationSpec = tween(90, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "appleMusicLyricBlur")
     val lineAlpha by animateFloatAsState(targetValue = targetAlpha, animationSpec = tween(90, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "appleMusicLyricAlpha")
 
-    // alpha BEFORE blur: blurring an already-faded line keeps the two effects independent, whereas
-    // fading a blurred layer washes the blur out into a flat smear.
     return this
         .graphicsLayer { alpha = lineAlpha }
         .then(
-            if (blurRadius > 0.dp) {
+            if (effectiveBlur && blurRadius > 0.dp) {
                 // Unbounded, NOT the default, on Android. blur(radius) alone uses
                 // BlurredEdgeTreatment.Rectangle, which clips the blur to the line's own bounds —
                 // so the softened glyphs get sliced off square at the edges and the line reads as a
@@ -255,20 +251,9 @@ fun AppleMusicLyricsLineItem(
     romanizedWords: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    val isLavender = LocalIsPearlLavenderTheme.current
-    val isDark = isSystemInDarkTheme()
-
-    val activeColor = if (isLavender) {
-        if (isDark) Color.White else Color(0xFF6B5B8F)
-    } else Color.White
-
-    val inactiveColor = if (isLavender) {
-        if (isDark) Color(0xFFC4B6D8) else Color(0xFF7D6E9A)
-    } else AppleMusicInactiveLineColor
-
-    val translatedColor = if (isLavender) {
-        if (isDark) Color(0xFFA788FA) else Color(0xFF8B6FCD)
-    } else AppleMusicTranslatedColor
+    val activeColor = Color.White
+    val inactiveColor = AppleMusicInactiveLineColor
+    val translatedColor = AppleMusicTranslatedColor
 
     Column(modifier = modifier.fillMaxWidth()) {
         Spacer(modifier = Modifier.height(AppleMusicLyricGap))

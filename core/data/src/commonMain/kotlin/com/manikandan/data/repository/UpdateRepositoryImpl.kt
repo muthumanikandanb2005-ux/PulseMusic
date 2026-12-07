@@ -7,10 +7,12 @@ import com.manikandan.domain.utils.Resource
 import com.manikandan.kotlinytmusicscraper.YouTube
 import com.manikandan.logger.Logger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlin.time.Clock
 
 internal class UpdateRepositoryImpl(
     private val youTube: YouTube,
@@ -20,7 +22,7 @@ internal class UpdateRepositoryImpl(
         flow {
             val rawEndpoint = dataStoreManager.customUpdateEndpoint.first().trim()
             val endpoints = mutableListOf<String>()
-            val cacheBuster = System.currentTimeMillis()
+            val cacheBuster = Clock.System.now().toEpochMilliseconds()
 
             // 1. Direct raw GitHub with cache buster (instant freshest source of truth across both repositories)
             endpoints.add("https://raw.githubusercontent.com/muthumanikandanb2005-ux/PulseMusic/main/version.json?t=$cacheBuster")

@@ -99,14 +99,6 @@ fun ShareMusicCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                // Pulse Logo Dot Indicator
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(accentTint),
-                )
-                Spacer(modifier = Modifier.width(7.dp))
                 Text(
                     text = "PULSE MUSIC",
                     color = contentColor.copy(alpha = 0.85f),

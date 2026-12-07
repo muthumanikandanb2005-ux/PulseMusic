@@ -23,6 +23,7 @@ import com.manikandan.domain.utils.Resource
 import com.manikandan.kotlinytmusicscraper.YouTube
 import com.manikandan.logger.Logger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow

@@ -353,18 +353,18 @@ private fun UnifiedShelfRow(
         when (item) {
             is UnifiedShelfItem.StreamingSong -> {
                 badgeText = "Streaming"
-                badgeBg = Color(0xFFA78BFA).copy(alpha = 0.18f)
-                badgeTextCol = Color(0xFFC4B5FD)
+                badgeBg = Color(0xFFC05800).copy(alpha = 0.20f)
+                badgeTextCol = Color(0xFFE59D54)
             }
             is UnifiedShelfItem.Album -> {
                 badgeText = "Album"
-                badgeBg = Color(0xFF818CF8).copy(alpha = 0.18f)
-                badgeTextCol = Color(0xFFA5B4FC)
+                badgeBg = Color(0xFF713600).copy(alpha = 0.24f)
+                badgeTextCol = Color(0xFFF3C88B)
             }
             is UnifiedShelfItem.PersonalAudio -> {
                 badgeText = "Personal"
-                badgeBg = Color(0xFFA788FA).copy(alpha = 0.18f)
-                badgeTextCol = Color(0xFFC4B5FD)
+                badgeBg = Color(0xFFE08334).copy(alpha = 0.20f)
+                badgeTextCol = Color(0xFFFDFBD4)
             }
         }
 

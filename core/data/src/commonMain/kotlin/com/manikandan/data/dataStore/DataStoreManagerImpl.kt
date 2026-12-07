@@ -1286,6 +1286,19 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    override val primaryMusicSource =
+        settingsDataStore.data.map { preferences ->
+            preferences[PRIMARY_MUSIC_SOURCE] ?: DataStoreManager.MUSIC_SOURCE_AUTO
+        }
+
+    override suspend fun setPrimaryMusicSource(source: String) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[PRIMARY_MUSIC_SOURCE] = source
+            }
+        }
+    }
+
     override val romanizationLanguages =
         settingsDataStore.data.map { preferences ->
             preferences[ROMANIZATION_LANGUAGES]
@@ -1923,20 +1936,6 @@ internal class DataStoreManagerImpl(
         }
     }
 
-    override val pearlLavenderTheme: Flow<String>
-        get() =
-            settingsDataStore.data.map { preferences ->
-                preferences[PEARL_LAVENDER_THEME] ?: FALSE
-            }
-
-    override suspend fun setPearlLavenderTheme(enabled: Boolean) {
-        withContext(Dispatchers.IO) {
-            settingsDataStore.edit { settings ->
-                settings[PEARL_LAVENDER_THEME] = if (enabled) TRUE else FALSE
-            }
-        }
-    }
-
     override val explicitContentEnabled: Flow<String> =
         settingsDataStore.data.map { preferences ->
             preferences[EXPLICIT_CONTENT_ENABLED] ?: TRUE
@@ -2239,6 +2238,7 @@ internal class DataStoreManagerImpl(
         val NOW_PLAYING_STYLE = stringPreferencesKey("now_playing_style")
         val AMBIENT_MODE = stringPreferencesKey("ambient_mode")
         val LYRICS_STYLE = stringPreferencesKey("lyrics_style")
+        val PRIMARY_MUSIC_SOURCE = stringPreferencesKey("primary_music_source")
         val ROMANIZATION_LANGUAGES = stringPreferencesKey("romanization_languages")
         val LYRICS_OFFSET_MS = intPreferencesKey("lyrics_offset_ms")
         val USING_PROXY = stringPreferencesKey("using_proxy")
@@ -2277,7 +2277,6 @@ internal class DataStoreManagerImpl(
         val BACKUP_DOWNLOADED = stringPreferencesKey("backup_downloaded")
 
         val LIQUID_GLASS = stringPreferencesKey("liquid_glass")
-        val PEARL_LAVENDER_THEME = stringPreferencesKey("pearl_lavender_theme")
 
         val EXPLICIT_CONTENT_ENABLED = stringPreferencesKey("explicit_content_enabled")
 

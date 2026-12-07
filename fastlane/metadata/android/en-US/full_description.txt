@@ -8,8 +8,7 @@ Experience music like never before:
 • Customizable ear fatigue break reminders (30m, 45m, 60m, 90m, 120m) prompt you to give your ears essential rest.
 
 🧭 SONG DISCOVERY & SMART RADIO MIX
-• Dynamic Discovery Mix slider in Settings and Queue sheet allows you to fine-tune the exact balance between familiar favorites and new streaming recommendations (0% familiar to 100% explore).
-• Interactive Quick Picks Discovery preset badges (20%, 50%, 100%) on the Home screen header for curated musical variety.
+• Dynamic Discovery Mix slider in Settings and Queue sheet in Chocolate Truffle accents lets you balance familiar favorites with new recommendations (0% familiar to 100% explore).
 
 ⚡ ZERO-LOCK CONTINUOUS PLAYBACK ENGINE
 • Asynchronous non-blocking reactive streams eliminate stuttering, playback buffering freezes, and track skip latency.
@@ -22,7 +21,7 @@ Experience music like never before:
 
 🎨 EXPRESSIVE MATERIAL 3 & AMOLED THEMES
 • Dynamic ambient light extracted in real time from album art.
-• Instant theme switching between Dark AMOLED (#000000), Pure Light, System Default, and Pastel Pearl Lavender.
+• Instant theme switching across True Dark AMOLED (#000000), 100% Pure White Light (#FFFFFF), and System Default with Chocolate Truffle accents.
 
 🎚️ AUDIOPHILE EQUALIZER & SPATIAL AUDIO
 • 10-Band professional audio equalizer with bass boost and virtualizer.

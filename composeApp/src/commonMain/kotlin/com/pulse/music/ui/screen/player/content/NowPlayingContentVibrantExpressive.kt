@@ -92,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -107,6 +108,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.manikandan.domain.data.model.streams.TimeLine
 import com.manikandan.domain.mediaservice.handler.RepeatState
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
@@ -162,24 +164,17 @@ internal fun NowPlayingVibrantExpressiveTheme(
     state: NowPlayingContentState,
     content: @Composable () -> Unit,
 ) {
-    // Immediate color syncing derived directly from album image
-    val paletteColor = state.startColor.value
-    val seedColor = if (paletteColor.isSpecified && paletteColor != Color.Black && paletteColor != Color.Transparent) {
-        paletteColor
-    } else if (state.ambientColor.isSpecified && state.ambientColor != Color.Transparent && state.ambientColor != Color.Black) {
+    // Derive dynamic scheme once per track palette settle instead of regenerating on every animation frame.
+    val seedColor = if (state.ambientColor.isSpecified && state.ambientColor != Color.Transparent && state.ambientColor != Color.Black) {
         state.ambientColor
+    } else if (state.startColor.value.isSpecified && state.startColor.value != Color.Black && state.startColor.value != Color.Transparent) {
+        state.startColor.value
     } else {
-        Color(0xFF818CF8) // Soft periwinkle fallback
+        Color(0xFFC05800) // Chocolate Truffle warm caramel fallback
     }
 
-    val animatedSeedColor by animateColorAsState(
-        targetValue = seedColor,
-        animationSpec = tween(durationMillis = 150),
-        label = "vibrantExpressiveSeedColor",
-    )
-
     val derivedScheme = rememberDynamicColorScheme(
-        seedColor = animatedSeedColor,
+        seedColor = seedColor,
         isDark = true,
         isAmoled = false,
         style = PaletteStyle.Vibrant,
@@ -216,7 +211,7 @@ private fun NowPlayingVibrantExpressiveLayout(
     val isCanvasVideo = state.screenData.canvasData?.isVideo == true
     val canvasUrl = state.screenData.canvasData?.url
 
-    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF101418))) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         // Multi-colour moving ambient background / Fullscreen canvas video backdrop
         if (hasCanvas && canvasUrl != null) {
             Crossfade(targetState = isCanvasVideo, label = "vibrantCanvasBackdrop") { isVid ->
@@ -331,6 +326,9 @@ private fun NowPlayingVibrantExpressiveLayout(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            var isRingScrubbing by remember { mutableStateOf(false) }
+            var ringScrubPercent by remember { mutableFloatStateOf(state.sliderValue) }
+
             // Upper Metadata: Centered Track Title, Artist Name, and Timestamps
             Column(
                 modifier = Modifier
@@ -379,23 +377,10 @@ private fun NowPlayingVibrantExpressiveLayout(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                val currentDurationFormatted = formatDuration(
-                    if (state.sliderValue > 0f && state.timelineState.total > 0L) {
-                        ((state.sliderValue / 100f) * state.timelineState.total).roundToLong()
-                    } else {
-                        state.timelineState.current
-                    },
-                )
-                val totalDurationFormatted = formatDuration(state.timelineState.total)
-                Text(
-                    text = "$currentDurationFormatted  |  $totalDurationFormatted",
-                    style = typo().labelMedium.copy(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = Color.White.copy(alpha = 0.50f),
-                        letterSpacing = 0.5.sp,
-                    ),
-                    textAlign = TextAlign.Center,
+                VibrantLiveDurationLabel(
+                    timelineFlow = state.timelineFlow,
+                    isScrubbing = isRingScrubbing,
+                    scrubPercent = ringScrubPercent,
                 )
             }
 
@@ -411,29 +396,18 @@ private fun NowPlayingVibrantExpressiveLayout(
                 val outerSize = (maxWidth * 0.78f).coerceIn(250.dp, 316.dp)
                 val innerArtworkSize = outerSize - 44.dp
 
-                // Dynamic breathing ambient glow behind circular album image
-                val breatheTransition = rememberInfiniteTransition(label = "cardAmbientGlow")
-                val breatheScale by breatheTransition.animateFloat(
-                    initialValue = 0.94f,
-                    targetValue = 1.07f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(4500, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "breatheScale",
-                )
+                val isPlaying = state.controllerState.isPlaying
 
                 Box(
                     modifier = Modifier
                         .size(outerSize)
-                        .scale(breatheScale)
                         .drawBehind {
                             val r = size.width * 0.70f
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        primaryAmbient.copy(alpha = 0.55f),
-                                        secondaryAmbient.copy(alpha = 0.25f),
+                                        primaryAmbient.copy(alpha = 0.45f),
+                                        secondaryAmbient.copy(alpha = 0.20f),
                                         Color.Transparent,
                                     ),
                                     center = center,
@@ -444,8 +418,6 @@ private fun NowPlayingVibrantExpressiveLayout(
                             )
                         },
                 )
-
-                val isPlaying = state.controllerState.isPlaying
 
                 // Stationary circular album artwork / Canvas video (no rotation or horizontal pager scroll)
                 Surface(
@@ -489,215 +461,18 @@ private fun NowPlayingVibrantExpressiveLayout(
                     }
                 }
 
-                // Material 3 Expressive Wavy Circular Progress Ring around circular album image
-                val externalProgress = (state.sliderValue / 100f).coerceIn(0f, 1f)
-                var isScrubbing by remember { mutableStateOf(false) }
-                var scrubProgress by remember { mutableFloatStateOf(externalProgress) }
-                val ringHaptic = LocalHapticFeedback.current
-
-                val animatedProgress by animateFloatAsState(
-                    targetValue = if (isScrubbing) scrubProgress else externalProgress,
-                    animationSpec = tween(140, easing = FastOutSlowInEasing),
-                    label = "circularExpressiveProgress",
+                // Isolated Material 3 Expressive Wavy Circular Progress Ring — collects timelineFlow locally!
+                VibrantCircularScrubberRing(
+                    state = state,
+                    actions = actions,
+                    outerSize = outerSize,
+                    innerArtworkSize = innerArtworkSize,
+                    isPlaying = isPlaying,
+                    onScrubStateChanged = { scrubbing, percent ->
+                        isRingScrubbing = scrubbing
+                        ringScrubPercent = percent
+                    },
                 )
-                val renderProgress = if (isScrubbing) scrubProgress else animatedProgress
-
-                val wavePhaseTransition = rememberInfiniteTransition(label = "vibrantCircularWave")
-                val wavePhase by wavePhaseTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = (2.0 * PI).toFloat(),
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 2200, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart,
-                    ),
-                    label = "vibrantCircularWavePhase",
-                )
-                val waveAmpFactor by animateFloatAsState(
-                    targetValue = if (isPlaying && !isScrubbing) 1f else 0f,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "vibrantCircularWaveAmp",
-                )
-                val knobRadiusDp by animateDpAsState(
-                    targetValue = if (isScrubbing) 6.5.dp else 4.8.dp,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "vibrantCircularKnobRadius",
-                )
-
-                val density = LocalDensity.current
-                val strokeWidthPx = with(density) { 4.dp.toPx() }
-                val inactiveStrokePx = with(density) { 3.dp.toPx() }
-                val waveMaxAmpPx = with(density) { 3.2.dp.toPx() }
-                val outerInsetPx = with(density) { 11.dp.toPx() }
-                val minTouchRadiusPx = with(density) { (innerArtworkSize / 2f - 8.dp).toPx() }
-
-                Canvas(
-                    modifier = Modifier
-                        .size(outerSize)
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val centerX = size.width / 2f
-                                val centerY = size.height / 2f
-                                val distFromCenter = hypot(
-                                    (down.position.x - centerX).toDouble(),
-                                    (down.position.y - centerY).toDouble(),
-                                ).toFloat()
-                                // Ignore inner center taps so scrolling or pressing artwork doesn't accidentally seek
-                                if (distFromCenter < minTouchRadiusPx) return@awaitEachGesture
-
-                                fun calcProgress(pos: Offset): Float {
-                                    val angleDeg = (atan2(
-                                        (pos.y - centerY).toDouble(),
-                                        (pos.x - centerX).toDouble(),
-                                    ) * 180.0 / PI).toFloat()
-                                    val normalized = ((angleDeg + 90f) % 360f).let { if (it < 0f) it + 360f else it }
-                                    return (normalized / 360f).coerceIn(0f, 1f)
-                                }
-
-                                isScrubbing = true
-                                var lastHapticBucket = -1
-                                try {
-                                    val startP = calcProgress(down.position)
-                                    scrubProgress = startP
-                                    lastHapticBucket = (startP * 50f).toInt()
-                                    ringHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    actions.onSliderChange(startP * 100f)
-                                    down.consume()
-
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (change.pressed) {
-                                            change.consume()
-                                            val newP = calcProgress(change.position)
-                                            scrubProgress = newP
-                                            val bucket = (newP * 50f).toInt()
-                                            if (bucket != lastHapticBucket) {
-                                                lastHapticBucket = bucket
-                                                ringHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
-                                            actions.onSliderChange(newP * 100f)
-                                        } else {
-                                            break
-                                        }
-                                    }
-                                } finally {
-                                    isScrubbing = false
-                                    actions.onSliderChangeFinished()
-                                }
-                            }
-                        },
-                ) {
-                    val baseRadius = (size.minDimension / 2f) - outerInsetPx
-                    val sweepDeg = (renderProgress * 360f).coerceIn(0f, 360f)
-
-                    // 1. Remaining inactive circular track with expressive cap gaps around active arc
-                    val knobGapDeg = if (sweepDeg > 0.5f && sweepDeg < 353f) 5.5f else 0f
-                    val startGapDeg = if (sweepDeg > 0.5f && sweepDeg < 353f) 3.5f else 0f
-                    val remainingStartDeg = -90f + sweepDeg + knobGapDeg
-                    val remainingSweepDeg = (360f - sweepDeg - knobGapDeg - startGapDeg).coerceAtLeast(0f)
-
-                    if (sweepDeg <= 0.5f) {
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.18f),
-                            radius = baseRadius,
-                            center = center,
-                            style = Stroke(width = inactiveStrokePx),
-                        )
-                    } else if (remainingSweepDeg > 0.5f) {
-                        val arcTopLeft = Offset(center.x - baseRadius, center.y - baseRadius)
-                        val arcSize = Size(baseRadius * 2f, baseRadius * 2f)
-                        drawArc(
-                            color = Color.White.copy(alpha = 0.18f),
-                            startAngle = remainingStartDeg,
-                            sweepAngle = remainingSweepDeg,
-                            useCenter = false,
-                            topLeft = arcTopLeft,
-                            size = arcSize,
-                            style = Stroke(width = inactiveStrokePx, cap = StrokeCap.Round),
-                        )
-                    }
-
-                    // 2. Material 3 Expressive Wavy Active Ring
-                    if (sweepDeg > 0.5f) {
-                        val wavePath = Path()
-                        val waveCycles = 16
-                        val stepDeg = 1.25f
-                        val steps = ceil((sweepDeg / stepDeg).toDouble()).toInt().coerceAtLeast(2)
-                        val taperWindowDeg = 10f
-
-                        for (i in 0..steps) {
-                            val frac = i.toFloat() / steps.toFloat()
-                            val currentDeg = -90f + sweepDeg * frac
-                            val angleRad = currentDeg * PI / 180.0
-
-                            val distFromStart = sweepDeg * frac
-                            val distFromEnd = sweepDeg * (1f - frac)
-                            val edgeTaper = minOf(
-                                (distFromStart / taperWindowDeg),
-                                (distFromEnd / taperWindowDeg),
-                                1f,
-                            ).coerceIn(0f, 1f)
-                            val smoothTaper = edgeTaper * edgeTaper * (3f - 2f * edgeTaper)
-
-                            val waveOffset = sin(angleRad * waveCycles - wavePhase).toFloat() *
-                                waveMaxAmpPx * waveAmpFactor * smoothTaper
-                            val r = baseRadius + waveOffset
-                            val px = center.x + r * cos(angleRad).toFloat()
-                            val py = center.y + r * sin(angleRad).toFloat()
-                            if (i == 0) wavePath.moveTo(px, py) else wavePath.lineTo(px, py)
-                        }
-
-                        val activeRingBrush = Brush.sweepGradient(
-                            colors = listOf(
-                                Color(0xFFFFD59E),
-                                Color(0xFFFFB347),
-                                Color.White,
-                                Color(0xFFFFB347),
-                                Color(0xFFFFD59E),
-                            ),
-                        )
-
-                        // Soft outer glow behind wavy active arc
-                        drawPath(
-                            path = wavePath,
-                            color = Color(0xFFFFB347).copy(alpha = 0.24f),
-                            style = Stroke(
-                                width = strokeWidthPx * 2.1f,
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                        )
-
-                        // Main luminous Material Expressive wavy path
-                        drawPath(
-                            path = wavePath,
-                            brush = activeRingBrush,
-                            style = Stroke(
-                                width = strokeWidthPx,
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                        )
-                    }
-
-                    // 3. Morphing glowing scrub thumb at current angle
-                    val knobAngleRad = (-90f + sweepDeg) * PI / 180.0
-                    val knobX = center.x + baseRadius * cos(knobAngleRad).toFloat()
-                    val knobY = center.y + baseRadius * sin(knobAngleRad).toFloat()
-                    val knobRadiusPx = knobRadiusDp.toPx()
-
-                    drawCircle(
-                        color = Color.White.copy(alpha = if (isScrubbing) 0.42f else 0.28f),
-                        radius = knobRadiusPx * 1.85f,
-                        center = Offset(knobX, knobY),
-                    )
-                    drawCircle(
-                        color = Color.White,
-                        radius = knobRadiusPx,
-                        center = Offset(knobX, knobY),
-                    )
-                }
             } // end BoxWithConstraints
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -861,8 +636,8 @@ private fun NowPlayingVibrantExpressiveLayout(
                 val heartBurstState = rememberHeartBurstState()
                 val likeInteraction = remember { MutableInteractionSource() }
                 val likeTint by animateColorAsState(
-                    targetValue = if (state.likeStatus) Color(0xFFFF5252) else Color.White.copy(alpha = 0.70f),
-                    animationSpec = tween(220),
+                    targetValue = if (state.likeStatus) Color(0xFFC05800) else Color.White.copy(alpha = 0.70f),
+                    animationSpec = tween(180),
                     label = "vibrantLikeTint",
                 )
                 IconButton(
@@ -1013,5 +788,265 @@ private fun NowPlayingVibrantExpressiveLayout(
 
             Spacer(modifier = Modifier.height(48.dp))
         }
+    }
+}
+
+@Composable
+private fun VibrantLiveDurationLabel(
+    timelineFlow: kotlinx.coroutines.flow.StateFlow<TimeLine>,
+    isScrubbing: Boolean,
+    scrubPercent: Float,
+) {
+    val timeline by timelineFlow.collectAsStateWithLifecycle()
+    val currentMs = if (isScrubbing && timeline.total > 0L) {
+        ((scrubPercent / 100f) * timeline.total).roundToLong()
+    } else {
+        timeline.current
+    }
+    val currentDurationFormatted = formatDuration(currentMs)
+    val totalDurationFormatted = formatDuration(timeline.total)
+    Text(
+        text = "$currentDurationFormatted  |  $totalDurationFormatted",
+        style = typo().labelMedium.copy(
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Normal,
+            color = Color(0xFFFDFBD4).copy(alpha = 0.72f),
+            letterSpacing = 0.5.sp,
+        ),
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun VibrantCircularScrubberRing(
+    state: NowPlayingContentState,
+    actions: NowPlayingContentActions,
+    outerSize: androidx.compose.ui.unit.Dp,
+    innerArtworkSize: androidx.compose.ui.unit.Dp,
+    isPlaying: Boolean,
+    onScrubStateChanged: (Boolean, Float) -> Unit,
+) {
+    val timeline by state.timelineFlow.collectAsStateWithLifecycle()
+    val externalProgress = if (timeline.total > 0L) {
+        (timeline.current.toFloat() / timeline.total.toFloat()).coerceIn(0f, 1f)
+    } else {
+        (state.sliderValue / 100f).coerceIn(0f, 1f)
+    }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubProgress by remember { mutableFloatStateOf(externalProgress) }
+    val ringHaptic = LocalHapticFeedback.current
+    val highPerf = com.pulse.music.ui.theme.LocalHighPerformanceMode.current
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (isScrubbing) scrubProgress else externalProgress,
+        animationSpec = tween(120, easing = FastOutSlowInEasing),
+        label = "circularExpressiveProgress",
+    )
+    val renderProgress = if (isScrubbing) scrubProgress else animatedProgress
+
+    val wavePhase = if (isPlaying && !isScrubbing && !highPerf) {
+        val wavePhaseTransition = rememberInfiniteTransition(label = "vibrantCircularWave")
+        wavePhaseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "vibrantCircularWavePhase",
+        ).value
+    } else {
+        0f
+    }
+    val waveAmpFactor by animateFloatAsState(
+        targetValue = if (isPlaying && !isScrubbing && !highPerf) 1f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "vibrantCircularWaveAmp",
+    )
+    val knobLengthDp by animateDpAsState(
+        targetValue = if (isScrubbing) 14.dp else 9.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "vibrantCircularKnobLength",
+    )
+
+    val density = LocalDensity.current
+    val strokeWidthPx = with(density) { 4.dp.toPx() }
+    val inactiveStrokePx = with(density) { 3.dp.toPx() }
+    val waveMaxAmpPx = with(density) { 3.dp.toPx() }
+    val outerInsetPx = with(density) { 11.dp.toPx() }
+    val minTouchRadiusPx = with(density) { (innerArtworkSize / 2f - 4.dp).toPx() }
+    val wavePath = remember { Path() }
+    val activeRingBrush = remember {
+        Brush.sweepGradient(
+            colors = listOf(
+                Color(0xFFFDFBD4),
+                Color(0xFFC05800),
+                Color(0xFFFDFBD4),
+                Color(0xFFC05800),
+                Color(0xFFFDFBD4),
+            ),
+        )
+    }
+
+    Canvas(
+        modifier = Modifier
+            .size(outerSize)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val centerX = size.width / 2f
+                    val centerY = size.height / 2f
+                    val distFromCenter = hypot(
+                        (down.position.x - centerX).toDouble(),
+                        (down.position.y - centerY).toDouble(),
+                    ).toFloat()
+                    // Ignore touches inside artwork circle so vertical scroll / paging stays instant
+                    if (distFromCenter < minTouchRadiusPx) return@awaitEachGesture
+
+                    fun calcProgress(pos: Offset): Float {
+                        val angleDeg = (atan2(
+                            (pos.y - centerY).toDouble(),
+                            (pos.x - centerX).toDouble(),
+                        ) * 180.0 / PI).toFloat()
+                        val normalized = ((angleDeg + 90f) % 360f).let { if (it < 0f) it + 360f else it }
+                        return (normalized / 360f).coerceIn(0f, 1f)
+                    }
+
+                    isScrubbing = true
+                    var lastHapticBucket = -1
+                    try {
+                        val startP = calcProgress(down.position)
+                        scrubProgress = startP
+                        lastHapticBucket = (startP * 50f).toInt()
+                        ringHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val startPercent = startP * 100f
+                        onScrubStateChanged(true, startPercent)
+                        actions.onSliderChange(startPercent)
+                        down.consume()
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.pressed) {
+                                change.consume()
+                                val newP = calcProgress(change.position)
+                                scrubProgress = newP
+                                val bucket = (newP * 50f).toInt()
+                                if (bucket != lastHapticBucket) {
+                                    lastHapticBucket = bucket
+                                    ringHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                val percent = newP * 100f
+                                onScrubStateChanged(true, percent)
+                                actions.onSliderChange(percent)
+                            } else {
+                                break
+                            }
+                        }
+                    } finally {
+                        isScrubbing = false
+                        onScrubStateChanged(false, scrubProgress * 100f)
+                        actions.onSliderChangeFinished()
+                    }
+                }
+            },
+    ) {
+        val baseRadius = (size.minDimension / 2f) - outerInsetPx
+        val sweepDeg = (renderProgress * 360f).coerceIn(0f, 360f)
+
+        val knobGapDeg = if (sweepDeg > 0.5f && sweepDeg < 353f) 5.5f else 0f
+        val startGapDeg = if (sweepDeg > 0.5f && sweepDeg < 353f) 3.5f else 0f
+        val remainingStartDeg = -90f + sweepDeg + knobGapDeg
+        val remainingSweepDeg = (360f - sweepDeg - knobGapDeg - startGapDeg).coerceAtLeast(0f)
+
+        if (sweepDeg <= 0.5f) {
+            drawCircle(
+                color = Color(0xFFFDFBD4).copy(alpha = 0.18f),
+                radius = baseRadius,
+                center = center,
+                style = Stroke(width = inactiveStrokePx),
+            )
+        } else if (remainingSweepDeg > 0.5f) {
+            val arcTopLeft = Offset(center.x - baseRadius, center.y - baseRadius)
+            val arcSize = Size(baseRadius * 2f, baseRadius * 2f)
+            drawArc(
+                color = Color(0xFFFDFBD4).copy(alpha = 0.18f),
+                startAngle = remainingStartDeg,
+                sweepAngle = remainingSweepDeg,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = Stroke(width = inactiveStrokePx, cap = StrokeCap.Round),
+            )
+        }
+
+        if (sweepDeg > 0.5f) {
+            wavePath.rewind()
+            val waveCycles = 16
+            val stepDeg = 2.5f
+            val steps = ceil((sweepDeg / stepDeg).toDouble()).toInt().coerceAtLeast(2)
+            val taperWindowDeg = 10f
+
+            for (i in 0..steps) {
+                val frac = i.toFloat() / steps.toFloat()
+                val currentDeg = -90f + sweepDeg * frac
+                val angleRad = currentDeg * PI / 180.0
+
+                val distFromStart = sweepDeg * frac
+                val distFromEnd = sweepDeg * (1f - frac)
+                val edgeTaper = minOf(
+                    (distFromStart / taperWindowDeg),
+                    (distFromEnd / taperWindowDeg),
+                    1f,
+                ).coerceIn(0f, 1f)
+                val smoothTaper = edgeTaper * edgeTaper * (3f - 2f * edgeTaper)
+
+                val waveOffset = if (waveAmpFactor > 0.01f) {
+                    sin(angleRad * waveCycles - wavePhase).toFloat() *
+                        waveMaxAmpPx * waveAmpFactor * smoothTaper
+                } else {
+                    0f
+                }
+                val r = baseRadius + waveOffset
+                val px = center.x + r * cos(angleRad).toFloat()
+                val py = center.y + r * sin(angleRad).toFloat()
+                if (i == 0) wavePath.moveTo(px, py) else wavePath.lineTo(px, py)
+            }
+
+            drawPath(
+                path = wavePath,
+                color = Color(0xFFC05800).copy(alpha = 0.28f),
+                style = Stroke(
+                    width = strokeWidthPx * 2.0f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                ),
+            )
+
+            drawPath(
+                path = wavePath,
+                brush = activeRingBrush,
+                style = Stroke(
+                    width = strokeWidthPx,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                ),
+            )
+        }
+
+        // Radial rounded bar notch indicator (no dot)
+        val knobAngleRad = (-90f + sweepDeg) * PI / 180.0
+        val halfTick = knobLengthDp.toPx() / 2f
+        val innerX = center.x + (baseRadius - halfTick) * cos(knobAngleRad).toFloat()
+        val innerY = center.y + (baseRadius - halfTick) * sin(knobAngleRad).toFloat()
+        val outerX = center.x + (baseRadius + halfTick) * cos(knobAngleRad).toFloat()
+        val outerY = center.y + (baseRadius + halfTick) * sin(knobAngleRad).toFloat()
+        drawLine(
+            color = Color(0xFFFDFBD4),
+            start = Offset(innerX, innerY),
+            end = Offset(outerX, outerY),
+            strokeWidth = if (isScrubbing) 5.dp.toPx() else 3.5.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
     }
 }

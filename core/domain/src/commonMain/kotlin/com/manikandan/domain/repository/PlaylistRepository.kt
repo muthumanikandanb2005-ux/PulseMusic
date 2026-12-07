@@ -5,6 +5,7 @@ import com.manikandan.domain.data.entities.PlaylistEntity
 import com.manikandan.domain.data.entities.SongEntity
 import com.manikandan.domain.data.entities.YourYouTubePlaylistList
 import com.manikandan.domain.data.model.browse.playlist.PlaylistBrowse
+import com.manikandan.domain.data.model.home.chart.ItemArtist
 import com.manikandan.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.manikandan.domain.data.type.ChartItem
 import com.manikandan.domain.data.type.PlaylistType
@@ -98,6 +99,8 @@ interface PlaylistRepository {
     fun getSpotifyTrendingTracks(): Flow<List<com.manikandan.domain.data.model.spotify.SpotifyRecentTrack>?>
 
     fun getSpotifyRecentlyPlayed(): Flow<List<com.manikandan.domain.data.model.spotify.SpotifyRecentTrack>?>
+
+    fun getSpotifyTopArtists(): Flow<List<ItemArtist>>
 
     suspend fun syncSpotifyPlaylists(spdc: String): Result<Int>
 }

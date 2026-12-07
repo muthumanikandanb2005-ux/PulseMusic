@@ -591,10 +591,6 @@ interface DataStoreManager {
 
     suspend fun setEnableLiquidGlass(enable: Boolean)
 
-    val pearlLavenderTheme: Flow<String>
-
-    suspend fun setPearlLavenderTheme(enabled: Boolean)
-
     /** One of [THEME_MODE_SYSTEM], [THEME_MODE_DARK], [THEME_MODE_LIGHT]. */
     val themeMode: Flow<String>
 
@@ -659,6 +655,11 @@ interface DataStoreManager {
     val lyricsOffsetMs: Flow<Int>
 
     suspend fun setLyricsOffsetMs(offsetMs: Int)
+
+    /** One of [MUSIC_SOURCE_AUTO], [MUSIC_SOURCE_YOUTUBE], [MUSIC_SOURCE_SPOTIFY]. */
+    val primaryMusicSource: Flow<String>
+
+    suspend fun setPrimaryMusicSource(source: String)
 
     val explicitContentEnabled: Flow<String>
 
@@ -771,6 +772,10 @@ interface DataStoreManager {
         const val LYRICS_STYLE_CLASSIC = "CLASSIC"
         const val LYRICS_STYLE_APPLE_MUSIC = "APPLE_MUSIC"
         const val LYRICS_STYLE_PULSE_NEON = "PULSE_NEON"
+
+        const val MUSIC_SOURCE_AUTO = "auto"
+        const val MUSIC_SOURCE_YOUTUBE = "youtube"
+        const val MUSIC_SOURCE_SPOTIFY = "spotify"
 
         const val EQUALIZER_TYPE_BUILT_IN = "BUILT_IN"
         const val EQUALIZER_TYPE_SYSTEM = "SYSTEM"

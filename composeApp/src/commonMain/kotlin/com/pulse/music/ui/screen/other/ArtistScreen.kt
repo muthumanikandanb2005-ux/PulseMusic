@@ -178,6 +178,8 @@ fun ArtistScreen(
     var showSelectionSheet by rememberSaveable { mutableStateOf(false) }
     var showSelectionAddToPlaylist by rememberSaveable { mutableStateOf(false) }
     val errorToast = stringResource(Res.string.error)
+    val popularSuffix = stringResource(Res.string.popular)
+    val videosSuffix = stringResource(Res.string.videos)
 
     LaunchedEffect(channelId) {
         if (channelId != artistScreenState.data.channelId) {
@@ -704,6 +706,8 @@ private fun ArtistSections(
     onTrackMore: (Track) -> Unit,
 ) {
     val errorToast = stringResource(Res.string.error)
+    val popularSuffix = stringResource(Res.string.popular)
+    val videosSuffix = stringResource(Res.string.videos)
     Column {
         // Popular Songs
         AnimatedVisibility(state.data.popularSongs.isNotEmpty()) {
@@ -752,7 +756,7 @@ private fun ArtistSections(
                                     listTracks = arrayListOf(firstQueue),
                                     firstPlayedTrack = firstQueue,
                                     playlistId = "RDAMVM${song.videoId}",
-                                    playlistName = "\"${state.data.title ?: ""}\" ${getStringBlocking(Res.string.popular)}",
+                                    playlistName = "\"${state.data.title ?: ""}\" $popularSuffix",
                                     playlistType = PlaylistType.RADIO,
                                     continuation = null,
                                 ),
@@ -777,11 +781,10 @@ private fun ArtistSections(
         }
 
         // Singles
+        val singlesData = state.data.singles
         AnimatedVisibility(
-            state.data.singles != null &&
-                state.data.singles!!
-                    .results
-                    .isNotEmpty(),
+            singlesData != null &&
+                singlesData.results.isNotEmpty(),
         ) {
             Column {
                 Row(
@@ -805,7 +808,7 @@ private fun ArtistSections(
                                     ),
                                 )
                             } else {
-                                viewModel.makeToast(getStringBlocking(Res.string.error))
+                                viewModel.makeToast(errorToast)
                             }
                         },
                         colors =
@@ -845,11 +848,10 @@ private fun ArtistSections(
         }
 
         // Albums
+        val albumsData = state.data.albums
         AnimatedVisibility(
-            state.data.albums != null &&
-                state.data.albums!!
-                    .results
-                    .isNotEmpty(),
+            albumsData != null &&
+                albumsData.results.isNotEmpty(),
         ) {
             Column {
                 Row(
@@ -873,7 +875,7 @@ private fun ArtistSections(
                                     ),
                                 )
                             } else {
-                                viewModel.makeToast(getStringBlocking(Res.string.error))
+                                viewModel.makeToast(errorToast)
                             }
                         },
                         colors =
@@ -914,12 +916,11 @@ private fun ArtistSections(
 
         // Videos
         val shouldShowVideos by sharedViewModel.getVideo.collectAsStateWithLifecycle()
+        val videoData = state.data.video
         AnimatedVisibility(
             shouldShowVideos &&
-                state.data.video != null &&
-                state.data.video!!
-                    .video
-                    .isNotEmpty(),
+                videoData != null &&
+                videoData.video.isNotEmpty(),
         ) {
             Column {
                 Row(
@@ -942,7 +943,7 @@ private fun ArtistSections(
                                     ),
                                 )
                             } else {
-                                viewModel.makeToast(getStringBlocking(Res.string.error))
+                                viewModel.makeToast(errorToast)
                             }
                         },
                         colors =
@@ -970,7 +971,7 @@ private fun ArtistSections(
                                         listTracks = arrayListOf(firstQueue),
                                         firstPlayedTrack = firstQueue,
                                         playlistId = "RDAMVM${video.videoId}",
-                                        playlistName = (state.data.title ?: "") + getStringBlocking(Res.string.videos),
+                                        playlistName = (state.data.title ?: "") + videosSuffix,
                                         playlistType = PlaylistType.RADIO,
                                         continuation = null,
                                     ),
@@ -1049,11 +1050,10 @@ private fun ArtistSections(
         }
 
         // Related
+        val relatedData = state.data.related
         AnimatedVisibility(
-            state.data.related != null &&
-                state.data.related!!
-                    .results
-                    .isNotEmpty(),
+            relatedData != null &&
+                relatedData.results.isNotEmpty(),
         ) {
             Column {
                 Row(

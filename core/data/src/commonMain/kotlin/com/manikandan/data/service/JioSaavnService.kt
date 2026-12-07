@@ -28,7 +28,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.util.Collections
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -54,10 +53,10 @@ object JioSaavnService {
     }
 
     // Memory caches for stream URLs, Track metadata, normalized languages, and radio stations
-    private val streamUrlCache = Collections.synchronizedMap(HashMap<String, String>())
-    private val trackCache = Collections.synchronizedMap(HashMap<String, Track>())
-    private val trackLanguageCache = Collections.synchronizedMap(HashMap<String, String>())
-    private val stationIdCache = Collections.synchronizedMap(HashMap<String, String>())
+    private val streamUrlCache = createSynchronizedMap<String, String>()
+    private val trackCache = createSynchronizedMap<String, Track>()
+    private val trackLanguageCache = createSynchronizedMap<String, String>()
+    private val stationIdCache = createSynchronizedMap<String, String>()
 
     fun getCachedTrack(videoId: String): Track? {
         val cleanId = videoId.removePrefix("saavn:")
@@ -1123,23 +1122,9 @@ object JioSaavnService {
     private fun decryptDes(encryptedBase64: String): String? {
         return try {
             val encryptedBytes = Base64.decode(encryptedBase64.trim())
-            val cipherClass = Class.forName("javax.crypto.Cipher")
-            val secretKeySpecClass = Class.forName("javax.crypto.spec.SecretKeySpec")
-
-            val keyBytes = "38346591".toByteArray(Charsets.UTF_8)
-            val keySpec = secretKeySpecClass.getConstructor(ByteArray::class.java, String::class.java)
-                .newInstance(keyBytes, "DES")
-
-            val getInstanceMethod = cipherClass.getMethod("getInstance", String::class.java)
-            val cipher = getInstanceMethod.invoke(null, "DES/ECB/PKCS5Padding")
-
-            val initMethod = cipher.javaClass.getMethod("init", Int::class.javaPrimitiveType, Class.forName("java.security.Key"))
-            initMethod.invoke(cipher, 2 /* DECRYPT_MODE */, keySpec)
-
-            val doFinalMethod = cipher.javaClass.getMethod("doFinal", ByteArray::class.java)
-            val decryptedBytes = doFinalMethod.invoke(cipher, encryptedBytes) as ByteArray
-
-            String(decryptedBytes, Charsets.UTF_8).trim()
+            val keyBytes = "38346591".encodeToByteArray()
+            val decryptedBytes = PureKotlinDes.decryptEcbPkcs5(encryptedBytes, keyBytes)
+            decryptedBytes.decodeToString().trim()
         } catch (e: Exception) {
             Logger.e(TAG, "DES decrypt failed: ${e.message}")
             null

@@ -7,16 +7,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import com.manikandan.logger.Logger
-import kotlinx.coroutines.runBlocking
 import multiplatform.network.cmptoast.ToastGravity
 import multiplatform.network.cmptoast.showToast
-import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 import pulsemusic.composeapp.generated.resources.Res
 import pulsemusic.composeapp.generated.resources.no_equalizer
 
 @Composable
 actual fun openEqResult(audioSessionId: Int): OpenEqLauncher {
     val context = LocalContext.current
+    val noEqualizerText = stringResource(Res.string.no_equalizer)
     val resultLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     return object : OpenEqLauncher {
         override fun launch() {
@@ -28,7 +28,7 @@ actual fun openEqResult(audioSessionId: Int): OpenEqLauncher {
             val resolveInfo: List<*> = packageManager.queryIntentActivities(eqIntent, 0)
             Logger.d("EQ", resolveInfo.toString())
             if (resolveInfo.isEmpty()) {
-                showToast(runBlocking { getString(Res.string.no_equalizer) }, ToastGravity.Bottom)
+                showToast(noEqualizerText, ToastGravity.Bottom)
             } else {
                 resultLauncher.launch(eqIntent)
             }
