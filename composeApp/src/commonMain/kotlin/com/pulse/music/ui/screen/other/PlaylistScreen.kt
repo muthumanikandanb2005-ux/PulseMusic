@@ -1045,9 +1045,10 @@ fun PlaylistScreen(
                     } else {
                         item {
                             val density = LocalDensity.current
+                            val fallbackHeight = 96.dp
                             Spacer(
                                 Modifier.height(
-                                    with(density) { searchBarHeightPx.toDp() },
+                                    if (searchBarHeightPx > 0) with(density) { searchBarHeightPx.toDp() } else fallbackHeight,
                                 ),
                             )
                         }
@@ -1186,8 +1187,8 @@ fun PlaylistScreen(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(16.dp)
-                                    .windowInsetsPadding(WindowInsets.statusBars),
+                                    .windowInsetsPadding(WindowInsets.statusBars)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RippleIconButton(
@@ -1198,7 +1199,6 @@ fun PlaylistScreen(
                             SearchBar(
                                 modifier =
                                     Modifier
-                                        .height(50.dp)
                                         .padding(horizontal = 12.dp)
                                         .weight(1f),
                                 colors =
@@ -1206,21 +1206,19 @@ fun PlaylistScreen(
                                         containerColor = Color.Transparent,
                                     ),
                                 inputField = {
-                                    CompositionLocalProvider(LocalTextStyle provides typo().bodySmall) {
-                                        SearchBarDefaults.InputField(
-                                            query = query,
-                                            onQueryChange = { query = it },
-                                            onSearch = { showSearchBar = false },
-                                            expanded = showSearchBar,
-                                            onExpandedChange = { showSearchBar = it },
-                                            placeholder = {
-                                                Text(
-                                                    stringResource(Res.string.search),
-                                                    style = typo().bodyMedium,
-                                                )
-                                            },
-                                        )
-                                    }
+                                    SearchBarDefaults.InputField(
+                                        query = query,
+                                        onQueryChange = { query = it },
+                                        onSearch = { showSearchBar = false },
+                                        expanded = false,
+                                        onExpandedChange = {},
+                                        placeholder = {
+                                            Text(
+                                                stringResource(Res.string.search),
+                                                style = typo().bodyMedium,
+                                            )
+                                        },
+                                    )
                                 },
                                 expanded = false,
                                 onExpandedChange = {},

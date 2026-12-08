@@ -291,19 +291,24 @@ class MpvPlayer private constructor(
             option("cache", "yes")
             option("cache-secs", networkCacheSeconds.toString())
             // Generous demuxer readahead prevents transient network stalls while multitasking.
-            option("demuxer-readahead-secs", if (audioOnly) "15" else "20")
+            option("demuxer-readahead-secs", if (audioOnly) "45" else "60")
             option("demuxer-hysteresis-secs", "1")
 
             // Sized to allow uninterrupted high bitrate audio and video without buffer stalls
-            val demuxerBytes = if (audioOnly) 16 * 1024 * 1024 else 192 * 1024 * 1024
-            val demuxerBackBytes = if (audioOnly) 8 * 1024 * 1024 else 32 * 1024 * 1024
+            val demuxerBytes = if (audioOnly) 48 * 1024 * 1024 else 192 * 1024 * 1024
+            val demuxerBackBytes = if (audioOnly) 12 * 1024 * 1024 else 32 * 1024 * 1024
             option("demuxer-max-bytes", demuxerBytes.toString())
             option("demuxer-max-back-bytes", demuxerBackBytes.toString())
 
-            // Fast reconnect (fail/reconnect fast within 5s instead of stalling 30s)
+            optionalOption(
+                "user-agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+            )
+
+            // Reconnect cleanly on network resets, HTTP errors, and silent socket timeouts (~20s rw_timeout)
             option(
                 "stream-lavf-o",
-                "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
+                "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=5,rw_timeout=20000000",
             )
 
             // ALWAYS pin the video output explicitly, on every branch.
@@ -608,9 +613,18 @@ class MpvPlayer private constructor(
     fun loadFile(
         url: String,
         startPaused: Boolean,
+        startPositionMs: Long = 0L,
     ) {
         if (isReleased) return
         setPropertyString("pause", if (startPaused) "yes" else "no")
+        // Seek natively via mpv's `start` property so network streams open directly at the target offset.
+        val startSpec =
+            if (startPositionMs > 0L) {
+                String.format(Locale.ROOT, "+%.3f", startPositionMs / 1000.0)
+            } else {
+                "none"
+            }
+        setPropertyString("start", startSpec)
         command("loadfile", url, "replace")
     }
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -36,18 +37,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -508,13 +516,44 @@ fun PulseSettingsSearchBar(
     placeholder: String = "Search audio, lyrics, theme, storage...",
 ) {
     val colors = getSettingsThemeColors()
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val boxInteraction = remember { MutableInteractionSource() }
+
+    // Keep TextFieldValue in local state so cursor selection & IME composition stay pinned at
+    // the exact user-placed offset even as SettingScreen dynamically filters sections on each edit.
+    var textFieldValue by remember {
+        mutableStateOf(TextFieldValue(text = query, selection = TextRange(query.length)))
+    }
+    if (query != textFieldValue.text) {
+        textFieldValue =
+            textFieldValue.copy(
+                text = query,
+                selection = TextRange(query.length),
+                composition = null,
+            )
+    }
+
+    val baseFieldStyle =
+        typo().bodyMedium.copy(
+            fontSize = 14.5.sp,
+            lineHeight = 20.sp,
+        )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(colors.searchBackground)
             .border(1.dp, colors.searchBorder, RoundedCornerShape(18.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .clickable(
+                interactionSource = boxInteraction,
+                indication = null,
+            ) {
+                focusRequester.requestFocus()
+                keyboardController?.show()
+            }
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
@@ -528,32 +567,47 @@ fun PulseSettingsSearchBar(
                 modifier = Modifier.size(19.dp),
             )
             Spacer(Modifier.width(12.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = typo().bodyMedium.copy(
-                            fontSize = 14.5.sp,
-                            color = colors.subtitleText,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = colors.titleText,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    cursorBrush = SolidColor(colors.iconTint),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (query.isNotEmpty()) {
+            BasicTextField(
+                value = textFieldValue,
+                onValueChange = { updated ->
+                    textFieldValue = updated
+                    if (updated.text != query) {
+                        onQueryChange(updated.text)
+                    }
+                },
+                singleLine = true,
+                textStyle = baseFieldStyle.copy(
+                    color = colors.titleText,
+                    fontWeight = FontWeight.Medium,
+                ),
+                cursorBrush = SolidColor(colors.iconTint),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focusRequester),
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 24.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (textFieldValue.text.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = baseFieldStyle.copy(
+                                    color = colors.subtitleText,
+                                    fontWeight = FontWeight.Normal,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+            )
+            if (textFieldValue.text.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
                 Icon(
                     imageVector = PulseIcons.Close,
                     contentDescription = "Clear search",
@@ -561,7 +615,10 @@ fun PulseSettingsSearchBar(
                     modifier = Modifier
                         .size(20.dp)
                         .clip(CircleShape)
-                        .clickable { onQueryChange("") },
+                        .clickable {
+                            textFieldValue = TextFieldValue(text = "", selection = TextRange.Zero)
+                            onQueryChange("")
+                        },
                 )
             }
         }

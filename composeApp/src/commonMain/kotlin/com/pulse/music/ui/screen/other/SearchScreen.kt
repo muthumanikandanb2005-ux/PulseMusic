@@ -3,12 +3,8 @@
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +29,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -230,7 +229,10 @@ fun SearchScreen(
     val moodGridState = rememberLazyGridState()
     val resultsState = rememberLazyListState()
     var searchBarHeightPx by remember { mutableIntStateOf(0) }
-    val searchBarHeight = with(LocalDensity.current) { searchBarHeightPx.toDp() }
+    val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val fallbackSearchBarHeight = statusBarTopPadding + if (searchUIType == SearchUIType.SEARCH_RESULTS) 128.dp else 80.dp
+    val measuredSearchBarHeight = with(LocalDensity.current) { searchBarHeightPx.toDp() }
+    val searchBarHeight = if (searchBarHeightPx > 0) measuredSearchBarHeight else fallbackSearchBarHeight
     val isContentAtTop by remember {
         derivedStateOf {
             when (searchUIType) {
@@ -437,7 +439,7 @@ fun SearchScreen(
                             .padding(horizontal = 16.dp)
                             .pixelVerticalOverscroll(),
                         state = suggestionsState,
-                        contentPadding = PaddingValues(top = searchBarHeight + 6.dp, bottom = 16.dp),
+                        contentPadding = PaddingValues(top = searchBarHeight + 6.dp, bottom = 120.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         itemsIndexed(
@@ -580,10 +582,10 @@ fun SearchScreen(
                         LazyColumn(
                             state = historyState,
                             modifier = Modifier.pixelVerticalOverscroll(),
-                            contentPadding = PaddingValues(top = searchBarHeight + 6.dp, bottom = 16.dp),
+                            contentPadding = PaddingValues(top = searchBarHeight + 6.dp, bottom = 120.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            stickyHeader {
+                            item(key = "recent_searches_header") {
                                 Crossfade(
                                     targetState = searchHistory.isNotEmpty(),
                                 ) { hasHistory ->
@@ -592,7 +594,6 @@ fun SearchScreen(
                                             modifier =
                                                 Modifier
                                                     .fillMaxWidth()
-                                                    .background(MaterialTheme.colorScheme.background)
                                                     .padding(vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1075,6 +1076,7 @@ fun SearchScreen(
                                                         title = stringResource(Res.string.no_results_found),
                                                         subtitle = stringResource(Res.string.search_for_songs_artists_albums_playlists_and_more),
                                                         actionLabel = stringResource(Res.string.what_do_you_want_to_listen_to),
+                                                        modifier = Modifier.fillMaxSize().padding(top = searchBarHeight, bottom = 120.dp, start = 24.dp, end = 24.dp),
                                                         onAction = {
                                                             searchText = ""
                                                             isSearchSubmitted = false
@@ -1094,6 +1096,7 @@ fun SearchScreen(
                                             contentColor = MaterialTheme.colorScheme.onErrorContainer,
                                             title = stringResource(Res.string.error_occurred),
                                             actionLabel = stringResource(Res.string.retry),
+                                            modifier = Modifier.fillMaxSize().padding(top = searchBarHeight, bottom = 120.dp, start = 24.dp, end = 24.dp),
                                             onAction = {
                                                 if (searchText.isNotEmpty()) {
                                                     runSearch(searchText, searchScreenState.searchType)
@@ -1110,6 +1113,7 @@ fun SearchScreen(
                                             title = stringResource(Res.string.no_results_found),
                                             subtitle = stringResource(Res.string.search_for_songs_artists_albums_playlists_and_more),
                                             actionLabel = stringResource(Res.string.what_do_you_want_to_listen_to),
+                                            modifier = Modifier.fillMaxSize().padding(top = searchBarHeight, bottom = 120.dp, start = 24.dp, end = 24.dp),
                                             onAction = {
                                                 searchText = ""
                                                 isSearchSubmitted = false
@@ -1125,43 +1129,36 @@ fun SearchScreen(
                 }
             }
         }
-        AnimatedContent(
-            targetState = isContentAtTop,
-            transitionSpec = {
-                fadeIn(tween(300)).togetherWith(fadeOut(tween(300)))
-            },
+        val topBarScrimColor by animateColorAsState(
+            targetValue =
+                if (isContentAtTop) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer.copy(
+                        alpha = if (enableHeaderBlur) 0.72f else 0.95f,
+                    )
+                },
+            animationSpec = tween(250),
+            label = "search_bar_scrim_color",
+        )
+        Column(
             modifier =
                 Modifier
                     .align(Alignment.TopCenter)
-                    .onGloballyPositioned { searchBarHeightPx = it.size.height },
-            label = "search_bar_scrim",
-        ) { atTop ->
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (atTop) {
-                                Modifier.background(Color.Transparent)
-                            } else {
-                                Modifier
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceContainer.copy(
-                                            alpha = if (enableHeaderBlur) 0.72f else 0.95f,
-                                        ),
-                                    ).then(
-                                        if (enableHeaderBlur) {
-                                            Modifier.hazeEffect(hazeState, style = HazeMaterials.ultraThin()) {
-                                                blurEnabled = true
-                                            }
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                            },
-                        ).windowInsetsPadding(WindowInsets.statusBars)
-                        .padding(vertical = 10.dp),
-            ) {
+                    .fillMaxWidth()
+                    .onGloballyPositioned { searchBarHeightPx = it.size.height }
+                    .background(topBarScrimColor)
+                    .then(
+                        if (!isContentAtTop && enableHeaderBlur) {
+                            Modifier.hazeEffect(hazeState, style = HazeMaterials.ultraThin()) {
+                                blurEnabled = true
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ).windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(vertical = 10.dp),
+        ) {
         AnimatedVisibility(visible = selectionState.isActive) {
             SongSelectionTopAppBar(
                 state = selectionState,
@@ -1206,6 +1203,13 @@ fun SearchScreen(
                     expanded = false,
                     onExpandedChange = {},
                     enabled = true,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                            .onFocusChanged {
+                                isFocused = it.isFocused || it.hasFocus
+                            },
                     placeholder = {
                         AnimatedContent(
                             targetState = currentPlaceholderIndex,
@@ -1266,10 +1270,7 @@ fun SearchScreen(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .focusRequester(focusRequester)
-                    .onFocusChanged {
-                        isFocused = it.isFocused
-                    }.padding(horizontal = 16.dp)
+                    .padding(horizontal = 16.dp)
                     .border(
                         width = 1.dp,
                         color =
@@ -1329,7 +1330,6 @@ fun SearchScreen(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -1441,10 +1441,11 @@ private fun PixelSearchStateCard(
     title: String,
     subtitle: String? = null,
     actionLabel: String? = null,
+    modifier: Modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
     onAction: (() -> Unit)? = null,
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        modifier = modifier.verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.Center,
     ) {
         PixelExpressiveSurfaceCard(cornerRadius = 28.dp) {

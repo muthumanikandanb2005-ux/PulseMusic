@@ -1,0 +1,4 @@
+Pulse Music v4.2.12 (Build 132):
+- Fixed mid-song (~3-4 min) playback freezes and early cutoffs on long songs across Android and Desktop (512 KB range chunking, OkHttp keep-alive & retry hardening, premature-EOF & silent-stall recovery, and mpv reconnect/seek reliability).
+- Fixed Search Bar overlay, sticky-header overlap, empty/error card overlap, and playlist search bar clipping across SearchScreen and playlist screens.
+- Fixed Settings search bar cursor placement, vertical baseline alignment, and IME composition stability.

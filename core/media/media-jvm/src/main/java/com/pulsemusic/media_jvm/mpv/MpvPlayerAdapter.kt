@@ -1,6 +1,7 @@
 package com.pulsemusic.media_jvm.mpv
 
 import com.manikandan.common.MERGING_DATA_TYPE
+import com.manikandan.common.PlaybackRecoveryHeuristics
 import com.manikandan.domain.data.player.AudioEffects
 import com.manikandan.domain.data.player.GenericMediaItem
 import com.manikandan.domain.data.player.GenericPlaybackParameters
@@ -253,7 +254,14 @@ class MpvPlayerAdapter(
     // Retry system - mirrors Android CrossfadeExoPlayerAdapter retry logic
     private var retryCount = 0
     private var retryVideoId: String? = null
-    private val maxRetryCount = 2
+    private val maxRetryCount = PlaybackRecoveryHeuristics.MAX_STREAM_ERROR_RETRIES
+    private var prematureRecoveryCount = 0
+    private var prematureRecoveryVideoId: String? = null
+    private var silentStallRecoveryCount = 0
+    private var silentStallVideoId: String? = null
+
+    @Volatile
+    private var lastRecoveryAttemptAtMs = 0L
 
     // Playlist management
     private val playlist = mutableListOf<GenericMediaItem>()
@@ -271,23 +279,76 @@ class MpvPlayerAdapter(
     private var lastPauseTimeMs: Long = 0L
     private var bufferingWatchdogJob: Job? = null
 
+    private fun recoverCurrentTrackAtPosition(
+        trackIndex: Int,
+        videoId: String,
+        resumePosMs: Long,
+        reason: String,
+    ) {
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastRecoveryAttemptAtMs < 1_500L) {
+            Logger.d(TAG, "Skipping overlapping mpv recovery ($reason) for $videoId")
+            return
+        }
+        lastRecoveryAttemptAtMs = nowMs
+        Logger.w(TAG, "Recovering mpv track $videoId at ${resumePosMs}ms: $reason")
+        coroutineScope.launch {
+            if (!internalPlayWhenReady) return@launch
+            try {
+                streamRepository.invalidateFormat(videoId)
+                streamRepository.invalidateFormat("${MERGING_DATA_TYPE.VIDEO}$videoId")
+                precachedPlayers.remove(videoId)?.player?.release()
+                loadAndPlayTrackInternal(
+                    index = trackIndex,
+                    startPositionMs = resumePosMs.coerceAtLeast(0L),
+                    shouldPlay = true,
+                    isRecoveryReload = true,
+                )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Logger.e(TAG, "mpv recovery failed: ${e.message}", e)
+            }
+        }
+    }
+
     private fun startBufferingWatchdog(player: MpvPlayer) {
         if (bufferingWatchdogJob?.isActive == true) return
         bufferingWatchdogJob = coroutineScope.launch {
-            delay(4_000L)
-            if (isActive && player == currentPlayer && internalPlayWhenReady) {
+            var prevBufferedPos = cachedBufferedPosition
+            var attempts = 0
+            while (attempts < 3) {
+                delay(if (attempts == 0) 6_000L else 5_000L)
+                if (!isActive || player != currentPlayer || !internalPlayWhenReady || !cachedIsLoading || internalState == InternalState.ENDED) {
+                    return@launch
+                }
+                val curBuffered = cachedBufferedPosition
+                if (curBuffered > prevBufferedPos + 2_000L && attempts < 2) {
+                    Logger.d(TAG, "mpv buffering watchdog: extending grace (+${curBuffered - prevBufferedPos}ms)")
+                    prevBufferedPos = curBuffered
+                    attempts++
+                } else {
+                    break
+                }
+            }
+            if (isActive && player == currentPlayer && internalPlayWhenReady && cachedIsLoading && internalState != InternalState.ENDED) {
                 val currentVideoId = playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId
                 if (currentVideoId != null) {
-                    Logger.w(TAG, "Buffering watchdog: MPV playback stalled for > 4s, recovering track $currentVideoId at $cachedPosition ms")
-                    try {
-                        streamRepository.invalidateFormat(currentVideoId)
-                        streamRepository.invalidateFormat("${com.manikandan.common.MERGING_DATA_TYPE.VIDEO}$currentVideoId")
-                        precachedPlayers.remove(currentVideoId)?.player?.release()
-                        loadAndPlayTrackInternal(localCurrentMediaItemIndex, cachedPosition.coerceAtLeast(0L), shouldPlay = true)
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        Logger.e(TAG, "Buffering watchdog recovery failed: ${e.message}", e)
+                    if (retryVideoId != currentVideoId) {
+                        retryVideoId = currentVideoId
+                        retryCount = 0
                     }
+                    if (retryCount >= maxRetryCount) {
+                        Logger.e(TAG, "mpv buffering watchdog: max retries ($maxRetryCount) exhausted for $currentVideoId")
+                        return@launch
+                    }
+                    retryCount++
+                    val safePos = maxOf(cachedPosition, player.time).coerceAtLeast(0L)
+                    recoverCurrentTrackAtPosition(
+                        trackIndex = localCurrentMediaItemIndex,
+                        videoId = currentVideoId,
+                        resumePosMs = safePos,
+                        reason = "buffering watchdog stall ($retryCount/$maxRetryCount)",
+                    )
                 }
             }
         }
@@ -1424,11 +1485,21 @@ class MpvPlayerAdapter(
         index: Int,
         startPositionMs: Long,
         shouldPlay: Boolean,
+        isRecoveryReload: Boolean = false,
     ) {
         if (index !in playlist.indices) return
 
         val mediaItem = playlist[index]
         val videoId = mediaItem.mediaId
+
+        if (!isRecoveryReload || retryVideoId != videoId) {
+            retryCount = 0
+            retryVideoId = videoId
+            prematureRecoveryCount = 0
+            prematureRecoveryVideoId = videoId
+            silentStallRecoveryCount = 0
+            silentStallVideoId = videoId
+        }
 
         lastPauseTimeMs = 0L
         cancelBufferingWatchdog()
@@ -1502,6 +1573,12 @@ class MpvPlayerAdapter(
                     if (cachedPrecache != null) {
                         // The precached handle already has the file loaded and held paused;
                         // unpausing is all that is needed (VLC needed an explicit play() here too).
+                        if (startPositionMs > 0) {
+                            player.seekTo(startPositionMs)
+                            cachedPosition = startPositionMs
+                        } else {
+                            cachedPosition = 0L
+                        }
                         if (shouldPlay) {
                             player.play()
                         }
@@ -1509,20 +1586,17 @@ class MpvPlayerAdapter(
                     } else {
                         val source = resolvedSource
                         if (source != null) {
-                            player.loadFile(buildPlaybackUrl(source), startPaused = !shouldPlay)
+                            player.loadFile(
+                                url = buildPlaybackUrl(source),
+                                startPaused = !shouldPlay,
+                                startPositionMs = startPositionMs,
+                            )
+                            cachedPosition = startPositionMs.coerceAtLeast(0L)
                         } else {
                             Logger.e(TAG, "resolvedSource is null — should not happen")
                             transitionToState(InternalState.ERROR)
                             return@launch
                         }
-                    }
-
-                    if (startPositionMs > 0) {
-                        delay(100)
-                        player.seekTo(startPositionMs)
-                        cachedPosition = startPositionMs
-                    } else {
-                        cachedPosition = 0L
                     }
 
                     // Always transition to READY first so UI receives
@@ -1615,6 +1689,30 @@ class MpvPlayerAdapter(
                             Logger.d(TAG, "Ignoring finished() during crossfade (old player ended)")
                             return@launch
                         }
+                        val currentVideoId = playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId
+                        val endedPosMs = maxOf(cachedPosition, player.time).coerceAtLeast(0L)
+                        val expectedDurMs = maxOf(cachedDuration, player.length).coerceAtLeast(0L)
+                        val canRecoverPremature =
+                            currentVideoId != null &&
+                                PlaybackRecoveryHeuristics.isPrematureTrackEnd(
+                                    positionMs = endedPosMs,
+                                    expectedDurationMs = expectedDurMs,
+                                    isCrossfading = isCrossfading,
+                                    playWhenReady = internalPlayWhenReady,
+                                ) &&
+                                (prematureRecoveryVideoId != currentVideoId ||
+                                    prematureRecoveryCount < PlaybackRecoveryHeuristics.MAX_PREMATURE_END_RECOVERIES)
+                        if (canRecoverPremature) {
+                            prematureRecoveryVideoId = currentVideoId
+                            prematureRecoveryCount++
+                            recoverCurrentTrackAtPosition(
+                                trackIndex = localCurrentMediaItemIndex,
+                                videoId = currentVideoId,
+                                resumePosMs = endedPosMs,
+                                reason = "premature mpv EOF at ${endedPosMs}ms / ${expectedDurMs}ms ($prematureRecoveryCount/${PlaybackRecoveryHeuristics.MAX_PREMATURE_END_RECOVERIES})",
+                            )
+                            return@launch
+                        }
                         transitionToState(InternalState.ENDED)
                         handleTrackEndInternal()
                     }
@@ -1645,20 +1743,15 @@ class MpvPlayerAdapter(
                             }
                             if (retryCount < maxRetryCount) {
                                 retryCount++
-                                Logger.w(TAG, "Retrying playback (attempt $retryCount/$maxRetryCount) for $currentVideoId")
-                                try {
-                                    // Invalidate cached format so fresh URL is fetched
-                                    streamRepository.invalidateFormat(currentVideoId)
-                                    streamRepository.invalidateFormat("${MERGING_DATA_TYPE.VIDEO}$currentVideoId")
-                                    // Evict stale precache
-                                    precachedPlayers.remove(currentVideoId)?.player?.release()
-                                    // Reload the track
-                                    loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0L, shouldPlay = true)
-                                    return@launch
-                                } catch (e: Exception) {
-                                    if (e is CancellationException) throw e
-                                    Logger.e(TAG, "Retry failed: ${e.message}", e)
-                                }
+                                val resumePosMs = maxOf(cachedPosition, player.time).coerceAtLeast(0L)
+                                Logger.w(TAG, "Retrying playback (attempt $retryCount/$maxRetryCount) for $currentVideoId at ${resumePosMs}ms")
+                                recoverCurrentTrackAtPosition(
+                                    trackIndex = localCurrentMediaItemIndex,
+                                    videoId = currentVideoId,
+                                    resumePosMs = resumePosMs,
+                                    reason = "mpv playback error ($retryCount/$maxRetryCount)",
+                                )
+                                return@launch
                             }
                             Logger.e(TAG, "Max retries ($maxRetryCount) exhausted for $currentVideoId")
                         }
@@ -2717,11 +2810,54 @@ class MpvPlayerAdapter(
 
         positionUpdateJob =
             coroutineScope.launch {
+                var lastObservedPosMs = -1L
+                var lastProgressAtMs = System.currentTimeMillis()
+                var lastObservedPlayer: MpvPlayer? = null
                 while (isActive && currentPlayer != null) {
                     try {
                         if (internalState == InternalState.PLAYING ||
                             internalState == InternalState.READY
                         ) {
+                            val activePlayer = currentPlayer
+                            val nowMs = System.currentTimeMillis()
+                            val currentPos = if (isCrossfading) (secondaryPlayer?.time ?: 0L) else (activePlayer?.time ?: cachedPosition)
+                            val currentDur = if (isCrossfading) (secondaryPlayer?.length ?: 0L) else (activePlayer?.length ?: cachedDuration)
+
+                            val activelyPlaying =
+                                internalState == InternalState.PLAYING &&
+                                    internalPlayWhenReady &&
+                                    !isCrossfading &&
+                                    activePlayer != null
+                            if (!activelyPlaying || lastObservedPlayer !== activePlayer || currentPos != lastObservedPosMs) {
+                                lastObservedPlayer = activePlayer
+                                lastObservedPosMs = currentPos
+                                lastProgressAtMs = nowMs
+                            } else if (PlaybackRecoveryHeuristics.isPositionStalledSilently(
+                                    positionMs = currentPos,
+                                    durationMs = currentDur,
+                                    stalledDurationMs = nowMs - lastProgressAtMs,
+                                    isPlayingIntended = true,
+                                    isCrossfading = isCrossfading,
+                                )
+                            ) {
+                                val currentVideoId = playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId
+                                val canRecover =
+                                    currentVideoId != null &&
+                                        (silentStallVideoId != currentVideoId ||
+                                            silentStallRecoveryCount < PlaybackRecoveryHeuristics.MAX_STREAM_ERROR_RETRIES)
+                                if (canRecover) {
+                                    silentStallVideoId = currentVideoId
+                                    silentStallRecoveryCount++
+                                    lastProgressAtMs = nowMs
+                                    recoverCurrentTrackAtPosition(
+                                        trackIndex = localCurrentMediaItemIndex,
+                                        videoId = currentVideoId,
+                                        resumePosMs = currentPos,
+                                        reason = "silent mpv freeze at ${currentPos}ms ($silentStallRecoveryCount/${PlaybackRecoveryHeuristics.MAX_STREAM_ERROR_RETRIES})",
+                                    )
+                                }
+                            }
+
                             // During crossfade, show the incoming track's timeline exclusively
                             if (isCrossfading) {
                                 val nextPlayer = secondaryPlayer

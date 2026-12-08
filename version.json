@@ -1,64 +1,64 @@
 {
-  "version": "4.2.11",
-  "versionCode": 131,
-  "downloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Universal.apk",
-  "download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Universal.apk",
-  "mirrorDownloadUrl": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.11/PulseMusic-Universal.apk",
-  "mirror_download_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.11/PulseMusic-Universal.apk",
-  "url": "https://api.github.com/repos/muthumanikandanb2005-ux/PulseMusic/releases/tags/v4.2.11",
-  "mirror_url": "https://api.github.com/repos/muthumanikandanb2005-ux/Pulse-Music/releases/tags/v4.2.11",
-  "html_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/tag/v4.2.11",
-  "mirror_html_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/tag/v4.2.11",
-  "tag_name": "v4.2.11",
-  "name": "Pulse Music v4.2.11 - Chocolate Truffle Pure White & AMOLED UI, BoardUI Home & Settings, Studio EQ",
+  "version": "4.2.12",
+  "versionCode": 132,
+  "downloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Universal.apk",
+  "download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Universal.apk",
+  "mirrorDownloadUrl": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.12/PulseMusic-Universal.apk",
+  "mirror_download_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.12/PulseMusic-Universal.apk",
+  "url": "https://api.github.com/repos/muthumanikandanb2005-ux/PulseMusic/releases/tags/v4.2.12",
+  "mirror_url": "https://api.github.com/repos/muthumanikandanb2005-ux/Pulse-Music/releases/tags/v4.2.12",
+  "html_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/tag/v4.2.12",
+  "mirror_html_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/tag/v4.2.12",
+  "tag_name": "v4.2.12",
+  "name": "Pulse Music v4.2.12 - Continuous Long-Track Playback Recovery, Search Bar Overlay & Settings Cursor Fixes",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-12-07T11:56:08Z",
-  "body": "# Pulse Music v4.2.11 - Chocolate Truffle Pure White & AMOLED UI, BoardUI Home & Settings, Studio EQ\n\nOfficial multi-platform release and global OTA update for **Android**, **Desktop (Windows)**, **Orion Store**, **F-Droid**, **Obtainium**, and **Web**.\n\n---\n\n### Chocolate Truffle Palette, Pure White Light & True AMOLED Dark\n- **Pure White & True Black Surfaces**: Updated Light mode to 100% Pure White (`#FFFFFF`) and Dark mode to True AMOLED Black (`#000000`) paired with Chocolate Truffle caramel/cocoa accents (`#713600`, `#C05800`, `#FDFBD4`, `#38240D`).\n- **Clean Accent & Surface Language**: Removed the Pearl Lavender theme completely along with pink accents and decorative status dots across the app.\n\n### BoardUI Home, 3-Line Navigation Drawer & Player Polish\n- **Home Header & Quick Picks Ordering**: Replaced the legacy top mood chips across both the Home screen header and 3-line navigation drawer (`HomeMenuDrawerContent`), and promoted **Quick Picks** directly below the greeting hero before **Last Played on Spotify**.\n- **Live Top Artists & Player Responsiveness**: Connected Top Artists to live Spotify and YouTube Music feeds, restored visible lyrics backdrop blur, and tuned player touch response and smoothness.\n\n### Overhauled BoardUI Settings, Studio EQ & Default High Performance\n- **Studio EQ & Parametric 10-Band UI**: Renamed EQ & Audio entries (`Studio EQ & Spatial Audio`, `Parametric 10-Band EQ`, `Device Hardware DSP`, `Spatial 8D & Cinematic Audio`), refreshed all 22 presets, and added a smooth gradient Bezier EQ curve with interactive `31Hz-16kHz` band bars and a `+/-12 dB` Fine-Tune Band Scrubber.\n- **Spatial Audio & Discovery Mix**: Upgraded Cinematic Audio, Dolby Atmos, Delay, and Reverb sections to theme-aware BoardUI cards, and styled `DiscoveryMixSlider` in Chocolate Truffle tones.\n- **High Performance Mode Default ON**: Enabled High Performance Mode by default across Android and Desktop for silky 120fps scrolling.\n",
+  "published_at": "2026-12-08T14:18:39Z",
+  "body": "# Pulse Music v4.2.12 - Continuous Long-Track Playback Recovery, Search Bar Overlay & Settings Cursor Fixes\n\nOfficial multi-platform release and global OTA update for **Android**, **Desktop (Windows)**, **Orion Store**, **F-Droid**, **Obtainium**, and **Web**.\n\n---\n\n### Continuous Long-Track Streaming & Playback Recovery (Android & Desktop)\n- **Chunked YouTube Transport & Keep-Alive**: Splits `googlevideo.com` media streams into bounded 512 KB HTTP Range chunks with 15s HTTP/2 ping intervals, a 60s connection pool, extended load retries (including URL refresh on `403`/`410`/`429`), and truncated cache self-healing so 5+ minute tracks no longer stall or stop after 3-4 minutes.\n- **Premature EOF & Silent-Freeze Watchdogs**: Automatically detects early stream termination and silent position freezes on both ExoPlayer (`CrossfadeExoPlayerAdapter`) and Desktop libmpv (`MpvPlayerAdapter`), re-resolves a fresh stream URL, and resumes seamlessly at the exact timestamp.\n- **Desktop libmpv Resiliency**: Added `reconnect_on_network_error=1`, `reconnect_on_http_error=4xx,5xx`, `rw_timeout=20000000`, larger audio demuxer readahead (`45s` / `48 MB`), and native `start` seeking in `MpvPlayer.loadFile`.\n\n### Search Bar Overlay & Layout Fixes\n- **Main Search Screen (`SearchScreen`)**: Eliminated duplicate overlapping search bar scrim transitions (`AnimatedContent`), moved focus directly onto `SearchBarDefaults.InputField`, unpinned the trapped Search History sticky header, added status-bar fallback height, and padded empty/error cards clear of the search bar and filter chips.\n- **Playlist Search Bars**: Removed clipped sub-56dp fixed heights in `PlaylistScreen`, `LocalPlaylistScreen`, and `LibraryDynamicPlaylistScreen`.\n\n### Settings Search Bar Cursor Fix\n- **Stable Cursor & Baseline Alignment**: Updated `PulseSettingsSearchBar` to preserve cursor `TextRange` and IME composition across dynamic section filtering via `TextFieldValue`, unified input/placeholder typography (`14.5sp` / `20sp`), and centered text cleanly in `decorationBox`.\n",
   "changelog": [
-    "Chocolate Truffle Palette + Pure White Light (#FFFFFF) & AMOLED Dark (#000000): Removed Pearl Lavender theme, pink accents, and decorative status dots",
-    "BoardUI Home & 3-Line Menu Drawer: Removed mood filter chips from Home & drawer and promoted Quick Picks above Last Played on Spotify",
-    "Player & Lyrics Polish: Restored visible lyrics backdrop blur, smoother player touch response, and live Spotify + YouTube Music Top Artists",
-    "Studio EQ, Cinematic Audio & High Performance Default ON: Upgraded 10-band Bezier EQ & spatial audio UI, Chocolate Truffle Discovery Mix, and enabled High Performance Mode by default"
+    "Continuous Long-Track Streaming: Fixed mid-song (~3-4 min) playback freezes & early cutoffs via 512 KB range chunking, OkHttp keep-alive & retry hardening, premature-EOF recovery, and silent-stall watchdogs",
+    "Desktop libmpv Resiliency: Added network/HTTP reconnect flags, 20s rw_timeout, larger demuxer readahead, and native start-offset seeking on recovery",
+    "Search Bar Overlay Fixes: Removed duplicate scrim transitions, fixed Search History sticky overlap & state card clearance in SearchScreen, and fixed playlist search bar clipping",
+    "Settings Search Cursor Fix: Fixed cursor placement, baseline alignment, and IME composition stability in PulseSettingsSearchBar"
   ],
   "assets": [
     {
       "name": "PulseMusic-Universal.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Universal.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Universal.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 58298406
+      "size": 58306470
     },
     {
       "name": "PulseMusic-arm64-v8a.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-arm64-v8a.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-arm64-v8a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 30429297
+      "size": 30437350
     },
     {
       "name": "PulseMusic-armeabi-v7a.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-armeabi-v7a.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-armeabi-v7a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 30393428
+      "size": 30401485
     },
     {
       "name": "PulseMusic-x86_64.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-x86_64.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-x86_64.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 31894772
+      "size": 31902833
     },
     {
       "name": "PulseMusic-Windows-x64-Setup.exe",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Windows-x64-Setup.exe",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Windows-x64-Setup.exe",
       "content_type": "application/vnd.microsoft.portable-executable",
-      "size": 216796464
+      "size": 216810512
     },
     {
       "name": "PulseMusic-Windows-x64-Setup.zip",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Windows-x64-Setup.zip",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Windows-x64-Setup.zip",
       "content_type": "application/zip",
-      "size": 216345614
+      "size": 216359736
     }
   ],
-  "windowsDownloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Windows-x64-Setup.exe",
-  "windows_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.11/PulseMusic-Windows-x64-Setup.exe"
+  "windowsDownloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Windows-x64-Setup.exe",
+  "windows_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Windows-x64-Setup.exe"
 }

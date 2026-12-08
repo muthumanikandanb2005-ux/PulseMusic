@@ -1631,8 +1631,8 @@ fun LocalPlaylistScreen(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(16.dp)
-                            .windowInsetsPadding(WindowInsets.statusBars),
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RippleIconButton(
@@ -1643,7 +1643,6 @@ fun LocalPlaylistScreen(
                     SearchBar(
                         modifier =
                             Modifier
-                                .height(50.dp)
                                 .padding(horizontal = 12.dp)
                                 .weight(1f),
                         colors =
@@ -1651,21 +1650,19 @@ fun LocalPlaylistScreen(
                                 containerColor = Color.Transparent,
                             ),
                         inputField = {
-                            CompositionLocalProvider(LocalTextStyle provides typo().bodySmall) {
-                                SearchBarDefaults.InputField(
-                                    query = searchQuery,
-                                    onQueryChange = { viewModel.setSearchQuery(it) },
-                                    onSearch = {},
-                                    expanded = showSearchBar,
-                                    onExpandedChange = { showSearchBar = it },
-                                    placeholder = {
-                                        Text(
-                                            stringResource(Res.string.search),
-                                            style = typo().bodyMedium,
-                                        )
-                                    },
-                                )
-                            }
+                            SearchBarDefaults.InputField(
+                                query = searchQuery,
+                                onQueryChange = { viewModel.setSearchQuery(it) },
+                                onSearch = {},
+                                expanded = false,
+                                onExpandedChange = {},
+                                placeholder = {
+                                    Text(
+                                        stringResource(Res.string.search),
+                                        style = typo().bodyMedium,
+                                    )
+                                },
+                            )
                         },
                         expanded = false,
                         onExpandedChange = {},

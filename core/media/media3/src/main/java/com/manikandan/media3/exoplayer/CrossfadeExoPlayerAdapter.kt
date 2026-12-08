@@ -23,6 +23,8 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
+import com.manikandan.common.MERGING_DATA_TYPE
+import com.manikandan.common.PlaybackRecoveryHeuristics
 import com.manikandan.domain.data.player.AudioEffects
 import com.manikandan.domain.data.player.GenericCastState
 import com.manikandan.domain.data.player.GenericMediaItem
@@ -84,6 +86,7 @@ internal class CrossfadeExoPlayerAdapter(
     private val mediaSourceFactory: MergingMediaSourceFactory,
     private val audioAttributes: AudioAttributes,
     private val streamRepository: StreamRepository,
+    private val onInvalidateMediaCache: (String) -> Unit = {},
 ) : MediaPlayerInterface {
     // ========== Internal State Enum (same as GstreamerPlayerAdapter) ==========
 
@@ -423,17 +426,53 @@ internal class CrossfadeExoPlayerAdapter(
     @Volatile
     private var crossfadeFromIndex = -1
 
-    // ========== Retry on Source Error ==========
+    // ========== Retry on Source Error / Mid-Stream Recovery ==========
     // Track retry attempts per media item to avoid infinite retry loops
     private var retryCount = 0
     private var retryVideoId: String? = null
-    private val maxRetryCount = 2
+    private val maxRetryCount = PlaybackRecoveryHeuristics.MAX_STREAM_ERROR_RETRIES
+
+    private var prematureRecoveryCount = 0
+    private var prematureRecoveryVideoId: String? = null
+    private var silentStallRecoveryCount = 0
+    private var silentStallVideoId: String? = null
+
+    @Volatile
+    private var lastRecoveryAttemptAtElapsedMs = 0L
 
     // ========== Pause Stale Detection & Buffering Watchdog ==========
     @Volatile
     private var lastPauseTimeMs: Long = 0L
     private var bufferingWatchdogJob: Job? = null
     private var resumeRecoveryJob: Job? = null
+
+    private suspend fun recoverCurrentTrackAtPosition(
+        trackIndex: Int,
+        videoId: String,
+        resumePosMs: Long,
+        purgeMediaCache: Boolean,
+        reason: String,
+    ) {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (nowElapsed - lastRecoveryAttemptAtElapsedMs < 1_500L) {
+            Logger.d(TAG, "Skipping overlapping recovery ($reason) for $videoId")
+            return
+        }
+        lastRecoveryAttemptAtElapsedMs = nowElapsed
+        Logger.w(TAG, "Recovering track $videoId at ${resumePosMs}ms: $reason")
+        streamRepository.invalidateFormat(videoId)
+        streamRepository.invalidateFormat("${MERGING_DATA_TYPE.VIDEO}$videoId")
+        if (purgeMediaCache) {
+            onInvalidateMediaCache(videoId)
+        }
+        precachedPlayers.remove(videoId)?.player?.release()
+        loadAndPlayTrackInternal(
+            index = trackIndex,
+            startPositionMs = resumePosMs.coerceAtLeast(0L),
+            shouldPlay = true,
+            isRecoveryReload = true,
+        )
+    }
 
     private fun startResumeRecoveryWatchdog(
         player: ExoPlayer,
@@ -453,11 +492,13 @@ internal class CrossfadeExoPlayerAdapter(
                 val currentVideoId = playlist.getOrNull(expectedTrackIndex)?.mediaId
                 if (currentVideoId != null) {
                     val safePos = maxOf(resumePosMs, cachedPosition, runCatching { player.currentPosition }.getOrDefault(0L)).coerceAtLeast(0L)
-                    Logger.w(TAG, "Resume watchdog: track $currentVideoId still not playing after 3.5s (state=${player.playbackState}), reloading at ${safePos}ms")
-                    streamRepository.invalidateFormat(currentVideoId)
-                    streamRepository.invalidateFormat("${com.manikandan.common.MERGING_DATA_TYPE.VIDEO}$currentVideoId")
-                    precachedPlayers.remove(currentVideoId)?.player?.release()
-                    loadAndPlayTrackInternal(expectedTrackIndex, safePos, shouldPlay = true)
+                    recoverCurrentTrackAtPosition(
+                        trackIndex = expectedTrackIndex,
+                        videoId = currentVideoId,
+                        resumePosMs = safePos,
+                        purgeMediaCache = false,
+                        reason = "Resume watchdog (state=${player.playbackState})",
+                    )
                 }
             }
         }
@@ -471,14 +512,15 @@ internal class CrossfadeExoPlayerAdapter(
     private fun startBufferingWatchdog(player: ExoPlayer) {
         if (bufferingWatchdogJob?.isActive == true) return
         bufferingWatchdogJob = coroutineScope.launch {
-            var prevBufferedPos = player.bufferedPosition
+            var prevBufferedPos = runCatching { player.bufferedPosition }.getOrDefault(0L)
             var attempts = 0
             while (attempts < 3) {
-                delay(if (attempts == 0) 14_000L else 6_000L)
+                delay(if (attempts == 0) 10_000L else 5_000L)
                 if (!isActive || player != currentPlayer || !internalPlayWhenReady || pausedByTransientFocus) return@launch
-                if (player.playbackState != Player.STATE_BUFFERING && player.isPlaying) return@launch
-                val curBuffered = player.bufferedPosition
-                if (curBuffered > prevBufferedPos + 500L && attempts < 2) {
+                if (player.isPlaying || player.playbackState == Player.STATE_ENDED) return@launch
+                val curBuffered = runCatching { player.bufferedPosition }.getOrDefault(0L)
+                // Only extend grace if the buffer genuinely advances by >= 2s of audio
+                if (curBuffered > prevBufferedPos + 2_000L && attempts < 2) {
                     Logger.d(TAG, "Buffering watchdog: extending grace (+${curBuffered - prevBufferedPos}ms)")
                     prevBufferedPos = curBuffered
                     attempts++
@@ -486,18 +528,35 @@ internal class CrossfadeExoPlayerAdapter(
                     break
                 }
             }
-            if (isActive && player == currentPlayer && internalPlayWhenReady && !pausedByTransientFocus &&
-                player.playbackState == Player.STATE_BUFFERING && !player.isPlaying
-            ) {
+            val stillStalled =
+                isActive &&
+                    player == currentPlayer &&
+                    internalPlayWhenReady &&
+                    !pausedByTransientFocus &&
+                    !player.isPlaying &&
+                    player.playbackState != Player.STATE_ENDED &&
+                    (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_IDLE)
+            if (stillStalled) {
                 val currentVideoId = playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId
                 if (currentVideoId != null) {
+                    if (retryVideoId != currentVideoId) {
+                        retryVideoId = currentVideoId
+                        retryCount = 0
+                    }
+                    if (retryCount >= maxRetryCount) {
+                        Logger.e(TAG, "Buffering watchdog: max retries ($maxRetryCount) exhausted for $currentVideoId")
+                        return@launch
+                    }
+                    retryCount++
                     val safePos = maxOf(cachedPosition, runCatching { player.currentPosition }.getOrDefault(0L)).coerceAtLeast(0L)
-                    Logger.w(TAG, "Buffering watchdog: Playback stalled, recovering track $currentVideoId at $safePos ms")
                     try {
-                        streamRepository.invalidateFormat(currentVideoId)
-                        streamRepository.invalidateFormat("${com.manikandan.common.MERGING_DATA_TYPE.VIDEO}$currentVideoId")
-                        precachedPlayers.remove(currentVideoId)?.player?.release()
-                        loadAndPlayTrackInternal(localCurrentMediaItemIndex, safePos, shouldPlay = true)
+                        recoverCurrentTrackAtPosition(
+                            trackIndex = localCurrentMediaItemIndex,
+                            videoId = currentVideoId,
+                            resumePosMs = safePos,
+                            purgeMediaCache = true,
+                            reason = "Buffering watchdog stall ($retryCount/$maxRetryCount)",
+                        )
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
                         Logger.e(TAG, "Buffering watchdog recovery failed: ${e.message}", e)
@@ -721,8 +780,8 @@ internal class CrossfadeExoPlayerAdapter(
                     DefaultLoadControl
                         .Builder()
                         .setBufferDurationsMs(
-                            45_000,
-                            120_000,
+                            30_000,
+                            90_000,
                             1_500,
                             2_500,
                         )
@@ -1850,6 +1909,7 @@ internal class CrossfadeExoPlayerAdapter(
         index: Int,
         startPositionMs: Long,
         shouldPlay: Boolean,
+        isRecoveryReload: Boolean = false,
     ) {
         if (index !in playlist.indices) return
 
@@ -1885,8 +1945,16 @@ internal class CrossfadeExoPlayerAdapter(
                         )
                     }
 
-                    // Reset retry count on new track load
-                    retryCount = 0
+                    // Reset recovery counters only on a fresh track load (or different video),
+                    // preserving retry counts during mid-stream recovery reloads.
+                    if (!isRecoveryReload || retryVideoId != videoId) {
+                        retryCount = 0
+                        retryVideoId = videoId
+                        prematureRecoveryCount = 0
+                        prematureRecoveryVideoId = videoId
+                        silentStallRecoveryCount = 0
+                        silentStallVideoId = videoId
+                    }
 
                     // Use precached player if available
                     val cachedPlayerEntry = precachedPlayers.remove(videoId)
@@ -2047,7 +2115,41 @@ internal class CrossfadeExoPlayerAdapter(
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     when (playbackState) {
                         Player.STATE_ENDED -> {
-                            Logger.d(TAG, "End of stream reached")
+                            val currentVideoId = playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId
+                            val endedPosMs =
+                                maxOf(cachedPosition, runCatching { player.currentPosition }.getOrDefault(0L))
+                                    .coerceAtLeast(0L)
+                            val expectedDurMs =
+                                maxOf(cachedDuration, runCatching { player.duration }.getOrDefault(0L).coerceAtLeast(0L))
+                            val isPrematureEnd =
+                                PlaybackRecoveryHeuristics.isPrematureTrackEnd(
+                                    positionMs = endedPosMs,
+                                    expectedDurationMs = expectedDurMs,
+                                    isCrossfading = isCrossfading,
+                                    playWhenReady = internalPlayWhenReady,
+                                )
+                            val canRecoverPremature =
+                                isPrematureEnd &&
+                                    currentVideoId != null &&
+                                    (prematureRecoveryVideoId != currentVideoId ||
+                                        prematureRecoveryCount < PlaybackRecoveryHeuristics.MAX_PREMATURE_END_RECOVERIES)
+                            if (canRecoverPremature) {
+                                prematureRecoveryVideoId = currentVideoId
+                                prematureRecoveryCount++
+                                forwardingPlayer.suppressPlaybackEnded = true
+                                transitionToState(InternalState.PREPARING)
+                                coroutineScope.launch {
+                                    recoverCurrentTrackAtPosition(
+                                        trackIndex = localCurrentMediaItemIndex,
+                                        videoId = currentVideoId,
+                                        resumePosMs = endedPosMs,
+                                        purgeMediaCache = true,
+                                        reason = "premature STATE_ENDED at ${endedPosMs}ms / ${expectedDurMs}ms ($prematureRecoveryCount/${PlaybackRecoveryHeuristics.MAX_PREMATURE_END_RECOVERIES})",
+                                    )
+                                }
+                                return
+                            }
+                            Logger.d(TAG, "End of stream reached (pos=${endedPosMs}ms, dur=${expectedDurMs}ms)")
                             if (hasNextMediaItem()) {
                                 forwardingPlayer.suppressPlaybackEnded = true
                                 transitionToState(InternalState.PREPARING)
@@ -2159,16 +2261,20 @@ internal class CrossfadeExoPlayerAdapter(
                             Logger.w(TAG, "Retryable source error (attempt $retryCount/$maxRetryCount) for $currentVideoId: ${error.errorCodeName}")
                             // Snapshot the current position so the retry resumes where playback
                             // failed instead of restarting the track from the beginning.
-                            val resumePositionMs = cachedPosition.coerceAtLeast(0L)
+                            val resumePositionMs =
+                                maxOf(cachedPosition, runCatching { player.currentPosition }.getOrDefault(0L))
+                                    .coerceAtLeast(0L)
                             coroutineScope.launch {
                                 try {
-                                    // Invalidate cached format so ResolvingDataSource fetches a fresh URL
-                                    streamRepository.invalidateFormat(currentVideoId)
-                                    streamRepository.invalidateFormat("${com.manikandan.common.MERGING_DATA_TYPE.VIDEO}$currentVideoId")
-                                    // Evict from precache (it may hold a stale player)
-                                    precachedPlayers.remove(currentVideoId)?.player?.release()
-                                    // Reload the track at the saved position
-                                    loadAndPlayTrackInternal(localCurrentMediaItemIndex, resumePositionMs, shouldPlay = true)
+                                    recoverCurrentTrackAtPosition(
+                                        trackIndex = localCurrentMediaItemIndex,
+                                        videoId = currentVideoId,
+                                        resumePosMs = resumePositionMs,
+                                        purgeMediaCache = error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
+                                            error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+                                            error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                                        reason = "source error ${error.errorCodeName}",
+                                    )
                                 } catch (e: Exception) {
                                     if (e is CancellationException) throw e
                                     Logger.e(TAG, "Retry failed: ${e.message}", e)
@@ -3250,6 +3356,9 @@ internal class CrossfadeExoPlayerAdapter(
 
         positionUpdateJob =
             coroutineScope.launch {
+                var lastObservedPosMs = -1L
+                var lastProgressAtElapsedMs = SystemClock.elapsedRealtime()
+                var lastObservedPlayer: ExoPlayer? = null
                 while (isActive && currentPlayer != null) {
                     var pollDelayMs = if (internalState == InternalState.PLAYING) 33L else 120L
                     try {
@@ -3264,12 +3373,50 @@ internal class CrossfadeExoPlayerAdapter(
                                 val dur = timelinePlayer.duration
                                 val buf = timelinePlayer.bufferedPosition
 
+                                val nowElapsed = SystemClock.elapsedRealtime()
                                 if (pos >= 0) {
                                     cachedPosition = pos
-                                    cachedPositionAtElapsedMs = SystemClock.elapsedRealtime()
+                                    cachedPositionAtElapsedMs = nowElapsed
                                 }
                                 if (dur > 0) cachedDuration = dur
                                 if (buf >= 0) cachedBufferedPosition = buf
+
+                                val isActivelyExpectedPlaying =
+                                    internalState == InternalState.PLAYING &&
+                                        internalPlayWhenReady &&
+                                        !pausedByTransientFocus &&
+                                        !isCrossfading &&
+                                        player.playbackState != Player.STATE_ENDED
+                                if (!isActivelyExpectedPlaying || lastObservedPlayer !== timelinePlayer || pos != lastObservedPosMs) {
+                                    lastObservedPlayer = timelinePlayer
+                                    lastObservedPosMs = pos
+                                    lastProgressAtElapsedMs = nowElapsed
+                                } else if (PlaybackRecoveryHeuristics.isPositionStalledSilently(
+                                        positionMs = pos,
+                                        durationMs = dur,
+                                        stalledDurationMs = nowElapsed - lastProgressAtElapsedMs,
+                                        isPlayingIntended = true,
+                                        isCrossfading = isCrossfading,
+                                    )
+                                ) {
+                                    val currentVideoId = playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId
+                                    val canRecover =
+                                        currentVideoId != null &&
+                                            (silentStallVideoId != currentVideoId ||
+                                                silentStallRecoveryCount < PlaybackRecoveryHeuristics.MAX_STREAM_ERROR_RETRIES)
+                                    if (canRecover) {
+                                        silentStallVideoId = currentVideoId
+                                        silentStallRecoveryCount++
+                                        lastProgressAtElapsedMs = nowElapsed
+                                        recoverCurrentTrackAtPosition(
+                                            trackIndex = localCurrentMediaItemIndex,
+                                            videoId = currentVideoId,
+                                            resumePosMs = pos,
+                                            purgeMediaCache = false,
+                                            reason = "silent position freeze at ${pos}ms ($silentStallRecoveryCount/${PlaybackRecoveryHeuristics.MAX_STREAM_ERROR_RETRIES})",
+                                        )
+                                    }
+                                }
 
                                 if (isCrossfading) {
                                     pollDelayMs = 33L

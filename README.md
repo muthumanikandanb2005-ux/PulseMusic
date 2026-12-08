@@ -16,7 +16,7 @@
     <a href="https://pulsemusic-75581-main.netlify.app/"><img src="https://img.shields.io/badge/App%20Website-Overview-6366F1?style=for-the-badge&logo=safari&logoColor=white" alt="App Website" /></a>
   </p>
 
-  <h3>⚡ Instant Downloads & Web Player (v4.2.11 - Build 131)</h3>
+  <h3>⚡ Instant Downloads & Web Player (v4.2.12 - Build 132)</h3>
 
 | Platform / Architecture | Direct Package Link | Target Devices |
 | :--- | :--- | :--- |

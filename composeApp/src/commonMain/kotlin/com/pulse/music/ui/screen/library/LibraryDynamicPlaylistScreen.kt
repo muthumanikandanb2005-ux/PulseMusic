@@ -198,7 +198,7 @@ fun LibraryDynamicPlaylistScreen(
         }
         item {
             AnimatedVisibility(showSearchBar) {
-                Spacer(Modifier.height(55.dp))
+                Spacer(Modifier.height(72.dp))
             }
         }
         val type = LibraryDynamicPlaylistType.toType(type)
@@ -678,25 +678,22 @@ fun LibraryDynamicPlaylistScreen(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(45.dp)
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                 inputField = {
-                    CompositionLocalProvider(LocalTextStyle provides typo().bodySmall) {
-                        SearchBarDefaults.InputField(
-                            query = query,
-                            onQueryChange = { query = it },
-                            onSearch = { showSearchBar = false },
-                            expanded = showSearchBar,
-                            onExpandedChange = { showSearchBar = it },
-                            placeholder = {
-                                Text(
-                                    stringResource(Res.string.search),
-                                    style = typo().bodySmall,
-                                )
-                            },
-                            leadingIcon = { Icon(PulseIcons.Search, contentDescription = null) },
-                        )
-                    }
+                    SearchBarDefaults.InputField(
+                        query = query,
+                        onQueryChange = { query = it },
+                        onSearch = { showSearchBar = false },
+                        expanded = false,
+                        onExpandedChange = {},
+                        placeholder = {
+                            Text(
+                                stringResource(Res.string.search),
+                                style = typo().bodyMedium,
+                            )
+                        },
+                        leadingIcon = { Icon(PulseIcons.Search, contentDescription = null) },
+                    )
                 },
                 expanded = false,
                 onExpandedChange = {},
