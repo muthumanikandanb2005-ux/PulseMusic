@@ -268,19 +268,44 @@ class PulseMusicLyrics {
         language: String = "en",
         customBaseUrl: String? = null,
     ): HttpResponse {
-        val base = customBaseUrl?.trim()?.trimEnd('/')?.ifBlank { null }
-            ?: "https://pulsemusic-landing.vercel.app/api/lyrica"
-        return httpClient.get(base) {
-            header(HttpHeaders.Accept, "application/json")
-            header(HttpHeaders.UserAgent, "PulseMusic/4.1.7 (Lyrica Integration)")
-            parameter("song", track.trim())
-            parameter("artist", artist.trim())
-            if (timestamps) parameter("timestamps", "true")
-            if (word) parameter("word", "true")
-            if (translate) parameter("translate", "true")
-            if (romanize) parameter("romanize", "true")
-            parameter("language", language)
+        val custom = customBaseUrl?.trim()?.trimEnd('/')?.ifBlank { null }
+        val candidates =
+            if (custom != null) {
+                listOf(custom)
+            } else {
+                listOf(
+                    "https://pulsemusic-75581-main.netlify.app/api/lyrica",
+                    "https://pulsemusic-landing.vercel.app/api/lyrica",
+                )
+            }
+
+        suspend fun request(base: String): HttpResponse =
+            httpClient.get(base) {
+                header(HttpHeaders.Accept, "application/json")
+                header(HttpHeaders.UserAgent, "PulseMusic/4.2.13 (Lyrica Integration)")
+                parameter("song", track.trim())
+                parameter("artist", artist.trim())
+                if (timestamps) parameter("timestamps", "true")
+                if (word) parameter("word", "true")
+                if (translate) parameter("translate", "true")
+                if (romanize) parameter("romanize", "true")
+                parameter("language", language)
+            }
+
+        var lastResponse: HttpResponse? = null
+        var lastError: Throwable? = null
+        for (base in candidates) {
+            try {
+                val res = request(base)
+                if (res.status.value in 200..299) {
+                    return res
+                }
+                lastResponse = res
+            } catch (t: Throwable) {
+                lastError = t
+            }
         }
+        return lastResponse ?: throw (lastError ?: IllegalStateException("Lyrica request failed"))
     }
 
     suspend fun getSpotifyLyricsFromApi(

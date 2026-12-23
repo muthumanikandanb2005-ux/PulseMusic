@@ -13,6 +13,8 @@ data class GithubResponse(
     val author: Author? = null,
     @SerialName("body")
     val body: String? = null,
+    @SerialName("changelog")
+    val changelog: List<String>? = null,
     @SerialName("created_at")
     val createdAt: String? = null,
     @SerialName("draft")

@@ -116,7 +116,7 @@ import com.manikandan.domain.utils.FilterState
 import com.manikandan.domain.utils.toTrack
 import com.manikandan.logger.Logger
 import com.pulse.music.Platform
-import com.pulse.music.expect.ui.layerBackdrop
+import com.pulse.music.expect.ui.optionalLayerBackdrop
 import com.pulse.music.expect.ui.rememberBackdrop
 import com.pulse.music.expect.ui.toImageBitmap
 import com.pulse.music.extension.artworkScrimBrush
@@ -159,6 +159,9 @@ import com.pulse.music.ui.icon.PulseIcons
 import com.pulse.music.ui.icon.Sort
 import com.pulse.music.ui.icon.TipsAndUpdates
 import com.pulse.music.ui.theme.LocalIsDarkTheme
+import com.pulse.music.ui.theme.rememberAppHeaderBlurEnabled
+import com.pulse.music.ui.theme.rememberLayerBackdropEnabled
+import com.pulse.music.ui.theme.rememberReducedMotion
 import com.pulse.music.ui.theme.seed
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.LocalPlaylistUIEvent
@@ -226,29 +229,25 @@ fun LocalPlaylistScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     val aiPainter = rememberVectorPainter(PulseIcons.TipsAndUpdates)
+    var shouldShowSuggestButton by rememberSaveable { mutableStateOf(false) }
     val limit = 1.5f
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val progressAnimated by transition.animateFloat(
-        initialValue = -limit,
-        targetValue = limit,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(5000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "shimmer",
-    )
-    val infiniteTransition = rememberInfiniteTransition(label = "rotation")
-    val angle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(5000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "rotation",
-    )
+    val reducedMotion = rememberReducedMotion()
+    val progressAnimated =
+        if (shouldShowSuggestButton && !reducedMotion) {
+            val transition = rememberInfiniteTransition(label = "shimmer")
+            transition.animateFloat(
+                initialValue = -limit,
+                targetValue = limit,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(5000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "shimmer",
+            ).value
+        } else {
+            0f
+        }
 
     val lazyState = rememberLazyListState()
     val downloadedToast = stringResource(Res.string.downloaded)
@@ -268,7 +267,6 @@ fun LocalPlaylistScreen(
     val selectionViewModel: SongSelectionViewModel = koinViewModel()
     var showSelectionSheet by rememberSaveable { mutableStateOf(false) }
     var showSelectionAddToPlaylist by rememberSaveable { mutableStateOf(false) }
-    var shouldShowSuggestButton by rememberSaveable { mutableStateOf(false) }
 
     val playingTrack by sharedViewModel.nowPlayingState
         .mapLatest {
@@ -368,7 +366,8 @@ fun LocalPlaylistScreen(
         shouldHideTopBar = !firstItemVisible
     }
     val paletteState = rememberPaletteState()
-    val hazeState = rememberHazeState(blurEnabled = true)
+    val enableHeaderBlur = rememberAppHeaderBlurEnabled()
+    val hazeState = rememberHazeState(blurEnabled = enableHeaderBlur)
     var bitmap by remember {
         mutableStateOf<ImageBitmap?>(null)
     }
@@ -538,7 +537,12 @@ fun LocalPlaylistScreen(
                                         .height((screenInfo.hDP / 2).dp),
                             ) {
                                 // Inner Box — backdrop SOURCE (artwork + overlays only, NO glass)
-                                Box(modifier = Modifier.fillMaxSize().layerBackdrop(artworkBackdrop)) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .optionalLayerBackdrop(artworkBackdrop, rememberLayerBackdropEnabled()),
+                                ) {
                                     AsyncImage(
                                         model =
                                             ImageRequest
@@ -726,7 +730,7 @@ fun LocalPlaylistScreen(
                                     modifier =
                                         Modifier
                                             .fillMaxWidth()
-                                            .layerBackdrop(headerBackdrop)
+                                            .optionalLayerBackdrop(headerBackdrop, rememberLayerBackdropEnabled())
                                             .windowInsetsPadding(WindowInsets.statusBars)
                                             .padding(horizontal = 32.dp, vertical = 16.dp),
                                 ) {
@@ -1442,11 +1446,15 @@ fun LocalPlaylistScreen(
             },
             onOpenActions = { showSelectionSheet = true },
             modifier =
-                Modifier.hazeEffect(hazeState) {
-                    blurEnabled = true
-                    blurRadius = 24.dp
-                    backgroundColor = mutedPaletteBg
-                    tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                if (enableHeaderBlur) {
+                    Modifier.hazeEffect(hazeState) {
+                        blurEnabled = true
+                        blurRadius = 24.dp
+                        backgroundColor = mutedPaletteBg
+                        tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                    }
+                } else {
+                    Modifier.background(mutedPaletteBg.copy(alpha = 0.94f))
                 },
         )
     }
@@ -1620,12 +1628,18 @@ fun LocalPlaylistScreen(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .hazeEffect(hazeState) {
-                        blurEnabled = true
-                        blurRadius = 24.dp
-                        backgroundColor = mutedPaletteBg
-                        tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
-                    },
+                    .then(
+                        if (enableHeaderBlur) {
+                            Modifier.hazeEffect(hazeState) {
+                                blurEnabled = true
+                                blurRadius = 24.dp
+                                backgroundColor = mutedPaletteBg
+                                tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                            }
+                        } else {
+                            Modifier.background(mutedPaletteBg.copy(alpha = 0.94f))
+                        },
+                    ),
             ) {
                 Row(
                     modifier =
@@ -1746,11 +1760,15 @@ fun LocalPlaylistScreen(
                     containerColor = Color.Transparent,
                 ),
             modifier =
-                Modifier.hazeEffect(hazeState) {
-                    blurEnabled = true
-                    blurRadius = 24.dp
-                    backgroundColor = mutedPaletteBg
-                    tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                if (enableHeaderBlur) {
+                    Modifier.hazeEffect(hazeState) {
+                        blurEnabled = true
+                        blurRadius = 24.dp
+                        backgroundColor = mutedPaletteBg
+                        tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                    }
+                } else {
+                    Modifier.background(mutedPaletteBg.copy(alpha = 0.94f))
                 },
         )
     }

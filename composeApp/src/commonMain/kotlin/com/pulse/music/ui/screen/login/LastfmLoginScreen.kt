@@ -16,8 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import com.pulse.music.ui.component.ExpressiveLoadingSpinner
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -144,7 +144,10 @@ fun LastfmLoginScreen(
                 Spacer(Modifier.height(32.dp))
 
                 if (busy) {
-                    CircularProgressIndicator()
+                    ExpressiveLoadingSpinner(
+                        modifier = Modifier.size(48.dp),
+                        contained = true,
+                    )
                 } else {
                     NumberedStep(
                         number = "1",

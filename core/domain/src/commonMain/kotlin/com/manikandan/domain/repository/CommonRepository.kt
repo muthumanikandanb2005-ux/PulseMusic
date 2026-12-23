@@ -1,6 +1,7 @@
 ﻿package com.manikandan.domain.repository
 
 import com.manikandan.domain.data.entities.NotificationEntity
+import com.manikandan.domain.data.model.ai.RecommendedTrack
 import com.manikandan.domain.data.model.cookie.CookieItem
 import com.manikandan.domain.data.type.RecentlyType
 import com.manikandan.domain.manager.DataStoreManager
@@ -27,6 +28,14 @@ interface CommonRepository {
     suspend fun isNotificationExists(link: String): Boolean
 
     suspend fun deleteNotification(id: Long)
+
+    suspend fun getAiRecommendedTracks(
+        forceRefresh: Boolean = false,
+        limit: Int = 12,
+        vibeHint: String? = null,
+    ): List<RecommendedTrack> = emptyList()
+
+    suspend fun pickPersonalizedNotificationTrack(): RecommendedTrack? = null
 
     suspend fun writeTextToFile(text: String, filePath: String): Boolean
 

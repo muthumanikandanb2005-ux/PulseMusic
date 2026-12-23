@@ -1,0 +1,5 @@
+Pulse Music v4.2.13 (Build 133):
+- Canvas Video Smoothness: Fixed Android Media3 TextureView visibility gate, HLS (.m3u8) streaming, codec reuse on track switch, Desktop libmpv reuse, and in-flight canvas lookup stability.
+- Material 3 Expressive OTA & Progress UI: Upgraded OTA update cards, dialogs, progress bars (LinearWavyProgressIndicator / CircularWavyProgressIndicator), and morphing polygon loading indicators to Material 3 Expressive.
+- Update Info in Notifications: OTA notifications on Android, Desktop, Home, Update Dialog, and Notification History now include full "What's new" release highlights.
+- JioSaavn + Groq AI + Lyrics Sync: Added JioSaavn source, Groq AI recommendations & push notifications, +55ms synced lyrics calibration, and Lyrica English translation.

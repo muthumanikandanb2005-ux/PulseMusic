@@ -56,7 +56,9 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
@@ -119,21 +121,12 @@ fun MediaPlayerView(
         }
     val upstreamFactory = remember { DefaultDataSource.Factory(context, httpDataSourceFactory) }
 
-    // Create a MediaSource with explicit MimeType if known (.m3u8 or .mp4)
-    val mediaSource =
-        remember(url) {
-            val builder = MediaItem.Builder().setUri(url)
-            if (url.contains(".m3u8", ignoreCase = true)) {
-                builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-            } else if (url.contains(".mp4", ignoreCase = true)) {
-                builder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MP4)
-            }
-            builder.build()
+    val directSourceFactory =
+        remember(upstreamFactory) {
+            DefaultMediaSourceFactory(upstreamFactory)
         }
-
-    // Initialize ExoPlayer
-    val exoPlayer =
-        remember {
+    val cachedSourceFactory =
+        remember(canvasCache, upstreamFactory) {
             val cacheSink =
                 CacheDataSink
                     .Factory()
@@ -147,6 +140,31 @@ fun MediaPlayerView(
                     .setCacheReadDataSourceFactory(downStreamFactory)
                     .setUpstreamDataSourceFactory(upstreamFactory)
                     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            DefaultMediaSourceFactory(cacheDataSourceFactory)
+        }
+    val hlsSourceFactory =
+        remember(upstreamFactory) {
+            HlsMediaSource.Factory(upstreamFactory).setAllowChunklessPreparation(true)
+        }
+
+    // Create MediaItem + explicit MediaSource so HLS (.m3u8) bypasses SimpleCache cleanly.
+    val mediaItem =
+        remember(url) {
+            val builder = MediaItem.Builder().setUri(url)
+            if (url.contains(".m3u8", ignoreCase = true)) {
+                builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            } else if (url.contains(".mp4", ignoreCase = true)) {
+                builder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MP4)
+            }
+            builder.build()
+        }
+    val isHlsUrl = url.contains(".m3u8", ignoreCase = true)
+    val latestMediaItem by rememberUpdatedState(mediaItem)
+    val latestUrl by rememberUpdatedState(url)
+
+    // Initialize ExoPlayer ONCE for the lifetime of this MediaPlayerView slot.
+    val exoPlayer =
+        remember {
             ExoPlayer
                 .Builder(context)
                 .setLoadControl(
@@ -155,9 +173,8 @@ fun MediaPlayerView(
                         .setBufferDurationsMs(2_500, 15_000, 250, 500)
                         .setPrioritizeTimeOverSizeThresholds(true)
                         .build(),
-                ).setMediaSourceFactory(
-                    DefaultMediaSourceFactory(cacheDataSourceFactory),
-                ).build()
+                ).setMediaSourceFactory(cachedSourceFactory)
+                .build()
                 .apply {
                     volume = 0f // Canvas video is a silent looping visual background
                     videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
@@ -165,14 +182,15 @@ fun MediaPlayerView(
         }
 
     val playerListener =
-        remember(exoPlayer, upstreamFactory, mediaSource) {
+        remember(exoPlayer, directSourceFactory, hlsSourceFactory) {
             object : Player.Listener {
+                private var lastRetriedUrl: String? = null
+
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
                     super.onVideoSizeChanged(videoSize)
                     Logger.w("MediaPlayerView", "Video size changed: ${videoSize.width} / ${videoSize.height}")
                     if (videoSize.width != 0 && videoSize.height != 0) {
                         val h = (videoSize.width.toFloat() / videoSize.height) * screenSize.hPX
-                        Logger.w("MediaPlayerView", "Calculated width: $h")
                         widthPx = h.roundToInt()
                     }
                 }
@@ -184,36 +202,53 @@ fun MediaPlayerView(
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     super.onPlayerError(error)
-                    Logger.e("MediaPlayerView", "Canvas ExoPlayer error: ${error.message}", error)
-                    try {
-                        // Resilient recovery: retry without disk cache directly through upstream data source
-                        val directMediaSource = DefaultMediaSourceFactory(upstreamFactory).createMediaSource(mediaSource)
-                        exoPlayer.setMediaSource(directMediaSource)
-                        exoPlayer.prepare()
-                        exoPlayer.play()
-                    } catch (e: Exception) {
-                        Logger.e("MediaPlayerView", "Direct stream retry failed: ${e.message}")
+                    val curUrl = latestUrl
+                    Logger.e("MediaPlayerView", "Canvas ExoPlayer error for $curUrl: ${error.message}", error)
+                    if (lastRetriedUrl != curUrl) {
+                        lastRetriedUrl = curUrl
+                        try {
+                            val item = latestMediaItem
+                            val fallbackSource: MediaSource =
+                                if (curUrl.contains(".m3u8", ignoreCase = true)) {
+                                    hlsSourceFactory.createMediaSource(item)
+                                } else {
+                                    directSourceFactory.createMediaSource(item)
+                                }
+                            exoPlayer.setMediaSource(fallbackSource, true)
+                            exoPlayer.repeatMode = Player.REPEAT_MODE_ONE
+                            exoPlayer.playWhenReady = true
+                            exoPlayer.prepare()
+                            exoPlayer.play()
+                        } catch (e: Exception) {
+                            Logger.e("MediaPlayerView", "Direct stream retry failed: ${e.message}")
+                        }
                     }
                 }
             }
         }
 
-    // Set MediaSource to ExoPlayer
-    LaunchedEffect(mediaSource) {
-        exoPlayer.setMediaItem(mediaSource)
-        exoPlayer.repeatMode = Player.REPEAT_MODE_ONE
-        exoPlayer.playWhenReady = true
-        exoPlayer.prepare()
-        exoPlayer.play()
-    }
-
-    // Manage lifecycle events
-    DisposableEffect(exoPlayer, playerListener) {
+    // Attach listener BEFORE launching media preparation; release ONLY when leaving composition.
+    DisposableEffect(exoPlayer) {
         exoPlayer.addListener(playerListener)
         onDispose {
             exoPlayer.removeListener(playerListener)
             exoPlayer.release()
         }
+    }
+
+    // Switch media cleanly via setMediaSource(resetPosition=true) without stop() teardown.
+    LaunchedEffect(mediaItem) {
+        val source: MediaSource =
+            if (isHlsUrl) {
+                hlsSourceFactory.createMediaSource(mediaItem)
+            } else {
+                cachedSourceFactory.createMediaSource(mediaItem)
+            }
+        exoPlayer.setMediaSource(source, true)
+        exoPlayer.repeatMode = Player.REPEAT_MODE_ONE
+        exoPlayer.playWhenReady = true
+        exoPlayer.prepare()
+        exoPlayer.play()
     }
 
     if (keepScreenOn) {
@@ -224,8 +259,7 @@ fun MediaPlayerView(
 
     if (cropToBounds) {
         // Center scale-to-cover (ContentScale.Crop) into whatever frame the caller gives us.
-        // resizeWithContentScale keeps the true video aspect ratio (no stretch), scales it
-        // to fully cover the frame using the real videoSizeDp, then clips the overflow.
+        // Keep PlayerSurface always visible (alpha = 1f) so Android TextureView attaches & draws reliably.
         Box(
             modifier = modifier.graphicsLayer { clip = true },
             contentAlignment = Alignment.Center,

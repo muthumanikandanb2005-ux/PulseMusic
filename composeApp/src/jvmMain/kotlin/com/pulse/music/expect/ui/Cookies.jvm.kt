@@ -22,8 +22,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import com.pulse.music.ui.component.ExpressiveCircularWavySpinner
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -92,7 +92,12 @@ actual fun createWebViewCookieManager(): WebViewCookieManager =
  * - Netscape cookies.txt format
  */
 fun sanitizeYouTubeCookie(raw: String): String {
-    val trimmed = raw.trim()
+    val trimmed =
+        raw.trim()
+            .replace("^\"", "\"")
+            .replace("^^", "^")
+            .replace("^&", "&")
+            .replace("^%", "%")
     if (trimmed.isEmpty()) return ""
 
     // 1. If it's a cURL command, extract the cookie header
@@ -161,7 +166,12 @@ fun hasYouTubeAuthTokens(cookie: String): Boolean {
  * Cookie header, `cookie:` header line, DevTools cURL command, or Netscape `cookies.txt` export.
  */
 fun sanitizeSpotifyCookie(raw: String): String {
-    val trimmed = raw.trim()
+    val trimmed =
+        raw.trim()
+            .replace("^\"", "\"")
+            .replace("^^", "^")
+            .replace("^&", "&")
+            .replace("^%", "%")
     if (trimmed.isEmpty()) return ""
 
     // Support cURL -b '...' / --cookie '...' in addition to -H 'cookie: ...'
@@ -172,8 +182,13 @@ fun sanitizeSpotifyCookie(raw: String): String {
     base.split(";")
         .map { it.trim() }
         .firstOrNull { it.startsWith("sp_dc=", ignoreCase = true) }
-        ?.substringAfter("=")
-        ?.trim()
+        ?.let { pair ->
+            var v = pair
+            while (v.startsWith("sp_dc=", ignoreCase = true)) {
+                v = v.substringAfter("=").trim()
+            }
+            v.trim('"', '\'')
+        }
         ?.takeIf { it.isNotEmpty() }
         ?.let { return "sp_dc=$it" }
 
@@ -553,10 +568,10 @@ actual fun PlatformWebView(
                             .height(48.dp),
                     ) {
                         if (isConnecting) {
-                            CircularProgressIndicator(
+                            ExpressiveCircularWavySpinner(
                                 modifier = Modifier.size(20.dp),
                                 color = if (isSpotify) Color.Black else Color.White,
-                                strokeWidth = 2.dp,
+                                trackColor = Color.Transparent,
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(text = "Connecting to $serviceName...", fontWeight = FontWeight.SemiBold)

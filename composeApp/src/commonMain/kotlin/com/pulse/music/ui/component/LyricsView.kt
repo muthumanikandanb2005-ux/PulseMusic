@@ -99,9 +99,11 @@ import kotlin.math.max
 
 private const val TAG = "LyricsView"
 
-// Both Android (MediaServiceHandlerImpl) and Desktop (JvmMediaPlayerHandlerImpl) now publish at 33ms.
-// Ceiling above two tick intervals prevents any stall or freeze between player ticks.
-private const val PLAYHEAD_TICK_MS = 90L
+// Both Android (MediaServiceHandlerImpl) and Desktop (JvmMediaPlayerHandlerImpl) publish at 33ms.
+// +55ms playback-output-to-display pipeline compensation matches DAC hardware latency and Compose
+// frame scheduling so syllables & lines highlight right on the vocal beat.
+private const val PLAYHEAD_TICK_MS = 110L
+private const val PIPELINE_SYNC_COMPENSATION_MS = 55L
 
 // A rich-synced line followed by a silence at least this long gets a row of dots standing in for
 // the instrumental, the way Apple Music marks one. Rich sync only: it is the one format that knows
@@ -408,6 +410,18 @@ private fun buildSyncedTranslatedWordsByLineIndex(
             // Suppress unused warning while keeping the chosen ts visible for future tweaks.
             @Suppress("UNUSED_VARIABLE")
             val _bt = bestTs
+        }
+    }
+    if (result.isEmpty() && translatedLines.isNotEmpty()) {
+        // Fallback when translated lyrics came back without individual timestamps (e.g. plain Lyrica
+        // translation) matching the lyric count: preserve 1:1 alignment instead of dropping English lines.
+        val allZeroTimestamps = translatedLines.all { (it.startTimeMs.toLongOrNull() ?: 0L) == 0L }
+        if (allZeroTimestamps || translatedLines.size == originalLines.size) {
+            originalLines.forEachIndexed { idx, _ ->
+                translatedLines.getOrNull(idx)?.words?.takeIf { it.isNotBlank() }?.let { w ->
+                    result[idx] = w
+                }
+            }
         }
     }
     return result
@@ -1036,31 +1050,31 @@ private fun rememberSmoothPlayhead(
     rawMs: Long,
     enabled: Boolean,
 ): State<Long> {
-    val playhead = remember { mutableLongStateOf(rawMs) }
+    val initialCompensated = if (enabled && rawMs > 0L) rawMs + PIPELINE_SYNC_COMPENSATION_MS else rawMs
+    val playhead = remember { mutableLongStateOf(initialCompensated) }
     LaunchedEffect(rawMs, enabled) {
         if (!enabled) {
             playhead.longValue = rawMs
             return@LaunchedEffect
         }
+        val compensatedRaw = if (rawMs > 0L) rawMs + PIPELINE_SYNC_COMPENSATION_MS else rawMs
         // Keep forward continuity on natural playback ticks without snapping backward if frame
         // interpolation ran slightly ahead; snap immediately on seeks or track resets (> 250ms jump).
-        val delta = rawMs - playhead.longValue
+        val delta = compensatedRaw - playhead.longValue
         if (delta < -160L || delta > 250L) {
-            playhead.longValue = rawMs
+            playhead.longValue = compensatedRaw
         } else if (delta > 0L) {
-            playhead.longValue = maxOf(playhead.longValue, rawMs)
+            playhead.longValue = maxOf(playhead.longValue, compensatedRaw)
         }
         val seededStart = playhead.longValue
         var baseNanos = -1L
-        // Compensate ~1 display frame (16ms) for Flow + Compose dispatch latency.
-        val tickOffsetNs = 16_000_000L
-        while (true) {
+        val ceilingMs = compensatedRaw + PLAYHEAD_TICK_MS
+        while (playhead.longValue < ceilingMs) {
             withFrameNanos { frameNanos ->
                 if (baseNanos < 0L) {
                     baseNanos = frameNanos
                 }
-                val elapsedMs = ((frameNanos - baseNanos) + tickOffsetNs) / 1_000_000L
-                val ceilingMs = rawMs + PLAYHEAD_TICK_MS
+                val elapsedMs = (frameNanos - baseNanos) / 1_000_000L
                 val targetMs = (seededStart + elapsedMs).coerceAtMost(ceilingMs)
                 if (targetMs > playhead.longValue) {
                     playhead.longValue = targetMs

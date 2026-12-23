@@ -44,9 +44,9 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
+import com.pulse.music.ui.component.ExpressiveWavyProgressBar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontWeight
@@ -1072,20 +1072,21 @@ internal fun ExpressiveCollapsedToolbar(
                             .wrapContentSize(Alignment.Center)
                             .align(Alignment.BottomCenter),
                 ) {
-                    LinearProgressIndicator(
-                        progress = { state.timelineState.current.toFloat() / state.timelineState.total },
+                    ExpressiveWavyProgressBar(
+                        progress = {
+                            if (state.timelineState.total > 0L) {
+                                (state.timelineState.current.toFloat() / state.timelineState.total.toFloat()).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                        },
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .height(1.dp)
-                                .background(
-                                    color = Color.Transparent,
-                                    shape = RoundedCornerShape(4.dp),
-                                ),
+                                .height(2.dp),
                         color = colorScheme.primary,
                         trackColor = colorScheme.surfaceContainerHighest,
-                        strokeCap = StrokeCap.Round,
-                        drawStopIndicator = {},
+                        waveAmplitude = 0f,
                     )
                 }
             }

@@ -1,12 +1,16 @@
 ﻿package com.manikandan.domain.repository
 
+import com.manikandan.domain.data.model.browse.album.Track
 import com.manikandan.domain.data.model.home.HomeItem
 import com.manikandan.domain.data.model.home.chart.Chart
+import com.manikandan.domain.data.model.home.chart.ItemArtist
 import com.manikandan.domain.data.model.mood.Mood
 import com.manikandan.domain.data.model.mood.genre.GenreObject
 import com.manikandan.domain.data.model.mood.moodmoments.MoodsMomentObject
+import com.manikandan.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.manikandan.domain.utils.Resource
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 interface HomeRepository {
     /**
@@ -45,4 +49,6 @@ interface HomeRepository {
     fun getGenreData(params: String): Flow<Resource<GenreObject>>
 
     fun getMoodData(params: String): Flow<Resource<MoodsMomentObject>>
+
+    fun getJioSaavnTrendingFeed(languageCode: String = "auto"): Flow<Triple<List<Track>, List<PlaylistsResult>, List<ItemArtist>>> = emptyFlow()
 }

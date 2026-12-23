@@ -776,6 +776,7 @@ interface DataStoreManager {
         const val MUSIC_SOURCE_AUTO = "auto"
         const val MUSIC_SOURCE_YOUTUBE = "youtube"
         const val MUSIC_SOURCE_SPOTIFY = "spotify"
+        const val MUSIC_SOURCE_JIOSAAVN = "jiosaavn"
 
         const val EQUALIZER_TYPE_BUILT_IN = "BUILT_IN"
         const val EQUALIZER_TYPE_SYSTEM = "SYSTEM"
@@ -786,10 +787,13 @@ interface DataStoreManager {
         const val PROXY_TYPE_SOCKS = "socks"
 
         // AI
+        const val AI_PROVIDER_GROQ = "groq"
         const val AI_PROVIDER_GEMINI = "gemini"
         const val AI_PROVIDER_OPENAI = "openai"
         const val AI_PROVIDER_CUSTOM_OPENAI = "custom_openai"
         const val DEFAULT_GEMINI_API_KEY = ""
+        const val AI_RECOMMENDATIONS_ENABLED = "ai_recommendations_enabled"
+        const val AI_PUSH_NOTIFICATIONS_ENABLED = "ai_push_notifications_enabled"
 
         const val LOCAL_PLAYLIST_FILTER_OLDER_FIRST = "older_first"
         const val LOCAL_PLAYLIST_FILTER_NEWER_FIRST = "newer_first"
@@ -815,5 +819,9 @@ interface DataStoreManager {
         const val HIDE_SONG_STATUS = "hide_song_status"
         const val ANALYTICS_ENABLED = "analytics_enabled"
         const val DAILY_ANALYTICS_ENABLED = "daily_analytics_enabled"
+        const val SKIP_STARTUP_SPLASH = "skip_startup_splash"
+        const val MEMORY_SAVER_MODE = "memory_saver_mode"
+        const val REDUCE_ANIMATIONS = "reduce_animations"
+        const val RESTORE_QUEUE_ON_STARTUP = "restore_queue_on_startup"
     }
 }

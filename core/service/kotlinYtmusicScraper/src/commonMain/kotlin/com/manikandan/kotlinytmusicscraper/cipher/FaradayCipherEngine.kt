@@ -6,6 +6,12 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Clock
@@ -58,6 +64,8 @@ class FaradayCipherEngine(
     private val operationMutex = Mutex()
 
     private val mutex = Mutex()
+    private val idleEvictScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var idleEvictJob: Job? = null
     private var cachedPlayerId: String? = null
     private var cachedPlayerIdAtMs: Long = 0L
     private var cachedSolver: CachedSolver? = null
@@ -195,7 +203,10 @@ class FaradayCipherEngine(
         mutex.withLock {
             cachedSolver
                 ?.takeIf { it.playerId == playerId && it.configEpoch == epoch }
-                ?.let { return it.solver }
+                ?.let {
+                    scheduleIdleSolverEviction()
+                    return it.solver
+                }
         }
 
         return try {
@@ -208,6 +219,7 @@ class FaradayCipherEngine(
                     previous
                 }
             replaced?.solver?.dispose()
+            scheduleIdleSolverEviction()
             created
         } catch (error: CancellationException) {
             throw error
@@ -240,10 +252,28 @@ class FaradayCipherEngine(
             null
         }
 
+    private fun scheduleIdleSolverEviction() {
+        idleEvictJob?.cancel()
+        idleEvictJob =
+            idleEvictScope.launch {
+                delay(IDLE_SOLVER_TTL_MS)
+                val stale =
+                    operationMutex.withLock {
+                        mutex.withLock {
+                            val current = cachedSolver
+                            cachedSolver = null
+                            current
+                        }
+                    }
+                runCatching { stale?.solver?.dispose() }
+            }
+    }
+
     private fun Throwable.logType(): String = this::class.simpleName ?: "Exception"
 
     companion object {
         private const val TAG = "FaradayCipherEngine"
+        private const val IDLE_SOLVER_TTL_MS = 180_000L
 
         /**
          * The published player table.

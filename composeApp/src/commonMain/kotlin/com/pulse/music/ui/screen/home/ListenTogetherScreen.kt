@@ -50,12 +50,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.pulse.music.ui.component.ExpressiveWavyProgressBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1508,11 +1508,11 @@ private fun LiveStageCard(state: ListenTogetherRoom) {
             if (track.durationMs > 0L) {
                 Spacer(modifier = Modifier.height(14.dp))
                 val fraction = (state.position.toFloat() / track.durationMs.toFloat()).coerceIn(0f, 1f)
-                LinearProgressIndicator(
+                ExpressiveWavyProgressBar(
                     progress = { fraction },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(

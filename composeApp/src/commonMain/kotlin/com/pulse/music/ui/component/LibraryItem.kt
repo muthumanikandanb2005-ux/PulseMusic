@@ -375,18 +375,27 @@ fun LibraryItem(
                                             onClick = {
                                                 when (item) {
                                                     is LocalPlaylistEntity -> {
-                                                        navController.navigate(
-                                                            LocalPlaylistDestination(
-                                                                item.id,
-                                                            ),
-                                                        )
+                                                        if (item.youtubePlaylistId?.startsWith("spotify:") == true && item.tracks.isNullOrEmpty()) {
+                                                            navController.navigate(
+                                                                PlaylistDestination(
+                                                                    item.youtubePlaylistId!!,
+                                                                    isYourYouTubePlaylist = false,
+                                                                ),
+                                                            )
+                                                        } else {
+                                                            navController.navigate(
+                                                                LocalPlaylistDestination(
+                                                                    item.id,
+                                                                ),
+                                                            )
+                                                        }
                                                     }
 
                                                     is PlaylistsResult -> {
                                                         navController.navigate(
                                                             PlaylistDestination(
                                                                 item.browseId,
-                                                                isYourYouTubePlaylist = true,
+                                                                isYourYouTubePlaylist = !item.browseId.startsWith("spotify:"),
                                                             ),
                                                         )
                                                     }

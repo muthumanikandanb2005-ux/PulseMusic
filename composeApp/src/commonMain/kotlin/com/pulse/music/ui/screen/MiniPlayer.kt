@@ -77,10 +77,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
+import com.pulse.music.ui.component.ExpressiveIndeterminateWavyBar
+import com.pulse.music.ui.component.ExpressiveWavyProgressBar
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -221,8 +222,8 @@ fun MiniPlayer(
         animationSpec = tween(180),
     )
 
-    LaunchedEffect(layer, useGlassSurface, isHighPerformanceMode) {
-        if (!useGlassSurface || isHighPerformanceMode) return@LaunchedEffect
+    LaunchedEffect(layer, useGlassSurface, isHighPerformanceMode, controllerState.isPlaying) {
+        if (!useGlassSurface || isHighPerformanceMode || !controllerState.isPlaying) return@LaunchedEffect
         delay(250)
         val buffer = IntArray(25)
         while (isActive) {
@@ -361,7 +362,13 @@ fun MiniPlayer(
                     ).then(
                         Modifier
                             .clip(miniPlayerShape)
-                            .offset { IntOffset(0, offsetY.value.roundToInt()) }
+                            .graphicsLayer {
+                                val y = offsetY.value
+                                translationY = y
+                                if (y > 0f) {
+                                    alpha = (1f - (y / 140f)).coerceIn(0.45f, 1f)
+                                }
+                            }
                             .combinedClickable(
                                 interactionSource = miniInteraction,
                                 indication = LocalIndication.current,
@@ -378,27 +385,31 @@ fun MiniPlayer(
                                     onDragStart = {
                                     },
                                     onVerticalDrag = { change: PointerInputChange, dragAmount: Float ->
-                                        if (offsetY.value + dragAmount > 0) {
-                                            coroutineScope.launch {
-                                                change.consume()
-                                                offsetY.animateTo(offsetY.value + 2 * dragAmount)
-                                                Logger.w("MiniPlayer", "Dragged ${offsetY.value}")
-                                            }
+                                        change.consume()
+                                        val nextY = (offsetY.value + dragAmount * 1.15f).coerceIn(-96f, 110f)
+                                        coroutineScope.launch {
+                                            offsetY.snapTo(nextY)
                                         }
                                     },
                                     onDragCancel = {
                                         coroutineScope.launch {
-                                            offsetY.animateTo(0f, PixelMotion.SpringDefault)
+                                            offsetY.animateTo(0f, PixelMotion.SpringSnappy)
                                         }
                                     },
                                     onDragEnd = {
-                                        Logger.w("MiniPlayer", "Drag Ended")
                                         coroutineScope.launch {
-                                            if (offsetY.value > 70) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                onClose()
+                                            val y = offsetY.value
+                                            when {
+                                                y > 68f -> {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onClose()
+                                                }
+                                                y < -52f -> {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onClick()
+                                                }
                                             }
-                                            offsetY.animateTo(0f, PixelMotion.SpringDefault)
+                                            offsetY.animateTo(0f, PixelMotion.SpringSnappy)
                                         }
                                     },
                                 )
@@ -459,7 +470,11 @@ fun MiniPlayer(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                                    .graphicsLayer {
+                                        val x = offsetX.value
+                                        translationX = x
+                                        alpha = (1f - (kotlin.math.abs(x) / 240f)).coerceIn(0.55f, 1f)
+                                    }
                                     .pointerInput(Unit) {
                                         detectHorizontalDragGestures(
                                             onDragStart = {
@@ -468,36 +483,28 @@ fun MiniPlayer(
                                                 change: PointerInputChange,
                                                 dragAmount: Float,
                                                 ->
+                                                change.consume()
+                                                val nextX = (offsetX.value + dragAmount * 1.25f).coerceIn(-180f, 180f)
                                                 coroutineScope.launch {
-                                                    change.consume()
-                                                    offsetX.animateTo(offsetX.value + dragAmount * 2)
-                                                    Logger.w("MiniPlayer", "Dragged ${offsetX.value}")
+                                                    offsetX.snapTo(nextX)
                                                 }
                                             },
                                             onDragCancel = {
-                                                Logger.w("MiniPlayer", "Drag Cancelled")
                                                 coroutineScope.launch {
-                                                    if (offsetX.value > 200) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        sharedViewModel.onUIEvent(UIEvent.Previous)
-                                                    } else if (offsetX.value < -120) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        sharedViewModel.onUIEvent(UIEvent.Next)
-                                                    }
-                                                    offsetX.animateTo(0f, PixelMotion.SpringDefault)
+                                                    offsetX.animateTo(0f, PixelMotion.SpringSnappy)
                                                 }
                                             },
                                             onDragEnd = {
-                                                Logger.w("MiniPlayer", "Drag Ended")
                                                 coroutineScope.launch {
-                                                    if (offsetX.value > 200) {
+                                                    val x = offsetX.value
+                                                    if (x > 105f) {
                                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        sharedViewModel.onUIEvent(UIEvent.Previous)
-                                                    } else if (offsetX.value < -120) {
+                                                        sharedViewModel.onUIEvent(UIEvent.SkipToPrevious)
+                                                    } else if (x < -105f) {
                                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                         sharedViewModel.onUIEvent(UIEvent.Next)
                                                     }
-                                                    offsetX.animateTo(0f, PixelMotion.SpringDefault)
+                                                    offsetX.animateTo(0f, PixelMotion.SpringSnappy)
                                                 }
                                             },
                                         )
@@ -1186,17 +1193,15 @@ private fun CapsuleProgress(
                 // middle when the Slider leaves composition. It reads as the track falling in.
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (isLoading) {
-                        LinearProgressIndicator(
+                        ExpressiveIndeterminateWavyBar(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(trackHeight)
-                                    .clip(RoundedCornerShape(8.dp)),
+                                    .height(maxOf(trackHeight, 4.dp)),
                             // The capsule's own colours, not NowPlaying's hardcoded greys: this track
                             // sits on liquid glass whose tone follows the artwork behind it.
                             color = progressColor,
                             trackColor = textColor.copy(alpha = 0.25f),
-                            strokeCap = StrokeCap.Round,
                         )
                     } else {
                         Slider(
@@ -1253,6 +1258,15 @@ private fun CrossfadingShimmerLabel(
     textColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    if (com.pulse.music.ui.theme.rememberReducedMotion()) {
+        Text(
+            text = " · " + stringResource(Res.string.crossfading),
+            style = typo().bodySmall.copy(color = textColor.copy(alpha = 0.85f)),
+            maxLines = 1,
+            modifier = modifier,
+        )
+        return
+    }
     val sweepTransition = rememberInfiniteTransition(label = "miniPlayerCrossfadeSweep")
     val crossfadeSweep by sweepTransition.animateFloat(
         initialValue = 0f,
@@ -1291,7 +1305,7 @@ fun MiniLiveEqualizer(
     tint: Color,
     modifier: Modifier = Modifier,
 ) {
-    if (!isPlaying) {
+    if (!isPlaying || com.pulse.music.ui.theme.rememberReducedMotion()) {
         Canvas(modifier = modifier.size(13.dp, 13.dp)) {
             val barW = 2.5.dp.toPx()
             val space = 2.dp.toPx()
@@ -1824,13 +1838,12 @@ private fun MiniPlayerMobileProgressBar(
         animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
         label = "miniPlayerMobileProgress",
     )
-    LinearProgressIndicator(
+    ExpressiveWavyProgressBar(
         progress = { animatedProgress },
         modifier = modifier,
         color = textColor,
         trackColor = Color.Transparent,
-        strokeCap = StrokeCap.Round,
-        drawStopIndicator = {},
+        waveAmplitude = 0f,
     )
 }
 

@@ -62,9 +62,11 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import com.pulse.music.ui.component.ExpressiveIndeterminateWavyBar
+import com.pulse.music.ui.component.ExpressiveWavyProgressBar
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -577,7 +579,7 @@ fun NowPlayingContentSpotify(
                                                     .data(artworkUrl)
                                                     .diskCachePolicy(CachePolicy.ENABLED)
                                                     .diskCacheKey(artworkUrl + "BIGGER_ORIG")
-                                                    .size(coil3.size.Size.ORIGINAL)
+                                                    .size(1080, 1080)
                                                     .crossfade(100)
                                                     .build(),
                                             contentDescription = "",
@@ -793,7 +795,7 @@ fun NowPlayingContentSpotify(
                                                     .data(staticThumb)
                                                     .diskCachePolicy(CachePolicy.ENABLED)
                                                     .diskCacheKey(staticThumb + "ORIG")
-                                                    .size(coil3.size.Size.ORIGINAL)
+                                                    .size(1080, 1080)
                                                     .crossfade(100)
                                                     .build(),
                                             contentDescription = pageTrack.title,
@@ -1685,7 +1687,7 @@ fun NowPlayingContentSpotify(
                                 .align(Alignment.BottomCenter),
                     ) {
                         val toolbarTimeline by state.timelineFlow.collectAsStateWithLifecycle()
-                        LinearProgressIndicator(
+                        ExpressiveWavyProgressBar(
                             progress = {
                                 if (toolbarTimeline.total > 0L) {
                                     (toolbarTimeline.current.toFloat() / toolbarTimeline.total.toFloat()).coerceIn(0f, 1f)
@@ -1696,15 +1698,10 @@ fun NowPlayingContentSpotify(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(
-                                        color = Color.Transparent,
-                                        shape = RoundedCornerShape(4.dp),
-                                    ),
-                            color = Color.White,
-                            trackColor = Color.Gray.copy(alpha = 0.4f),
-                            strokeCap = StrokeCap.Round,
-                            drawStopIndicator = {},
+                                    .height(2.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            waveAmplitude = 0f,
                         )
                     }
                 }
@@ -1943,41 +1940,32 @@ internal fun ColumnScope.SpotifyPlaybackControls(
             Crossfade(timeline.loading) {
                 if (it) {
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                        LinearProgressIndicator(
+                        ExpressiveIndeterminateWavyBar(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(4.dp)
+                                    .height(6.dp)
                                     .padding(
                                         horizontal = 3.dp,
-                                    ).clip(
-                                        RoundedCornerShape(8.dp),
                                     ),
-                            color = Color.Gray,
-                            trackColor = Color.DarkGray,
-                            strokeCap = StrokeCap.Round,
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         )
                     }
                 } else {
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                        LinearProgressIndicator(
-                            progress = { timeline.bufferedPercent.toFloat() / 100 },
+                        ExpressiveWavyProgressBar(
+                            progress = { timeline.bufferedPercent.toFloat() / 100f },
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
                                     .height(4.dp)
                                     .padding(
                                         horizontal = 3.dp,
-                                    ).clip(
-                                        RoundedCornerShape(8.dp),
                                     ),
-                            color = Color.Gray,
-                            trackColor =
-                                Color.Gray.copy(
-                                    alpha = 0.6f,
-                                ),
-                            strokeCap = StrokeCap.Round,
-                            drawStopIndicator = {},
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            waveAmplitude = 0f,
                         )
                     }
                 }
@@ -2094,27 +2082,37 @@ private fun AmbientArtworkGlow(
     endColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val ambientTransition = rememberInfiniteTransition(label = "ambientPulse")
-    val ambientScale by ambientTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.08f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(4000, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "ambientScale",
-    )
-    val ambientAlpha by ambientTransition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 0.85f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(4000, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "ambientAlpha",
-    )
+    val reduced = com.pulse.music.ui.theme.rememberReducedMotion()
+    val ambientScale: Float
+    val ambientAlpha: Float
+    if (isPlaying && !reduced) {
+        val ambientTransition = rememberInfiniteTransition(label = "ambientPulse")
+        ambientScale =
+            ambientTransition.animateFloat(
+                initialValue = 1.0f,
+                targetValue = 1.08f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(4000, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "ambientScale",
+            ).value
+        ambientAlpha =
+            ambientTransition.animateFloat(
+                initialValue = 0.55f,
+                targetValue = 0.85f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(4000, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "ambientAlpha",
+            ).value
+    } else {
+        ambientScale = 1.04f
+        ambientAlpha = if (isPlaying) 0.7f else 0.45f
+    }
     Box(
         modifier =
             modifier
@@ -2139,6 +2137,16 @@ private fun AmbientArtworkGlow(
 
 @Composable
 private fun SpotifyCrossfadingLabel(modifier: Modifier = Modifier) {
+    val labelColor = typo().bodyMedium.color
+    if (com.pulse.music.ui.theme.rememberReducedMotion()) {
+        Text(
+            text = stringResource(Res.string.crossfading),
+            style = typo().bodyMedium.copy(color = labelColor.copy(alpha = 0.85f)),
+            modifier = modifier,
+            textAlign = TextAlign.Center,
+        )
+        return
+    }
     val sweepTransition = rememberInfiniteTransition(label = "nowPlayingCrossfadeSweep")
     val crossfadeSweep by sweepTransition.animateFloat(
         initialValue = 0f,
@@ -2152,7 +2160,6 @@ private fun SpotifyCrossfadingLabel(modifier: Modifier = Modifier) {
     )
     val shimmerSpan = 140f
     val shimmerHead = crossfadeSweep * (shimmerSpan * 3f) - shimmerSpan
-    val labelColor = typo().bodyMedium.color
     Text(
         text = stringResource(Res.string.crossfading),
         style =

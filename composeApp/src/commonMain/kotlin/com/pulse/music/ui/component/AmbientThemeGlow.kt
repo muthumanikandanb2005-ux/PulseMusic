@@ -165,8 +165,8 @@ fun MovingAmbientLightBackground(
     val animatedSec by animateColorAsState(sec, tween(200), label = "animSec")
     val animatedTert by animateColorAsState(tertiary, tween(200), label = "animTert")
 
-    // Fast static ambient gradient on high-performance mode or canvas overlay so video & touch stay 120fps.
-    if (com.pulse.music.ui.theme.LocalHighPerformanceMode.current || alphaMultiplier < 0.45f) {
+    // Fast static ambient gradient when reduced motion / high-performance mode is active or alpha is subtle.
+    if (com.pulse.music.ui.theme.rememberReducedMotion() || alphaMultiplier < 0.45f) {
         Box(
             modifier = modifier
                 .fillMaxSize()

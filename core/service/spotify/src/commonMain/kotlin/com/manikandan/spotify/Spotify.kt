@@ -107,8 +107,12 @@ class Spotify {
 
     suspend fun getPersonalToken(spdc: String) =
         runCatching {
-            spotifyClient.getSpotifyLyricsToken(spdc.removePrefix("sp_dc=").trim()).body<PersonalTokenResponse>()
+            spotifyClient.getSpotifyLyricsToken(SpotifyClient.cleanSpdcValue(spdc)).body<PersonalTokenResponse>()
         }
+
+    fun clearAuthSession() {
+        authSession = null
+    }
 
     suspend fun getPersonalTokenWithTotp(spdc: String) = spotifyAuth.refreshToken(spdc)
 
@@ -172,7 +176,7 @@ class Spotify {
         clientToken: String,
         expiresAtMs: Long,
     ) {
-        val cleanSpdc = spdc.removePrefix("sp_dc=").trim()
+        val cleanSpdc = SpotifyClient.cleanSpdcValue(spdc)
         if (cleanSpdc.isBlank() || accessToken.isBlank() || clientToken.isBlank()) return
         val remainingMs = expiresAtMs - getTimeMillis()
         if (remainingMs <= 120_000L) return
@@ -194,7 +198,7 @@ class Spotify {
         forceRefresh: Boolean = false,
         allowAnonymousFallback: Boolean = false,
     ): CachedSpotSession? = tokenMutex.withLock {
-        val cleanSpdc = spdc.removePrefix("sp_dc=").trim()
+        val cleanSpdc = SpotifyClient.cleanSpdcValue(spdc)
         if (cleanSpdc.isBlank() && !allowAnonymousFallback) return@withLock null
 
         val cached = if (cleanSpdc.isNotBlank()) authSession else anonSession
@@ -213,17 +217,25 @@ class Spotify {
         } else {
             runCatching { bundleSession.warmIfNeeded(cleanSpdc, force = true) }.getOrNull()
         }
-        val embeddedToken = quickHtml?.embeddedAccessToken?.takeIf { it.isNotBlank() }
+        // Reject an anonymous HTML session token when sp_dc is set so authenticated endpoints
+        // don't get poisoned with an anonymous Bearer token.
+        val usableQuickEmbeddedToken =
+            quickHtml?.embeddedAccessToken?.takeIf {
+                it.isNotBlank() && (cleanSpdc.isBlank() || !quickHtml.embeddedIsAnonymous)
+            }
         val clientVer = quickHtml?.clientVersion ?: bundleSession.currentClientVersion()
 
         val (tokenResp, prefetchedClientToken) = coroutineScope {
-            val tokenDeferred = if (embeddedToken != null && !forceRefresh) {
+            val tokenDeferred = if (usableQuickEmbeddedToken != null && !forceRefresh) {
                 null
             } else {
                 async {
                     var resp = getPersonalTokenWithTotp(cleanSpdc).getOrNull()
-                    if (resp == null || resp.accessToken.isBlank()) {
-                        resp = getPersonalToken(cleanSpdc).getOrNull()
+                    if (resp == null || resp.accessToken.isBlank() || (cleanSpdc.isNotBlank() && resp.isAnonymous)) {
+                        val fallbackResp = getPersonalToken(cleanSpdc).getOrNull()
+                        if (fallbackResp != null && fallbackResp.accessToken.isNotBlank()) {
+                            resp = fallbackResp
+                        }
                     }
                     resp
                 }
@@ -244,13 +256,37 @@ class Spotify {
             (tokenDeferred?.await()) to (clientDeferred?.await())
         }
 
-        val accessToken = tokenResp?.accessToken?.takeIf { it.isNotBlank() }
-            ?: embeddedToken
-            ?: run {
-                val warmFull = runCatching { bundleSession.warmIfNeeded(cleanSpdc, force = false) }.getOrNull()
-                warmFull?.embeddedAccessToken?.takeIf { it.isNotBlank() }
+        val authedRespToken =
+            tokenResp?.accessToken?.takeIf {
+                it.isNotBlank() && (cleanSpdc.isBlank() || !tokenResp.isAnonymous)
             }
-            ?: return@withLock null
+        val warmFullResult =
+            if (authedRespToken == null && usableQuickEmbeddedToken == null) {
+                runCatching { bundleSession.warmIfNeeded(cleanSpdc, force = false) }.getOrNull()
+            } else {
+                null
+            }
+        val usableWarmEmbeddedToken =
+            warmFullResult?.embeddedAccessToken?.takeIf {
+                it.isNotBlank() && (cleanSpdc.isBlank() || !warmFullResult.embeddedIsAnonymous)
+            }
+        val anonFallbackToken =
+            if (allowAnonymousFallback) {
+                tokenResp?.accessToken?.takeIf { it.isNotBlank() }
+                    ?: quickHtml?.embeddedAccessToken?.takeIf { it.isNotBlank() }
+                    ?: warmFullResult?.embeddedAccessToken?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+
+        val isResolvedAnonymous =
+            authedRespToken == null && usableQuickEmbeddedToken == null && usableWarmEmbeddedToken == null
+        val accessToken =
+            authedRespToken
+                ?: usableQuickEmbeddedToken
+                ?: usableWarmEmbeddedToken
+                ?: anonFallbackToken
+                ?: return@withLock null
 
         val clientId = tokenResp?.clientId?.takeIf { it.isNotBlank() } ?: SpotApiVault.defaultClientId()
         val expMs = tokenResp?.accessTokenExpirationTimestampMs ?: 0L
@@ -272,7 +308,7 @@ class Spotify {
             ?: ""
 
         val nextSession = CachedSpotSession(
-            spdc = cleanSpdc,
+            spdc = if (isResolvedAnonymous) "" else cleanSpdc,
             accessToken = accessToken,
             clientToken = clientToken,
             clientId = clientId,
@@ -280,7 +316,7 @@ class Spotify {
             ttlMs = ttlMs,
             mark = TimeSource.Monotonic.markNow(),
         )
-        if (cleanSpdc.isNotBlank()) {
+        if (!isResolvedAnonymous && cleanSpdc.isNotBlank()) {
             authSession = nextSession
         } else {
             anonSession = nextSession
@@ -547,7 +583,7 @@ class Spotify {
     // ========== User Liked Songs (SpotAPI fetchLibraryTracks + REST /v1/me/tracks) ==========
 
     suspend fun fetchLikedTracksWithSpdc(spdc: String, limit: Int = 100): Result<List<SpotifyTrackItem>> = runCatching {
-        val cleanSpdc = spdc.removePrefix("sp_dc=").trim()
+        val cleanSpdc = SpotifyClient.cleanSpdcValue(spdc)
         val collected = LinkedHashMap<String, SpotifyTrackItem>()
 
         // 1. SpotAPI Pathfinder fetchLibraryTracks
@@ -579,16 +615,23 @@ class Spotify {
             offset += items.size
         }
 
-        // 2. Fallback: REST /v1/me/tracks
+        // 2. Fallback: REST /v1/me/tracks with 401 refresh
         if (collected.isEmpty()) {
-            val token = getValidAccessToken(cleanSpdc)
+            var token = getValidAccessToken(cleanSpdc)
             if (!token.isNullOrBlank()) {
                 var restOffset = 0
                 while (collected.size < limit) {
-                    val page = runCatching {
-                        spotifyClient.getSpotifySavedTracks(token, limit = minOf(50, limit - collected.size), offset = restOffset)
-                            .body<SpotifySavedTracksResponse>()
+                    var resp = runCatching {
+                        spotifyClient.getSpotifySavedTracks(token!!, limit = minOf(50, limit - collected.size), offset = restOffset)
                     }.getOrNull() ?: break
+                    if (resp.status.value == 401) {
+                        token = getValidAccessToken(cleanSpdc, forceRefresh = true) ?: break
+                        resp = runCatching {
+                            spotifyClient.getSpotifySavedTracks(token, limit = minOf(50, limit - collected.size), offset = restOffset)
+                        }.getOrNull() ?: break
+                    }
+                    if (resp.status.value !in 200..299) break
+                    val page = runCatching { resp.body<SpotifySavedTracksResponse>() }.getOrNull() ?: break
                     val pageTracks = page.items.mapNotNull { it?.track }.filter { it.name.isNotBlank() }
                     if (pageTracks.isEmpty()) break
                     pageTracks.forEach { t -> collected.putIfAbsentCompat(t.id.ifBlank { t.name }, t) }
@@ -1040,13 +1083,14 @@ class Spotify {
         playlistId: String,
         trackLimit: Int = 100,
     ): Result<SpotifyPlaylistDetailResponse> = runCatching {
-        val cleanSpdc = spdc.removePrefix("sp_dc=").trim()
+        val cleanSpdc = SpotifyClient.cleanSpdcValue(spdc)
         val cleanId = playlistId
-            .removePrefix("spotify:playlist:")
-            .removePrefix("spotify:")
             .substringAfter("playlist/")
+            .substringAfterLast("playlist:")
+            .removePrefix("spotify:")
             .substringBefore("?")
             .substringBefore("/")
+            .substringAfterLast(":")
             .trim()
 
         // 1. Prefer SpotAPI Pathfinder fetchPlaylist / fetchPlaylistContents (works on private playlists with sp_dc AND editorial charts 37i9dQ...)
@@ -1056,14 +1100,99 @@ class Spotify {
         }
 
         // 2. Fallback to REST /v1/playlists/{id}
-        val token = getOrCreateSession(cleanSpdc, allowAnonymousFallback = true)?.accessToken
+        var token = getOrCreateSession(cleanSpdc, allowAnonymousFallback = true)?.accessToken
             ?: return@runCatching (pfDetail ?: throw Exception("Failed to obtain Spotify access token"))
-        val restDetail = spotifyClient.getSpotifyPlaylistById(token, cleanId).body<SpotifyPlaylistDetailResponse>()
-        if (restDetail.tracks.items.isNotEmpty() || pfDetail == null) {
-            restDetail
-        } else {
-            pfDetail
+        var restResp = runCatching { spotifyClient.getSpotifyPlaylistById(token, cleanId) }.getOrNull()
+        if (restResp?.status?.value == 401 && cleanSpdc.isNotBlank()) {
+            token = getOrCreateSession(cleanSpdc, forceRefresh = true, allowAnonymousFallback = true)?.accessToken ?: token
+            restResp = runCatching { spotifyClient.getSpotifyPlaylistById(token, cleanId) }.getOrNull()
         }
+        val restDetail =
+            restResp?.takeIf { it.status.value in 200..299 }?.let {
+                runCatching { it.body<SpotifyPlaylistDetailResponse>() }.getOrNull()
+            }
+        if (restDetail != null && (restDetail.tracks.items.isNotEmpty() || pfDetail == null)) {
+            restDetail
+        } else if (pfDetail != null) {
+            pfDetail
+        } else {
+            throw Exception("Playlist response empty (HTTP ${restResp?.status?.value ?: -1})")
+        }
+    }
+
+    suspend fun fetchAlbumByIdWithSpdc(
+        spdc: String,
+        albumId: String,
+    ): Result<SpotifyPlaylistDetailResponse> = runCatching {
+        val cleanSpdc = SpotifyClient.cleanSpdcValue(spdc)
+        val cleanId = albumId
+            .substringAfter("album/")
+            .substringAfterLast("album:")
+            .removePrefix("spotify:")
+            .substringBefore("?")
+            .substringBefore("/")
+            .substringAfterLast(":")
+            .trim()
+        val albumUri = "spotify:album:$cleanId"
+        val allowAnon = cleanSpdc.isBlank()
+        val pfData = executePathfinder(
+            spdc = cleanSpdc,
+            operationName = "getAlbum",
+            variables = buildJsonObject {
+                put("uri", albumUri)
+                put("locale", "")
+                put("offset", 0)
+                put("limit", 100)
+            },
+            allowAnonymous = allowAnon,
+        ) ?: if (!allowAnon) {
+            executePathfinder(
+                spdc = "",
+                operationName = "getAlbum",
+                variables = buildJsonObject {
+                    put("uri", albumUri)
+                    put("locale", "")
+                    put("offset", 0)
+                    put("limit", 100)
+                },
+                allowAnonymous = true,
+            )
+        } else {
+            null
+        }
+        val albumUnion = pfData?.obj("albumUnion") ?: throw Exception("Album metadata unavailable")
+        val name = albumUnion.str("name").orEmpty()
+        val coverArtSources = albumUnion.obj("coverArt")?.arr("sources")
+        val images = parseCoverSources(coverArtSources)
+        val firstArtist = albumUnion.obj("artists")?.arr("items")?.firstOrNull() as? JsonObject
+        val owner = SpotifyOwner(
+            displayName = firstArtist?.obj("profile")?.str("name") ?: firstArtist?.str("name") ?: "Spotify",
+            id = firstArtist?.str("id") ?: firstArtist?.str("uri")?.substringAfterLast(":"),
+        )
+        val trackItems =
+            (albumUnion.obj("tracksV2") ?: albumUnion.obj("tracks"))
+                ?.arr("items")
+                .orEmpty()
+        val entries = trackItems.mapNotNull { el ->
+            val tData = (el as? JsonObject)?.obj("track") ?: (el as? JsonObject) ?: return@mapNotNull null
+            val track = parsePathfinderTrack(tData, tData.str("uri")) ?: return@mapNotNull null
+            SpotifyPlaylistTrackEntry(
+                track = track.copy(
+                    album = track.album ?: SpotifyAlbumItem(id = cleanId, name = name, images = images),
+                ),
+            )
+        }
+        SpotifyPlaylistDetailResponse(
+            id = cleanId,
+            name = name,
+            description = albumUnion.str("label"),
+            images = images,
+            owner = owner,
+            tracks = SpotifyPlaylistTracksPage(
+                items = entries,
+                total = entries.size,
+            ),
+        )
     }
 
     private suspend fun fetchPathfinderPlaylist(
@@ -1074,7 +1203,7 @@ class Spotify {
         val playlistUri = "spotify:playlist:$playlistId"
         val allowAnon = cleanSpdc.isBlank()
 
-        // Try fetchPlaylist first, else fetchPlaylistMetadata + fetchPlaylistContents
+        // Prefer authenticated session when sp_dc is set; fall back to anonymous if needed.
         val fullData = executePathfinder(
             spdc = cleanSpdc,
             operationName = "fetchPlaylist",
@@ -1084,8 +1213,22 @@ class Spotify {
                 put("limit", minOf(100, trackLimit))
                 put("enableWatchFeedEntrypoint", false)
             },
-            allowAnonymous = allowAnon || true,
-        )
+            allowAnonymous = allowAnon,
+        ) ?: if (!allowAnon) {
+            executePathfinder(
+                spdc = "",
+                operationName = "fetchPlaylist",
+                variables = buildJsonObject {
+                    put("uri", playlistUri)
+                    put("offset", 0)
+                    put("limit", minOf(100, trackLimit))
+                    put("enableWatchFeedEntrypoint", false)
+                },
+                allowAnonymous = true,
+            )
+        } else {
+            null
+        }
         val playlistV2 = fullData?.obj("playlistV2")
 
         val metaNode = playlistV2 ?: executePathfinder(
@@ -1095,8 +1238,20 @@ class Spotify {
                 put("uri", playlistUri)
                 put("enableWatchFeedEntrypoint", false)
             },
-            allowAnonymous = true,
-        )?.obj("playlistV2") ?: return null
+            allowAnonymous = allowAnon,
+        )?.obj("playlistV2") ?: if (!allowAnon) {
+            executePathfinder(
+                spdc = "",
+                operationName = "fetchPlaylistMetadata",
+                variables = buildJsonObject {
+                    put("uri", playlistUri)
+                    put("enableWatchFeedEntrypoint", false)
+                },
+                allowAnonymous = true,
+            )?.obj("playlistV2")
+        } else {
+            null
+        } ?: return null
 
         val name = metaNode.str("name") ?: ""
         val description = metaNode.str("description")

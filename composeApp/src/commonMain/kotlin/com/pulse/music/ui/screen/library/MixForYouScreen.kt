@@ -48,6 +48,7 @@ import com.pulse.music.getPlatform
 import com.pulse.music.ui.component.AmbientGlowHeight
 import com.pulse.music.ui.component.GridLibraryPlaylist
 import com.pulse.music.ui.theme.desktopPanelDark
+import com.pulse.music.ui.theme.rememberAppHeaderBlurEnabled
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.LibraryViewModel
 import dev.chrisbanes.haze.HazeTint
@@ -82,7 +83,8 @@ fun MixForYouScreen(
 ) {
     val density = LocalDensity.current
     val mixForYou by viewModel.youTubeMixForYou.collectAsStateWithLifecycle()
-    val hazeState = rememberHazeState(blurEnabled = true)
+    val enableHeaderBlur = rememberAppHeaderBlurEnabled()
+    val hazeState = rememberHazeState(blurEnabled = enableHeaderBlur)
     val gridState = rememberLazyGridState()
     // Home's rule, verbatim: transparent only while pixel-0 is on screen. onScrolling is too
     // coarse for this — it stays "on top" through the whole first row. The frost itself is kept
@@ -185,7 +187,7 @@ fun MixForYouScreen(
                 .then(
                     if (atTop) {
                         Modifier.background(Color.Transparent)
-                    } else {
+                    } else if (enableHeaderBlur) {
                         // AlbumScreen's bar recipe, thinned to 0.3 — see SettingScreen.
                         Modifier.hazeEffect(hazeState) {
                             blurEnabled = true
@@ -197,6 +199,8 @@ fun MixForYouScreen(
                             this.backgroundColor = pageBackground
                             tints = listOf(HazeTint(pageBackground.copy(alpha = 0.3f)))
                         }
+                    } else {
+                        Modifier.background(pageBackground.copy(alpha = 0.94f))
                     },
                 ).onGloballyPositioned { coordinates ->
                     topAppBarHeight = with(density) { coordinates.size.height.toDp() }

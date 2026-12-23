@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.storage.StorageManager
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
 import coil3.imageLoader
 import com.eygraber.uri.Uri
 import com.eygraber.uri.toAndroidUri
@@ -336,5 +338,11 @@ actual fun changeLanguageNative(code: String) {
         AppCompatDelegate.setApplicationLocales(localeList)
     } catch (e: Exception) {
         e.printStackTrace()
+    }
+}
+
+actual suspend fun releaseIdlePlayerAndTrimMemory(platformContext: PlatformContext) {
+    withContext(Dispatchers.Main) {
+        runCatching { SingletonImageLoader.get(platformContext).memoryCache?.clear() }
     }
 }

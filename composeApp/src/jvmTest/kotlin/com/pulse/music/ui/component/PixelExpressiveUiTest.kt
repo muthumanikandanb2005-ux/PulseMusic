@@ -11,10 +11,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -706,5 +709,102 @@ class PixelExpressiveUiTest {
 
         assertTrue(settingsMobileLight > 5_000, "Settings BoardUI mobile light PNG too small: $settingsMobileLight")
         assertTrue(settingsMobileDark > 5_000, "Settings BoardUI mobile dark PNG too small: $settingsMobileDark")
+    }
+
+    @Test
+    fun abLoopStateTracksConfiguredAndActiveBounds() {
+        val empty = com.pulse.music.viewModel.SharedViewModel.AbLoopState()
+        assertTrue(!empty.isConfigured && !empty.isActive)
+
+        val startOnly = com.pulse.music.viewModel.SharedViewModel.AbLoopState(videoId = "abc", startMs = 15_000L, endMs = null)
+        assertTrue(startOnly.isConfigured && !startOnly.isActive)
+
+        val active = com.pulse.music.viewModel.SharedViewModel.AbLoopState(videoId = "abc", startMs = 15_000L, endMs = 45_000L)
+        assertTrue(active.isConfigured && active.isActive)
+
+        val invalid = com.pulse.music.viewModel.SharedViewModel.AbLoopState(videoId = "abc", startMs = 45_000L, endMs = 15_000L)
+        assertTrue(invalid.isConfigured && !invalid.isActive)
+    }
+
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Test
+    fun otaUpdateAndExpressiveProgressRenderUnderMaterialExpressiveTheme() {
+        val sampleUpdate = com.manikandan.domain.data.model.update.UpdateData(
+            tagName = "v4.2.13",
+            releaseTime = "2026-12-23T15:30:00Z",
+            title = "Pulse Music v4.2.13 - Canvas Video & Material Expressive",
+            body = "Canvas fixes & Material Expressive notifications",
+            changelog = listOf(
+                "Canvas Video Smoothness: Fixed Android & Desktop video stalls",
+                "Material 3 Expressive: Wavy progress bars & morphing loaders",
+                "Update Notifications: Full What's New details in notifications",
+            ),
+        )
+
+        val lightPngSize =
+            saveScenePng(420, 780, "ota-m3e-light.png") {
+                MaterialExpressiveTheme(colorScheme = testColorScheme(isDark = false)) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        com.pulse.music.ui.screen.home.HomeUpdateNotificationCard(
+                            update = sampleUpdate,
+                            downloadState =
+                                com.pulse.music.viewModel.SharedViewModel.UpdateDownloadState.Downloading(
+                                    progress = 0.64f,
+                                    downloadedBytes = 18_800_000L,
+                                    totalBytes = 29_400_000L,
+                                ),
+                            onDownload = {},
+                            onDismiss = {},
+                        )
+                        ExpressiveWavyProgressBar(progress = { 0.45f })
+                        ExpressiveIndeterminateWavyBar()
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ExpressiveLoadingSpinner(modifier = Modifier.size(36.dp), contained = true)
+                            ExpressiveCircularWavySpinner(modifier = Modifier.size(24.dp))
+                        }
+                    }
+                }
+            }
+
+        val darkPngSize =
+            saveScenePng(420, 780, "ota-m3e-dark.png") {
+                MaterialExpressiveTheme(colorScheme = testColorScheme(isDark = true)) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        com.pulse.music.ui.screen.home.HomeUpdateNotificationCard(
+                            update = sampleUpdate,
+                            downloadState = com.pulse.music.viewModel.SharedViewModel.UpdateDownloadState.ReadyToInstall,
+                            onDownload = {},
+                            onDismiss = {},
+                        )
+                        com.pulse.music.ui.screen.home.AppUpdateHistoryNotificationItem(
+                            notification = com.manikandan.domain.data.entities.NotificationEntity(
+                                channelId = "pulse_app_update_4.2.13",
+                                name = "Pulse Music v4.2.13 Update Available",
+                                type = com.manikandan.domain.data.entities.NotificationEntity.TYPE_APP_UPDATE,
+                                link = sampleUpdate.releaseUrl(),
+                                description = sampleUpdate.formatNotificationSummary(maxLines = 4),
+                            ),
+                            onInstallUpdate = {},
+                        )
+                    }
+                }
+            }
+
+        assertTrue(lightPngSize > 3_000, "OTA light MaterialExpressive PNG too small: $lightPngSize")
+        assertTrue(darkPngSize > 3_000, "OTA dark MaterialExpressive PNG too small: $darkPngSize")
     }
 }

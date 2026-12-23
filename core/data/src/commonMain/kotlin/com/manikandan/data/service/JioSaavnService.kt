@@ -4,6 +4,7 @@ import com.manikandan.data.mediaservice.TrackLanguageFilter
 import com.manikandan.domain.data.model.browse.album.Track
 import com.manikandan.domain.data.model.browse.playlist.Author
 import com.manikandan.domain.data.model.browse.playlist.PlaylistBrowse
+import com.manikandan.domain.data.model.home.chart.ItemArtist
 import com.manikandan.domain.data.model.searchResult.SearchSuggestions
 import com.manikandan.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.manikandan.domain.data.model.searchResult.songs.Album
@@ -489,6 +490,94 @@ object JioSaavnService {
             emptyList()
         }
     }
+
+    suspend fun getTrendingLaunchFeed(languageCode: String = "auto"): Triple<List<Track>, List<PlaylistsResult>, List<ItemArtist>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val langCookie = when (languageCode.lowercase()) {
+                    "ta" -> "tamil"
+                    "hi" -> "hindi"
+                    "te" -> "telugu"
+                    "ml" -> "malayalam"
+                    "kn" -> "kannada"
+                    "pa" -> "punjabi"
+                    "mr" -> "marathi"
+                    "bn" -> "bengali"
+                    "en" -> "english"
+                    else -> ""
+                }
+                val url = "https://www.jiosaavn.com/api.php?__call=webapi.getLaunchData&_format=json&_marker=0&api_version=4&ctx=web6dot0"
+                val response = client.get(url) {
+                    header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                    if (langCookie.isNotEmpty()) header("Cookie", "L=$langCookie")
+                }
+                if (response.status.value !in 200..299) {
+                    return@withContext Triple(emptyList(), emptyList(), emptyList())
+                }
+                val root = json.parseToJsonElement(response.bodyAsText()).jsonObject
+
+                fun parsePlaylistCards(arrKey: String): List<PlaylistsResult> {
+                    val arr = root[arrKey]?.jsonArray ?: return emptyList()
+                    return arr.mapNotNull { el ->
+                        val obj = el.jsonObject
+                        val type = obj["type"]?.jsonPrimitive?.content.orEmpty()
+                        if (type != "playlist" && type != "chart") return@mapNotNull null
+                        val id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                        val title = (obj["title"]?.jsonPrimitive?.content ?: "").unescapeHtml()
+                        if (title.isBlank()) return@mapNotNull null
+                        val img = (obj["image"]?.jsonPrimitive?.content ?: "")
+                            .replace("50x50", "500x500")
+                            .replace("150x150", "500x500")
+                        val countStr = obj["count"]?.jsonPrimitive?.content ?: obj["more_info"]?.jsonObject?.get("song_count")?.jsonPrimitive?.content ?: ""
+                        PlaylistsResult(
+                            author = "JioSaavn",
+                            browseId = "saavn_pl:$id",
+                            category = "PLAYLIST",
+                            itemCount = countStr,
+                            resultType = "Playlist",
+                            thumbnails = if (img.isNotBlank()) listOf(Thumbnail(url = img, width = 500, height = 500)) else emptyList(),
+                            title = title,
+                        )
+                    }
+                }
+
+                val charts = parsePlaylistCards("charts")
+                val topPlaylists = parsePlaylistCards("top_playlists")
+                val combinedPlaylists = (charts + topPlaylists).distinctBy { it.browseId }.take(14)
+
+                val artists =
+                    (root["artist_recos"]?.jsonArray ?: JsonArray(emptyList())).mapIndexedNotNull { idx, el ->
+                        val obj = el.jsonObject
+                        val id = obj["id"]?.jsonPrimitive?.content ?: return@mapIndexedNotNull null
+                        val name = (obj["title"]?.jsonPrimitive?.content ?: "").unescapeHtml()
+                        if (name.isBlank()) return@mapIndexedNotNull null
+                        val img = (obj["image"]?.jsonPrimitive?.content ?: "")
+                            .replace("50x50", "500x500")
+                            .replace("150x150", "500x500")
+                        ItemArtist(
+                            browseId = "saavn_artist:$id",
+                            rank = "${idx + 1}",
+                            subscribers = "JioSaavn",
+                            thumbnails = if (img.isNotBlank()) listOf(Thumbnail(url = img, width = 500, height = 500)) else emptyList(),
+                            title = name,
+                            trend = "",
+                        )
+                    }.take(12)
+
+                val topChartId = combinedPlaylists.firstOrNull()?.browseId
+                val trendingTracks =
+                    if (!topChartId.isNullOrBlank()) {
+                        runCatching { getPlaylistBrowse(topChartId)?.tracks.orEmpty() }.getOrDefault(emptyList()).take(20)
+                    } else {
+                        emptyList()
+                    }
+
+                Triple(trendingTracks, combinedPlaylists, artists)
+            } catch (e: Exception) {
+                Logger.d(TAG, "getTrendingLaunchFeed error: ${e.message}")
+                Triple(emptyList(), emptyList(), emptyList())
+            }
+        }
 
     /**
      * Retrieves playlist details and tracklist for a JioSaavn playlist.

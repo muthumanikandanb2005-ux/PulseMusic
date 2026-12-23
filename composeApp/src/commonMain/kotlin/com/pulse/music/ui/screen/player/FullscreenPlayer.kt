@@ -32,9 +32,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import com.pulse.music.ui.component.ExpressiveIndeterminateWavyBar
+import com.pulse.music.ui.component.ExpressiveWavyProgressBar
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -584,38 +586,32 @@ fun FullscreenPlayer(
                                     Crossfade(timelineState.loading) {
                                         if (it) {
                                             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                                                LinearProgressIndicator(
+                                                ExpressiveIndeterminateWavyBar(
                                                     modifier =
                                                         Modifier
                                                             .fillMaxWidth()
-                                                            .height(4.dp)
+                                                            .height(6.dp)
                                                             .padding(
                                                                 horizontal = 3.dp,
-                                                            ).clip(
-                                                                RoundedCornerShape(8.dp),
                                                             ),
-                                                    color = Color.Gray,
-                                                    trackColor = Color.DarkGray,
-                                                    strokeCap = StrokeCap.Round,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                                 )
                                             }
                                         } else {
                                             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                                                LinearProgressIndicator(
-                                                    progress = { timelineState.bufferedPercent.toFloat() / 100 },
+                                                ExpressiveWavyProgressBar(
+                                                    progress = { timelineState.bufferedPercent.toFloat() / 100f },
                                                     modifier =
                                                         Modifier
                                                             .fillMaxWidth()
                                                             .height(4.dp)
                                                             .padding(
                                                                 horizontal = 3.dp,
-                                                            ).clip(
-                                                                RoundedCornerShape(8.dp),
                                                             ),
-                                                    color = Color.Gray,
-                                                    trackColor = Color.DarkGray,
-                                                    strokeCap = StrokeCap.Round,
-                                                    drawStopIndicator = {},
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                    waveAmplitude = 0f,
                                                 )
                                             }
                                         }

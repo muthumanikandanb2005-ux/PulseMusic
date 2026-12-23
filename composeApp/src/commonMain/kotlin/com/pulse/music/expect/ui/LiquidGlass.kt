@@ -32,6 +32,15 @@ typealias PlatformBackdrop = LayerBackdrop
 /** Marks a composable as the source layer that sibling glass surfaces refract. */
 fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier = this.nativeBackdrop(backdrop)
 
+/**
+ * Attaches [layerBackdrop] only when [enabled] is true so high-performance or non-glass modes avoid
+ * extra offscreen layer captures on every frame.
+ */
+fun Modifier.optionalLayerBackdrop(
+    backdrop: PlatformBackdrop,
+    enabled: Boolean,
+): Modifier = if (enabled) this.layerBackdrop(backdrop) else this
+
 @Composable
 fun rememberBackdrop(color: Color): PlatformBackdrop =
     rememberLayerBackdrop {

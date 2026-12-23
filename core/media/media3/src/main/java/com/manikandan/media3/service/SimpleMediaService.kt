@@ -170,6 +170,7 @@ internal class SimpleMediaService :
     override fun onCreate() {
         super.onCreate()
         Logger.w("Service", "Simple Media Service Created")
+        runCatching { getKoin().getOrNull<com.manikandan.media3.cast.CastHandoffManager>() }
 
         coroutineScope.launch(Dispatchers.IO) {
             combine(

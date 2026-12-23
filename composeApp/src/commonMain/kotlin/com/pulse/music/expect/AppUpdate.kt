@@ -8,3 +8,5 @@ expect suspend fun downloadAndInstallAppUpdate(
     onReadyToInstall: () -> Unit,
     onError: (String) -> Unit,
 )
+
+expect fun notifyAppUpdateAvailable(update: UpdateData)

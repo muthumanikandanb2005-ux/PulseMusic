@@ -29,16 +29,21 @@ class LogInViewModel(
 
     fun saveSpotifySpdc(cookieOrSpdc: String) {
         viewModelScope.launch {
-            val spdcValue = if (cookieOrSpdc.contains("sp_dc=")) {
-                cookieOrSpdc
+            val trimmed = cookieOrSpdc.trim()
+            var spdcValue = if (trimmed.contains("sp_dc=", ignoreCase = true)) {
+                trimmed
                     .split(";")
                     .map { it.trim() }
-                    .firstOrNull { it.startsWith("sp_dc=") }
-                    ?.substringAfter("sp_dc=")
+                    .firstOrNull { it.startsWith("sp_dc=", ignoreCase = true) }
+                    ?.substringAfter("=")
                     ?: ""
             } else {
-                cookieOrSpdc.trim()
+                trimmed
             }
+            while (spdcValue.trim().startsWith("sp_dc=", ignoreCase = true)) {
+                spdcValue = spdcValue.trim().substringAfter("=")
+            }
+            spdcValue = spdcValue.trim().trim('"', '\'').substringBefore(";").trim()
 
             if (spdcValue.isNotEmpty()) {
                 dataStoreManager.setSpdc(spdcValue)

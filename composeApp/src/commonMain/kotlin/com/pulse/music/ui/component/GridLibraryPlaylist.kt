@@ -241,11 +241,20 @@ internal inline fun <reified T> GridLibraryPlaylist(
                                     }
 
                                     is LocalPlaylistEntity -> {
-                                        navController.navigate(
-                                            LocalPlaylistDestination(
-                                                item.id,
-                                            ),
-                                        )
+                                        if (item.youtubePlaylistId?.startsWith("spotify:") == true && item.tracks.isNullOrEmpty()) {
+                                            navController.navigate(
+                                                PlaylistDestination(
+                                                    item.youtubePlaylistId!!,
+                                                    isYourYouTubePlaylist = false,
+                                                ),
+                                            )
+                                        } else {
+                                            navController.navigate(
+                                                LocalPlaylistDestination(
+                                                    item.id,
+                                                ),
+                                            )
+                                        }
                                     }
 
                                     is PlaylistsResult -> {

@@ -23,3 +23,7 @@ actual suspend fun downloadAndInstallAppUpdate(
     }
     onReadyToInstall()
 }
+
+actual fun notifyAppUpdateAvailable(update: UpdateData) {
+    // No-op on iOS (App Store / AltStore / TestFlight handles OS update banners).
+}

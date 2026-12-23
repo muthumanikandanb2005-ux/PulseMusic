@@ -73,7 +73,7 @@ import com.pulse.music.ui.component.DownloadingIndicator
 import com.manikandan.domain.data.entities.DownloadState
 import com.manikandan.domain.data.model.browse.album.Track
 import com.manikandan.domain.utils.toSongEntity
-import com.pulse.music.expect.ui.layerBackdrop
+import com.pulse.music.expect.ui.optionalLayerBackdrop
 import com.pulse.music.expect.ui.rememberBackdrop
 import com.pulse.music.expect.ui.toImageBitmap
 import com.pulse.music.extension.artworkScrimBrush
@@ -105,6 +105,8 @@ import com.pulse.music.ui.icon.Shuffle
 import com.pulse.music.ui.icon.PulseIcons
 import com.pulse.music.ui.navigation.destination.list.AlbumDestination
 import com.pulse.music.ui.navigation.destination.list.ArtistDestination
+import com.pulse.music.ui.theme.rememberAppHeaderBlurEnabled
+import com.pulse.music.ui.theme.rememberLayerBackdropEnabled
 import com.pulse.music.ui.theme.seed
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.AlbumViewModel
@@ -184,9 +186,10 @@ fun AlbumScreen(
         shouldHideTopBar = !firstItemVisible
     }
     val paletteState = rememberPaletteState()
+    val enableHeaderBlur = rememberAppHeaderBlurEnabled()
     val hazeState =
         rememberHazeState(
-            blurEnabled = true,
+            blurEnabled = enableHeaderBlur,
         )
     var bitmap by remember {
         mutableStateOf<ImageBitmap?>(null)
@@ -264,7 +267,12 @@ fun AlbumScreen(
                                                     .height((screenInfo.hDP / 2).dp),
                                         ) {
                                             // Inner Box — backdrop SOURCE (artwork + overlays only, NO glass)
-                                            Box(modifier = Modifier.fillMaxSize().layerBackdrop(artworkBackdrop)) {
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxSize()
+                                                        .optionalLayerBackdrop(artworkBackdrop, rememberLayerBackdropEnabled()),
+                                            ) {
                                                 AsyncImage(
                                                     model =
                                                         ImageRequest
@@ -409,7 +417,7 @@ fun AlbumScreen(
                                                 modifier =
                                                     Modifier
                                                         .fillMaxWidth()
-                                                        .layerBackdrop(headerBackdrop)
+                                                        .optionalLayerBackdrop(headerBackdrop, rememberLayerBackdropEnabled())
                                                         .windowInsetsPadding(WindowInsets.statusBars)
                                                         .padding(horizontal = 32.dp, vertical = 16.dp),
                                             ) {
@@ -958,11 +966,15 @@ fun AlbumScreen(
                                 containerColor = Color.Transparent,
                             ),
                         modifier =
-                            Modifier.hazeEffect(hazeState) {
-                                blurEnabled = true
-                                blurRadius = 24.dp
-                                backgroundColor = mutedPaletteBg
-                                tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                            if (enableHeaderBlur) {
+                                Modifier.hazeEffect(hazeState) {
+                                    blurEnabled = true
+                                    blurRadius = 24.dp
+                                    backgroundColor = mutedPaletteBg
+                                    tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                                }
+                            } else {
+                                Modifier.background(mutedPaletteBg.copy(alpha = 0.94f))
                             },
                     )
                 }
@@ -978,11 +990,15 @@ fun AlbumScreen(
                         },
                         onOpenActions = { showSelectionSheet = true },
                         modifier =
-                            Modifier.hazeEffect(hazeState) {
-                                blurEnabled = true
-                                blurRadius = 24.dp
-                                backgroundColor = mutedPaletteBg
-                                tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                            if (enableHeaderBlur) {
+                                Modifier.hazeEffect(hazeState) {
+                                    blurEnabled = true
+                                    blurRadius = 24.dp
+                                    backgroundColor = mutedPaletteBg
+                                    tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                                }
+                            } else {
+                                Modifier.background(mutedPaletteBg.copy(alpha = 0.94f))
                             },
                     )
                 }

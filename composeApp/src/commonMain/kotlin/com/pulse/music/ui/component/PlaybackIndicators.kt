@@ -62,17 +62,23 @@ fun AudioPlayingIndicator(
     modifier: Modifier = Modifier,
     color: Color = AudioIndicatorCyan,
 ) {
-    val transition = rememberInfiniteTransition(label = "audioPlaying")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = AUDIO_CYCLE_MS, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "phase",
-    )
+    val reduced = com.pulse.music.ui.theme.LocalReduceAnimations.current
+    val phase =
+        if (reduced) {
+            0.35f
+        } else {
+            val transition = rememberInfiniteTransition(label = "audioPlaying")
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = AUDIO_CYCLE_MS, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                label = "phase",
+            ).value
+        }
 
     Canvas(modifier = modifier) {
         val scale = minOf(size.width / AUDIO_COMP_WIDTH, size.height / AUDIO_COMP_HEIGHT)
@@ -135,17 +141,23 @@ fun DownloadingIndicator(
     modifier: Modifier = Modifier,
     color: Color = Color.White,
 ) {
-    val transition = rememberInfiniteTransition(label = "downloading")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = DOWNLOAD_CYCLE_MS, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "phase",
-    )
+    val reduced = com.pulse.music.ui.theme.LocalReduceAnimations.current
+    val phase =
+        if (reduced) {
+            0.25f
+        } else {
+            val transition = rememberInfiniteTransition(label = "downloading")
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = DOWNLOAD_CYCLE_MS, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                label = "phase",
+            ).value
+        }
 
     Canvas(modifier = modifier) {
         val scale = minOf(size.width, size.height) / DL_COMP

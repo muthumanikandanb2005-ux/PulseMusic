@@ -80,6 +80,8 @@ import com.manikandan.domain.utils.toSongEntity
 import com.manikandan.domain.utils.toTrack
 import com.manikandan.logger.Logger
 import com.my.kizzy.DiscordRPC
+import com.pulsemusic.media_jvm.memory.MemoryTrimmer
+import com.pulsemusic.media_jvm.mpv.MpvPlayerAdapter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -195,16 +197,10 @@ class JvmMediaPlayerHandlerImpl(
         return publishedMs
     }
 
-    // Linux (MPRIS) and Windows (SMTC) both go through NPYC/JMTC; macOS uses the
-    // dedicated MacOSMediaIntegration below. runCatching keeps a failed native
-    // init from taking down the whole handler — every nypc call site is already
-    // null-safe, so a null here simply disables system media controls.
-    private val nypc =
-        if (getPlatform() is Platform.Linux || getPlatform() is Platform.Windows) {
-            runCatching { NPYC(getPlatform()) }.getOrNull()
-        } else {
-            null
-        }
+    // Linux (MPRIS) and Windows (SMTC) both go through NPYC/JMTC; initialized asynchronously
+    // after construction so startup does not block on native COM / D-Bus setup.
+    @Volatile
+    private var nypc: NPYC? = null
 
     // macOS Media Integration (Now Playing Center + Remote Command Center)
     private var consecutivePlayerErrors = 0
@@ -431,6 +427,12 @@ class JvmMediaPlayerHandlerImpl(
         }
 
     //
+    @Volatile
+    private var dontRepeatSessionCached: Boolean = false
+
+    @Volatile
+    private var saferVolumeLimitCached: Boolean = false
+
     init {
         player.addListener(this)
         progressJob = Job()
@@ -564,38 +566,61 @@ class JvmMediaPlayerHandlerImpl(
                         },
                 )
         }
-            player.volume = dataStoreManager.playerVolume.first()
+        player.volume = dataStoreManager.playerVolume.first()
             mayBeRestoreQueue()
         }
-        nypc?.setListener(
-            object : NowPlayingListener {
-                override fun onPlayPause() {
-                    coroutineScope.launch {
-                        onPlayerEvent(PlayerEvent.PlayPause)
-                    }
+        backgroundScope.launch {
+            dataStoreManager.getString(DataStoreManager.DONT_REPEAT_SESSION).collect {
+                dontRepeatSessionCached = it.equals("true", ignoreCase = true)
+            }
+        }
+        backgroundScope.launch {
+            dataStoreManager.saferVolumeLimitEnabled.collect { enabled ->
+                saferVolumeLimitCached = enabled
+                if (enabled && player.volume > 0.75f) {
+                    player.volume = 0.75f
                 }
+            }
+        }
+        coroutineScope.launch(Dispatchers.Default) {
+            val platform = getPlatform()
+            if (platform is Platform.Linux || platform is Platform.Windows) {
+                val created = runCatching { NPYC(platform) }.getOrNull()
+                if (created != null) {
+                    created.setListener(
+                        object : NowPlayingListener {
+                            override fun onPlayPause() {
+                                coroutineScope.launch {
+                                    onPlayerEvent(PlayerEvent.PlayPause)
+                                }
+                            }
 
-                override fun onNext() {
-                    coroutineScope.launch {
-                        onPlayerEvent(PlayerEvent.Next)
-                    }
-                }
+                            override fun onNext() {
+                                coroutineScope.launch {
+                                    onPlayerEvent(PlayerEvent.Next)
+                                }
+                            }
 
-                override fun onPrevious() {
-                    coroutineScope.launch {
-                        onPlayerEvent(PlayerEvent.Previous)
-                    }
-                }
+                            override fun onPrevious() {
+                                coroutineScope.launch {
+                                    onPlayerEvent(PlayerEvent.Previous)
+                                }
+                            }
 
-                override fun onStop() {
-                    coroutineScope.launch {
-                        onPlayerEvent(PlayerEvent.Stop)
-                    }
+                            override fun onStop() {
+                                coroutineScope.launch {
+                                    onPlayerEvent(PlayerEvent.Stop)
+                                }
+                            }
+                        },
+                    )
+                    nypc = created
+                    updateNotification()
                 }
-            },
-        )
-        // Initialize macOS media integration
-        initializeMacOSMediaIntegration()
+            }
+            // Initialize macOS media integration off the constructor path
+            initializeMacOSMediaIntegration()
+        }
         coroutineScope.launch {
             dataStoreManager.endlessQueue.collect {
                 isEndlessQueueCached = (it == TRUE)
@@ -1180,8 +1205,17 @@ class JvmMediaPlayerHandlerImpl(
     override suspend fun onPlayerEvent(playerEvent: PlayerEvent) {
         when (playerEvent) {
             is PlayerEvent.UpdateVolume -> {
-                Logger.w(TAG, "onPlayerEvent: UpdateVolume ${playerEvent.newVolume}")
-                player.volume = playerEvent.newVolume
+                val targetVol =
+                    if (saferVolumeLimitCached && playerEvent.newVolume > 0.75f) {
+                        coroutineScope.launch(Dispatchers.Main) {
+                            runCatching { showToast(ToastType.SaferVolumeLimitActive) }
+                        }
+                        0.75f
+                    } else {
+                        playerEvent.newVolume
+                    }
+                Logger.w(TAG, "onPlayerEvent: UpdateVolume $targetVol (requested=${playerEvent.newVolume})")
+                player.volume = targetVol
             }
 
             PlayerEvent.Backward -> {
@@ -1912,7 +1946,12 @@ class JvmMediaPlayerHandlerImpl(
                         val unqueuedTracks = discoveryTracks.filter { it.videoId !in currentQueueIds }
                         // 2. Must not be in sessionSeenVideoIds (never repeat played/skipped songs)
                         val unseenTracks = unqueuedTracks.filter { it.videoId !in sessionSeenVideoIds }
-                        val pool = if (unseenTracks.isNotEmpty()) unseenTracks else unqueuedTracks
+                        val pool =
+                            when {
+                                unseenTracks.isNotEmpty() -> unseenTracks
+                                dontRepeatSessionCached -> emptyList()
+                                else -> unqueuedTracks
+                            }
 
                         // 3. Must strictly match the same language as current playing context
                         val languageMatched = pool.filter { TrackLanguageFilter.isCompatibleLanguage(it, refTracks) }
@@ -2599,7 +2638,11 @@ class JvmMediaPlayerHandlerImpl(
     }
 
     override fun mayBeRestoreQueue() {
-        coroutineScope.launch { restoreSavedQueue(playWhenReady = false) }
+        coroutineScope.launch {
+            // Let the first Desktop UI frame render before initializing libmpv & restoring queue
+            delay(350L)
+            restoreSavedQueue(playWhenReady = false)
+        }
     }
 
     override suspend fun restoreQueueAndPlay(): Boolean = restoreSavedQueue(playWhenReady = true)
@@ -2615,6 +2658,10 @@ class JvmMediaPlayerHandlerImpl(
     private suspend fun restoreSavedQueue(playWhenReady: Boolean): Boolean =
         restoreQueueMutex.withLock {
             if (!playWhenReady) {
+                val restorePref = dataStoreManager.getString(DataStoreManager.RESTORE_QUEUE_ON_STARTUP).firstOrNull()
+                if (restorePref == "false") {
+                    return@withLock false
+                }
                 player.playWhenReady = false
                 player.pause()
             }
@@ -2671,6 +2718,10 @@ class JvmMediaPlayerHandlerImpl(
             resetCrossfade()
             player.seekTo(index, savedPosition)
             if (!playWhenReady) {
+                val restorePref = dataStoreManager.getString(DataStoreManager.RESTORE_QUEUE_ON_STARTUP).firstOrNull()
+                if (restorePref == "false") {
+                    return@withLock false
+                }
                 player.playWhenReady = false
                 player.pause()
             }
@@ -2699,12 +2750,22 @@ class JvmMediaPlayerHandlerImpl(
                         else -> HearingSafetyStatus.SAFE
                     }
 
+                    val actualVolumeRatio = player.volume.coerceIn(0f, 1f)
+                    val saferVolEnabled = runCatching { dataStoreManager.saferVolumeLimitEnabled.firstOrNull() }.getOrNull() ?: false
+                    saferVolumeLimitCached = saferVolEnabled
+                    if (saferVolEnabled && actualVolumeRatio > 0.76f) {
+                        withContext(Dispatchers.Main) {
+                            player.volume = 0.75f
+                            runCatching { showToast(ToastType.SaferVolumeLimitActive) }
+                        }
+                    }
+
                     _listeningHealthState.update {
                         it.copy(
                             sessionMinutes = sessionMins,
                             todayMinutes = it.todayMinutes + (if (continuousPlaybackSeconds % 60 == 0) 1 else 0),
                             isHeadphonesActive = true,
-                            currentVolumeRatio = 0.5f,
+                            currentVolumeRatio = if (saferVolEnabled) minOf(actualVolumeRatio, 0.75f) else actualVolumeRatio,
                             hearingSafetyStatus = doseStatus,
                         )
                     }
@@ -3303,5 +3364,15 @@ class JvmMediaPlayerHandlerImpl(
      */
     private fun clearMacOSNowPlayingInfo() {
         macOSMediaIntegration?.clearNowPlayingInfo()
+    }
+
+    override fun optimizeMemory() {
+        backgroundScope.launch {
+            runCatching { (player as? MpvPlayerAdapter)?.releaseIdlePrecache() }
+            runCatching {
+                MemoryTrimmer.resetThrottle()
+                MemoryTrimmer.trim("settings_manual")
+            }
+        }
     }
 }

@@ -46,11 +46,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import com.pulse.music.ui.component.ExpressiveIndeterminateWavyBar
+import com.pulse.music.ui.component.ExpressiveWavyProgressBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -87,8 +89,10 @@ import com.pulse.music.Platform
 import com.pulse.music.expect.toggleMiniPlayer
 import com.pulse.music.expect.ui.PlatformBackdrop
 import com.pulse.music.expect.ui.isLyricsBlurSupported
-import com.pulse.music.expect.ui.layerBackdrop
+import com.pulse.music.expect.ui.optionalLayerBackdrop
 import com.pulse.music.expect.ui.rememberBackdrop
+import com.pulse.music.ui.theme.rememberLayerBackdropEnabled
+import com.pulse.music.ui.theme.rememberReducedMotion
 import com.pulse.music.extension.KeepScreenOn
 import com.pulse.music.extension.formatDuration
 import com.pulse.music.extension.getScreenSizeInfo
@@ -178,7 +182,6 @@ fun FullscreenLyricsContent(
     val fullscreenAppleLyrics =
         fullscreenLyricsStyle == DataStoreManager.LYRICS_STYLE_APPLE_MUSIC && isLyricsBlurSupported()
     val screenDataState by sharedViewModel.nowPlayingScreenData.collectAsStateWithLifecycle()
-    val timelineState by sharedViewModel.timeline.collectAsStateWithLifecycle()
     // Same correction LyricsView applies to the sheet itself, so the line the share picker opens on
     // is the line the listener is actually hearing.
     val fullscreenLyricsOffsetMs by sharedViewModel.getLyricsOffsetMs().collectAsStateWithLifecycle(0)
@@ -187,10 +190,6 @@ fun FullscreenLyricsContent(
     val coroutineScope = rememberCoroutineScope()
     val localDensity = LocalDensity.current
     val windowInsets = WindowInsets.systemBars
-
-    var sliderValue by rememberSaveable {
-        mutableFloatStateOf(0f)
-    }
 
     // Auto-hide controls state - Only hide control buttons, not title/progress
     var showControlButtons by rememberSaveable {
@@ -207,15 +206,6 @@ fun FullscreenLyricsContent(
             delay(4000) // Hide after 4 seconds
             showControlButtons = false
         }
-    }
-
-    LaunchedEffect(key1 = timelineState) {
-        sliderValue =
-            if (timelineState.total > 0L) {
-                timelineState.current.toFloat() * 100 / timelineState.total.toFloat()
-            } else {
-                0f
-            }
     }
 
     if (screenDataState.lyricsData != null) {
@@ -289,24 +279,7 @@ fun FullscreenLyricsContent(
                 )
             }
         } else {
-            // Crossfade: RGB rainbow color cycling when transitioning between tracks
-            val infiniteTransition = rememberInfiniteTransition(label = "crossfadeRainbow")
-            val rainbowHue by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec =
-                    infiniteRepeatable(
-                        animation = tween(1000, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart,
-                    ),
-                label = "rainbowHue",
-            )
-            val rainbowColor = hsvToColor(rainbowHue, 1f, 1f)
-            val sliderTrackColor by animateColorAsState(
-                targetValue = if (timelineState.isCrossfading) rainbowColor else Color.White,
-                animationSpec = tween(300),
-                label = "sliderCrossfadeColor",
-            )
+            val enableBackdrop = rememberLayerBackdropEnabled()
             Box(modifier = Modifier.fillMaxSize()) {
                 // Dynamic multi-colour ambient moving light background according to album image
                 val prim = if (state.startColor.value.isSpecified && state.startColor.value != Color.Black) {
@@ -320,7 +293,7 @@ fun FullscreenLyricsContent(
                     primaryColor = prim,
                     secondaryColor = state.ambientSecondaryColor,
                     alphaMultiplier = 0.85f,
-                    modifier = if (isDesktop) Modifier.layerBackdrop(backdrop) else Modifier,
+                    modifier = if (isDesktop) Modifier.optionalLayerBackdrop(backdrop, enableBackdrop) else Modifier,
                 )
 
                 // ── Foreground content column ─────────────────────────────────────
@@ -506,165 +479,10 @@ fun FullscreenLyricsContent(
                         )
                     }
 
-                    // Progress Bar and Time - Always visible
+                    // Progress Bar and Time - Isolated so 30Hz timeline ticks don't recompose lyrics/header
                     Column {
-                        // Real Slider
-                        Box(
-                            Modifier
-                                .padding(
-                                    top = 15.dp,
-                                ).padding(horizontal = 40.dp),
-                        ) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(24.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Crossfade(timelineState.loading) {
-                                    if (it) {
-                                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                                            LinearProgressIndicator(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .height(4.dp)
-                                                        .padding(
-                                                            horizontal = 3.dp,
-                                                        ).clip(
-                                                            RoundedCornerShape(8.dp),
-                                                        ),
-                                                color = Color.Gray,
-                                                trackColor = Color.DarkGray,
-                                                strokeCap = StrokeCap.Round,
-                                            )
-                                        }
-                                    } else {
-                                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                                            LinearProgressIndicator(
-                                                progress = { timelineState.bufferedPercent.toFloat() / 100 },
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .height(4.dp)
-                                                        .padding(
-                                                            horizontal = 3.dp,
-                                                        ).clip(
-                                                            RoundedCornerShape(8.dp),
-                                                        ),
-                                                color = Color.Gray,
-                                                trackColor = Color.DarkGray,
-                                                strokeCap = StrokeCap.Round,
-                                                drawStopIndicator = {},
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                                Slider(
-                                    // Fraction, not 0..100 — see the note in NowPlayingScreen:
-                                    // material3 alpha25 drops valueRange on its binary-compatibility
-                                    // overload.
-                                    value = sliderValue / 100f,
-                                    onValueChange = {
-                                        sharedViewModel.onUIEvent(
-                                            UIEvent.UpdateProgress(it * 100f),
-                                        )
-                                    },
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 3.dp)
-                                            .align(
-                                                Alignment.TopCenter,
-                                            ),
-                                    track = { sliderState ->
-                                        SliderDefaults.Track(
-                                            modifier =
-                                                Modifier
-                                                    .height(5.dp),
-                                            enabled = true,
-                                            sliderState = sliderState,
-                                            colors =
-                                                SliderDefaults.colors().copy(
-                                                    thumbColor = sliderTrackColor,
-                                                    activeTrackColor = sliderTrackColor,
-                                                    inactiveTrackColor = Color.Transparent,
-                                                ),
-                                            thumbTrackGapSize = 0.dp,
-                                            drawTick = { _, _ -> },
-                                            drawStopIndicator = null,
-                                        )
-                                    },
-                                    thumb = {
-                                        SliderDefaults.Thumb(
-                                            modifier =
-                                                Modifier
-                                                    .height(18.dp)
-                                                    .width(8.dp)
-                                                    .padding(
-                                                        vertical = 4.dp,
-                                                    ),
-                                            thumbSize = DpSize(8.dp, 8.dp),
-                                            interactionSource =
-                                                remember {
-                                                    MutableInteractionSource()
-                                                },
-                                            colors =
-                                                SliderDefaults.colors().copy(
-                                                    thumbColor = Color.White,
-                                                    activeTrackColor = Color.White,
-                                                    inactiveTrackColor = Color.Transparent,
-                                                ),
-                                            enabled = true,
-                                        )
-                                    },
-                                )
-                            }
-                        }
+                        FullscreenLyricsTimelineSection(sharedViewModel = sharedViewModel)
                         LazyColumn {
-                            item {
-                                // Time Layout
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 40.dp),
-                                ) {
-                                    Text(
-                                        text = formatDuration(timelineState.current),
-                                        style = typo().bodyMedium,
-                                        modifier = Modifier.weight(1f),
-                                        textAlign = TextAlign.Left,
-                                    )
-                                    AnimatedVisibility(
-                                        enter = fadeIn(),
-                                        exit = fadeOut(),
-                                        visible = timelineState.isCrossfading,
-                                    ) {
-                                        Text(
-                                            text = stringResource(Res.string.crossfading),
-                                            style = typo().bodyMedium,
-                                            modifier = Modifier.weight(1f),
-                                            textAlign = TextAlign.Center,
-                                        )
-                                    }
-                                    Text(
-                                        text = formatDuration(timelineState.total),
-                                        style = typo().bodyMedium,
-                                        modifier = Modifier.weight(1f),
-                                        textAlign = TextAlign.Right,
-                                    )
-                                }
-
-                                Spacer(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .height(5.dp),
-                                )
-                            }
 
                             item {
                                 // Control Buttons - Animated visibility
@@ -795,7 +613,7 @@ fun FullscreenLyricsContent(
                 artistName = screenDataState.artistName,
                 artwork = screenDataState.bitmap,
                 seedColor = color,
-                initialLineIndex = shareTimedLineIndexes.activeIndexAt(timelineState.current - fullscreenLyricsOffsetMs),
+                initialLineIndex = shareTimedLineIndexes.activeIndexAt(sharedViewModel.timeline.value.current - fullscreenLyricsOffsetMs),
                 videoId = videoId,
                 onDismiss = { showShareLyricsSheet = false },
             )
@@ -821,7 +639,12 @@ private fun FullscreenLyricsLandscape(
     Box(modifier = Modifier.fillMaxSize()) {
         // The glass backdrop source. The Desktop chrome drawn over this layout is a sibling of this
         // whole Box, never a child of it.
-        Box(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .optionalLayerBackdrop(backdrop, rememberLayerBackdropEnabled()),
+        ) {
             val prim = if (state.startColor.value.isSpecified && state.startColor.value != Color.Black) {
                 state.startColor.value
             } else if (state.ambientColor.isSpecified && state.ambientColor != Color.Transparent) {
@@ -1198,40 +1021,53 @@ internal fun AnimatedLyricsGradientBackground(
     val midColor2 = remember { Animatable(color.copy(alpha = 0.85f)) }
     val endColor = remember { Animatable(Color.Black) }
 
-    // Dynamic gradient animation - MULTIPLE DIRECTIONS
-    // Replaces the previous `while(true) { delay(16) }` loop with a Compose
-    // infinite transition.
-    val gradientTransition = rememberInfiniteTransition(label = "lyricsGradient")
-    val animatedAngle by gradientTransition.animateFloat(
-        initialValue = -45f,
-        targetValue = 45f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 6000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "lyricsGradientAngle",
-    )
-    val animatedOffsetX by gradientTransition.animateFloat(
-        initialValue = -1500f,
-        targetValue = 1500f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 8000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "lyricsGradientOffsetX",
-    )
-    val animatedOffsetY by gradientTransition.animateFloat(
-        initialValue = -1000f,
-        targetValue = 1000f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 8000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "lyricsGradientOffsetY",
-    )
+    val reduced = rememberReducedMotion()
+    val animatedAngle: Float
+    val animatedOffsetX: Float
+    val animatedOffsetY: Float
+    if (reduced) {
+        animatedAngle = 0f
+        animatedOffsetX = 0f
+        animatedOffsetY = 0f
+    } else {
+        // Dynamic gradient animation - MULTIPLE DIRECTIONS
+        // Replaces the previous `while(true) { delay(16) }` loop with a Compose
+        // infinite transition.
+        val gradientTransition = rememberInfiniteTransition(label = "lyricsGradient")
+        animatedAngle =
+            gradientTransition.animateFloat(
+                initialValue = -45f,
+                targetValue = 45f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = 6000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "lyricsGradientAngle",
+            ).value
+        animatedOffsetX =
+            gradientTransition.animateFloat(
+                initialValue = -1500f,
+                targetValue = 1500f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = 8000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "lyricsGradientOffsetX",
+            ).value
+        animatedOffsetY =
+            gradientTransition.animateFloat(
+                initialValue = -1000f,
+                targetValue = 1000f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = 8000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "lyricsGradientOffsetY",
+            ).value
+    }
     val gradientAngle = animatedAngle
     val gradientOffsetX = animatedOffsetX
     val gradientOffsetY = animatedOffsetY
@@ -1291,4 +1127,167 @@ internal fun AnimatedLyricsGradientBackground(
                     ),
                 ),
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FullscreenLyricsTimelineSection(sharedViewModel: SharedViewModel) {
+    val timelineState by sharedViewModel.timeline.collectAsStateWithLifecycle()
+    val sliderValue =
+        if (timelineState.total > 0L) {
+            (timelineState.current.toFloat() * 100f / timelineState.total.toFloat()).coerceIn(0f, 100f)
+        } else {
+            0f
+        }
+    val sliderTrackColor =
+        if (timelineState.isCrossfading && !rememberReducedMotion()) {
+            val infiniteTransition = rememberInfiniteTransition(label = "crossfadeRainbow")
+            val rainbowHue by infiniteTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(1000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                label = "rainbowHue",
+            )
+            val color by animateColorAsState(
+                targetValue = hsvToColor(rainbowHue, 1f, 1f),
+                animationSpec = tween(300),
+                label = "sliderCrossfadeColor",
+            )
+            color
+        } else {
+            Color.White
+        }
+
+    Column {
+        Box(
+            Modifier
+                .padding(top = 15.dp)
+                .padding(horizontal = 40.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Crossfade(timelineState.loading) {
+                    if (it) {
+                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                            ExpressiveIndeterminateWavyBar(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .padding(horizontal = 3.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            )
+                        }
+                    } else {
+                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                            ExpressiveWavyProgressBar(
+                                progress = { timelineState.bufferedPercent.toFloat() / 100f },
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .padding(horizontal = 3.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                waveAmplitude = 0f,
+                            )
+                        }
+                    }
+                }
+            }
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                Slider(
+                    value = sliderValue / 100f,
+                    onValueChange = {
+                        sharedViewModel.onUIEvent(UIEvent.UpdateProgress(it * 100f))
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 3.dp)
+                            .align(Alignment.TopCenter),
+                    track = { sliderState ->
+                        SliderDefaults.Track(
+                            modifier = Modifier.height(5.dp),
+                            enabled = true,
+                            sliderState = sliderState,
+                            colors =
+                                SliderDefaults.colors().copy(
+                                    thumbColor = sliderTrackColor,
+                                    activeTrackColor = sliderTrackColor,
+                                    inactiveTrackColor = Color.Transparent,
+                                ),
+                            thumbTrackGapSize = 0.dp,
+                            drawTick = { _, _ -> },
+                            drawStopIndicator = null,
+                        )
+                    },
+                    thumb = {
+                        SliderDefaults.Thumb(
+                            modifier =
+                                Modifier
+                                    .height(18.dp)
+                                    .width(8.dp)
+                                    .padding(vertical = 4.dp),
+                            thumbSize = DpSize(8.dp, 8.dp),
+                            interactionSource = remember { MutableInteractionSource() },
+                            colors =
+                                SliderDefaults.colors().copy(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White,
+                                    inactiveTrackColor = Color.Transparent,
+                                ),
+                            enabled = true,
+                        )
+                    },
+                )
+            }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 40.dp),
+        ) {
+            Text(
+                text = formatDuration(timelineState.current),
+                style = typo().bodyMedium,
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Left,
+            )
+            AnimatedVisibility(
+                enter = fadeIn(),
+                exit = fadeOut(),
+                visible = timelineState.isCrossfading,
+            ) {
+                Text(
+                    text = stringResource(Res.string.crossfading),
+                    style = typo().bodyMedium,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Text(
+                text = formatDuration(timelineState.total),
+                style = typo().bodyMedium,
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Right,
+            )
+        }
+        Spacer(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(5.dp),
+        )
+    }
 }

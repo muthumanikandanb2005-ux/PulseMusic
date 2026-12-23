@@ -28,5 +28,7 @@ data class NotificationEntity(
     companion object {
         const val TYPE_ARTIST = "artist"
         const val TYPE_BLOG = "blog"
+        const val TYPE_RECOMMENDATION = "recommendation"
+        const val TYPE_APP_UPDATE = "app_update"
     }
 }

@@ -47,6 +47,7 @@ import com.pulse.music.ui.theme.typo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
 import java.awt.Desktop
 import java.io.File
 import java.io.RandomAccessFile
@@ -299,7 +300,26 @@ actual fun WindowsTitleBarTrustSeal(
 ) {
     if (!WindowsTrustInspector.isWindowsDesktop()) return
 
-    val snapshot = remember { WindowsTrustInspector.inspectFast() }
+    val defaultSnapshot =
+        remember {
+            WindowsTrustSnapshot(
+                isWindows = true,
+                exePath = null,
+                exeSha256 = null,
+                bundledCertPath = null,
+                trustScriptPath = null,
+                certSubject = null,
+                certThumbprintSha1 = null,
+                certValidUntil = null,
+                hasPeSignature = false,
+                isRootTrustedByWindows = false,
+                authenticodeDetail = null,
+                state = AuthenticodeTrustState.DEVELOPMENT_BUILD,
+            )
+        }
+    val snapshot by produceState(initialValue = defaultSnapshot) {
+        value = withContext(Dispatchers.IO) { WindowsTrustInspector.inspectFast() }
+    }
     var showDialog by remember { mutableStateOf(false) }
 
     val statusTint =
@@ -363,7 +383,26 @@ actual fun WindowsTrustSealSettingsRow(
 ) {
     if (!WindowsTrustInspector.isWindowsDesktop()) return
 
-    val snapshot = remember { WindowsTrustInspector.inspectFast() }
+    val defaultSnapshot =
+        remember {
+            WindowsTrustSnapshot(
+                isWindows = true,
+                exePath = null,
+                exeSha256 = null,
+                bundledCertPath = null,
+                trustScriptPath = null,
+                certSubject = null,
+                certThumbprintSha1 = null,
+                certValidUntil = null,
+                hasPeSignature = false,
+                isRootTrustedByWindows = false,
+                authenticodeDetail = null,
+                state = AuthenticodeTrustState.DEVELOPMENT_BUILD,
+            )
+        }
+    val snapshot by produceState(initialValue = defaultSnapshot) {
+        value = withContext(Dispatchers.IO) { WindowsTrustInspector.inspectFast() }
+    }
     var showDialog by remember { mutableStateOf(false) }
 
     val (badgeText, badgeBg, badgeColor, subtitle) =
@@ -423,7 +462,26 @@ actual fun WindowsTrustSealSettingsRow(
 actual fun WindowsCreditTrustBadge() {
     if (!WindowsTrustInspector.isWindowsDesktop()) return
 
-    val snapshot = remember { WindowsTrustInspector.inspectFast() }
+    val defaultSnapshot =
+        remember {
+            WindowsTrustSnapshot(
+                isWindows = true,
+                exePath = null,
+                exeSha256 = null,
+                bundledCertPath = null,
+                trustScriptPath = null,
+                certSubject = null,
+                certThumbprintSha1 = null,
+                certValidUntil = null,
+                hasPeSignature = false,
+                isRootTrustedByWindows = false,
+                authenticodeDetail = null,
+                state = AuthenticodeTrustState.DEVELOPMENT_BUILD,
+            )
+        }
+    val snapshot by produceState(initialValue = defaultSnapshot) {
+        value = withContext(Dispatchers.IO) { WindowsTrustInspector.inspectFast() }
+    }
     var showDialog by remember { mutableStateOf(false) }
 
     val (accent, title, subtitle) =

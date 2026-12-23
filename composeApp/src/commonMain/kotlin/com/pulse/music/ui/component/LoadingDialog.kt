@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -19,9 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.pulse.music.ui.theme.typo
 import org.jetbrains.compose.resources.stringResource
 import pulsemusic.composeapp.generated.resources.Res
 import pulsemusic.composeapp.generated.resources.loading
@@ -33,6 +30,8 @@ fun LoadingDialog(
     message: String,
 ) {
     if (loading) {
+        val colors = MaterialTheme.colorScheme
+        val typography = MaterialTheme.typography
         Box(modifier = Modifier.fillMaxSize()) {
             BasicAlertDialog(
                 onDismissRequest = { },
@@ -40,26 +39,37 @@ fun LoadingDialog(
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    color = rememberSurfaceDarkColors().container,
-                    contentColor = rememberSurfaceDarkColors().content,
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurface,
                     tonalElevation = AlertDialogDefaults.TonalElevation,
-                    shadowElevation = 1.dp,
+                    shadowElevation = 2.dp,
                 ) {
                     Column(
                         Modifier.padding(
-                            horizontal = 20.dp,
-                            vertical = 20.dp,
+                            horizontal = 24.dp,
+                            vertical = 22.dp,
                         ),
                     ) {
                         Text(
-                            stringResource(Res.string.loading),
-                            style = typo().headlineMedium,
+                            text = stringResource(Res.string.loading),
+                            style = typography.headlineSmall,
+                            color = colors.onSurface,
                         )
-                        Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator()
-                            Spacer(Modifier.size(15.dp))
-                            Text(text = message)
+                        Row(
+                            modifier = Modifier.padding(top = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ExpressiveLoadingSpinner(
+                                modifier = Modifier.size(44.dp),
+                                contained = true,
+                            )
+                            Spacer(Modifier.size(16.dp))
+                            Text(
+                                text = message,
+                                style = typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                            )
                         }
                     }
                 }

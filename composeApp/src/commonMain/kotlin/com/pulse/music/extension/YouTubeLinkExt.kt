@@ -17,6 +17,18 @@ private const val APP_SCHEME = "pulsemusic"
  */
 fun String.toAppDeepLinkOrNull(): Uri? {
     val trimmed = trim()
+    if (trimmed.startsWith("spotify:playlist:", ignoreCase = true)) {
+        val id = trimmed.substringAfter("spotify:playlist:").substringBefore("?").trim()
+        if (id.isNotEmpty()) return Uri.parse("$APP_SCHEME://playlist?list=spotify:$id")
+    }
+    if (trimmed.startsWith("spotify:album:", ignoreCase = true)) {
+        val id = trimmed.substringAfter("spotify:album:").substringBefore("?").trim()
+        if (id.isNotEmpty()) return Uri.parse("$APP_SCHEME://album?id=spotify:album:$id")
+    }
+    if (trimmed.startsWith("spotify:track:", ignoreCase = true)) {
+        val id = trimmed.substringAfter("spotify:track:").substringBefore("?").trim()
+        if (id.isNotEmpty()) return Uri.parse("$APP_SCHEME://watch?v=sp_track:$id")
+    }
     if (!trimmed.startsWith("http://", ignoreCase = true) &&
         !trimmed.startsWith("https://", ignoreCase = true)
     ) {
@@ -44,6 +56,24 @@ fun String.toAppDeepLinkOrNull(): Uri? {
                 "channel" -> segments.getOrNull(1)?.let { Uri.parse("$APP_SCHEME://channel/$it") }
                 else -> null
             }
+
+        "open.spotify.com" -> {
+            // Handle optional locale segment such as intl-en/playlist/<id>
+            val normalized =
+                if (segments.firstOrNull()?.startsWith("intl-") == true) segments.drop(1) else segments
+            when (normalized.firstOrNull()) {
+                "playlist" -> normalized.getOrNull(1)?.takeIf { it.isNotBlank() }?.let {
+                    Uri.parse("$APP_SCHEME://playlist?list=spotify:$it")
+                }
+                "album" -> normalized.getOrNull(1)?.takeIf { it.isNotBlank() }?.let {
+                    Uri.parse("$APP_SCHEME://album?id=spotify:album:$it")
+                }
+                "track" -> normalized.getOrNull(1)?.takeIf { it.isNotBlank() }?.let {
+                    Uri.parse("$APP_SCHEME://watch?v=sp_track:$it")
+                }
+                else -> null
+            }
+        }
 
         else -> null
     }

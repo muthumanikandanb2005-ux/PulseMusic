@@ -56,7 +56,7 @@ import com.pulse.music.Platform
 import com.pulse.music.expect.saveImageToDevice
 import com.pulse.music.expect.shareImage
 import com.pulse.music.expect.ui.PlatformBackdrop
-import com.pulse.music.expect.ui.layerBackdrop
+import com.pulse.music.expect.ui.optionalLayerBackdrop
 import com.pulse.music.expect.ui.rememberBackdrop
 import com.pulse.music.expect.ui.rememberSaveImagePermission
 import com.pulse.music.expect.ui.toPngByteArray
@@ -318,7 +318,12 @@ private fun WrappedReel(
     ) {
         // Everything the glass samples. matchParentSize, so it takes part in no measurement and the
         // chrome above it is laid out against the reel's own bounds.
-        Box(modifier = Modifier.matchParentSize().layerBackdrop(backdrop)) {
+        Box(
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .optionalLayerBackdrop(backdrop, com.pulse.music.ui.theme.rememberLayerBackdropEnabled()),
+        ) {
             // Only the header is subtracted here. The footer band is subtracted inside each page
             // instead, because the share card is the one card that needs it back — and taking it
             // off the pager's own box would resize every page the moment the pager decided card 10

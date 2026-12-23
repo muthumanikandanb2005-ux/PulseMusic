@@ -18,6 +18,7 @@ import com.manikandan.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.manikandan.domain.data.model.searchResult.songs.SongsResult
 import com.manikandan.domain.data.model.searchResult.videos.VideosResult
 import com.manikandan.domain.data.type.SearchResultType
+import com.manikandan.domain.manager.DataStoreManager
 import com.manikandan.domain.repository.SearchRepository
 import com.manikandan.domain.utils.Resource
 import com.manikandan.kotlinytmusicscraper.YouTube
@@ -27,6 +28,7 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
@@ -34,6 +36,7 @@ import kotlinx.coroutines.withContext
 internal class SearchRepositoryImpl(
     private val localDataSource: LocalDataSource,
     private val youTube: YouTube,
+    private val dataStoreManager: DataStoreManager? = null,
 ) : SearchRepository {
     override fun getSearchHistory(): Flow<List<SearchHistory>> =
         flow {
@@ -97,14 +100,26 @@ internal class SearchRepositoryImpl(
 
                     val ytList = ytDeferred.await()
                     val jioList = jioDeferred.await()
+                    val preferredSource = runCatching { dataStoreManager?.primaryMusicSource?.first() }.getOrNull() ?: DataStoreManager.MUSIC_SOURCE_AUTO
 
                     val combinedRaw = arrayListOf<SongsResult>()
                     val maxLen = maxOf(jioList.size, ytList.size)
                     for (i in 0 until maxLen) {
-                        if (i < ytList.size) combinedRaw.add(ytList[i])
-                        if (i < jioList.size) combinedRaw.add(jioList[i])
+                        if (preferredSource == DataStoreManager.MUSIC_SOURCE_JIOSAAVN) {
+                            if (i < jioList.size) combinedRaw.add(jioList[i])
+                            if (i < ytList.size) combinedRaw.add(ytList[i])
+                        } else {
+                            if (i < ytList.size) combinedRaw.add(ytList[i])
+                            if (i < jioList.size) combinedRaw.add(jioList[i])
+                        }
                     }
-                    val combined = ArrayList(TrackMatcher.rankSearchResults(query, combinedRaw))
+                    val ranked = ArrayList(TrackMatcher.rankSearchResults(query, combinedRaw))
+                    val combined =
+                        if (preferredSource == DataStoreManager.MUSIC_SOURCE_JIOSAAVN) {
+                            ArrayList(ranked.sortedByDescending { it.videoId.startsWith("saavn:") })
+                        } else {
+                            ranked
+                        }
 
                     val distinctSongs = ArrayList(combined.distinctBy { songItem ->
                         val normTitle = songItem.title?.lowercase()?.replace(Regex("[^a-z0-9]"), "") ?: ""
@@ -349,10 +364,16 @@ internal class SearchRepositoryImpl(
 
                     val ytList = ytDeferred.await()
                     val jioList = jioDeferred.await()
+                    val preferredSource = runCatching { dataStoreManager?.primaryMusicSource?.first() }.getOrNull() ?: DataStoreManager.MUSIC_SOURCE_AUTO
 
                     val combined = arrayListOf<PlaylistsResult>()
-                    combined.addAll(ytList)
-                    combined.addAll(jioList)
+                    if (preferredSource == DataStoreManager.MUSIC_SOURCE_JIOSAAVN) {
+                        combined.addAll(jioList)
+                        combined.addAll(ytList)
+                    } else {
+                        combined.addAll(ytList)
+                        combined.addAll(jioList)
+                    }
 
                     emit(Resource.Success<ArrayList<PlaylistsResult>>(ArrayList(combined.distinctBy { it.browseId })))
                 }

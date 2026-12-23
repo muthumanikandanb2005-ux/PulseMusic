@@ -13,7 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.net.toUri
-import coil3.ImageLoader
+import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
@@ -21,7 +21,6 @@ import coil3.toBitmap
 import com.pulse.music.PulseMusicActivity
 import com.pulse.music.R
 import com.pulse.music.utils.ComposeResUtils
-import kotlinx.coroutines.runBlocking
 
 object NotificationHandler {
     private const val CHANNEL_ID = "transactions_reminder_channel"
@@ -43,8 +42,7 @@ object NotificationHandler {
             )
 
         val bitmap =
-            runBlocking {
-                val loader = ImageLoader(context)
+            run {
                 val request =
                     ImageRequest
                         .Builder(context)
@@ -62,7 +60,7 @@ object NotificationHandler {
                         ).allowHardware(false) // Disable hardware bitmaps.
                         .build()
 
-                return@runBlocking when (val result = loader.execute(request)) {
+                when (val result = context.imageLoader.execute(request)) {
                     is SuccessResult -> {
                         result.image.toBitmap()
                     }
@@ -247,6 +245,8 @@ object NotificationHandler {
         context: Context,
         versionName: String,
         apkFile: java.io.File,
+        releaseTitle: String? = null,
+        releaseNotes: String? = null,
         force: Boolean = false,
     ): Boolean {
         val cleanVersion = versionName.trim().removePrefix("v").removePrefix("V")
@@ -281,11 +281,36 @@ object NotificationHandler {
             installIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val titleText = releaseTitle?.takeIf { it.isNotBlank() } ?: "Pulse Music v$cleanVersion Ready to Install"
+        val cleanNotes = releaseNotes?.trim().orEmpty()
+        val compactSummary =
+            cleanNotes
+                .lineSequence()
+                .map { it.trim().removePrefix("• ").trim() }
+                .filter { it.isNotBlank() }
+                .take(2)
+                .joinToString(" • ")
+                .ifBlank { "v$cleanVersion downloaded cleanly. Tap to install." }
+        val expandedText =
+            if (cleanNotes.isNotBlank()) {
+                "$titleText\n$cleanNotes\n\nTap to install Pulse Music v$cleanVersion."
+            } else {
+                "Pulse Music v$cleanVersion is downloaded and ready. Tap to install."
+            }
+
         val builder =
             NotificationCompat.Builder(context, APP_UPDATE_CHANNEL_ID)
                 .setSmallIcon(R.drawable.mono)
-                .setContentTitle("Pulse Update Ready ($versionName)")
-                .setContentText("A new version of Pulse has been downloaded. Tap to install.")
+                .setColor(0xFFC05800.toInt())
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setSubText("v$cleanVersion • Ready")
+                .setContentTitle("Pulse Update Ready (v$cleanVersion)")
+                .setContentText(compactSummary)
+                .setStyle(
+                    NotificationCompat.BigTextStyle()
+                        .setBigContentTitle("Pulse Update Ready (v$cleanVersion)")
+                        .bigText(expandedText),
+                )
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setContentIntent(pendingIntent)
@@ -326,17 +351,34 @@ object NotificationHandler {
         }
     }
 
-    fun postTrendingSongNotification(
+    suspend fun postTrendingSongNotification(
         context: Context,
         title: String,
         artist: String,
         videoId: String? = null,
+        reason: String? = null,
+        thumbnailUrl: String? = null,
     ) {
         createTrendingNotificationChannel(context)
         if (!canPostNotification(context)) {
             com.manikandan.logger.Logger.w("NotificationHandler", "Cannot post trending notification: permission not granted or disabled")
             return
         }
+
+        val artworkBitmap =
+            if (!thumbnailUrl.isNullOrBlank()) {
+                runCatching {
+                    val request =
+                        ImageRequest
+                            .Builder(context)
+                            .data(thumbnailUrl)
+                            .allowHardware(false)
+                            .build()
+                    (context.imageLoader.execute(request) as? SuccessResult)?.image?.toBitmap()
+                }.getOrNull()
+            } else {
+                null
+            }
 
         val intent = Intent(context, PulseMusicActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -352,20 +394,30 @@ object NotificationHandler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val cleanReason = reason?.takeIf { it.isNotBlank() }
+        val notifTitle = if (cleanReason != null) "Recommended For You: $title" else "Trending Now: $title"
+        val notifBody = if (cleanReason != null) "$artist • $cleanReason" else "By $artist • Tap to stream on Pulse Music"
+        val bigBody =
+            if (cleanReason != null) {
+                "\"$title\" by $artist — $cleanReason. Tap to listen on Pulse Music."
+            } else {
+                "\"$title\" by $artist is trending right now! Tap to stream in crystal-clear audio on Pulse Music."
+            }
+
         val builder =
             NotificationCompat.Builder(context, TRENDING_CHANNEL_ID)
                 .setSmallIcon(R.drawable.mono)
-                .setContentTitle("🔥 Trending Now: $title")
-                .setContentText("By $artist • Tap to stream on Pulse Music")
-                .setStyle(
-                    NotificationCompat.BigTextStyle()
-                        .bigText("🔥 \"$title\" by $artist is trending on charts! Tap to stream in crystal-clear audio on Pulse Music.")
-                )
+                .setContentTitle(notifTitle)
+                .setContentText(notifBody)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(bigBody))
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .apply {
+                    if (artworkBitmap != null) setLargeIcon(artworkBitmap)
+                }
 
         with(NotificationManagerCompat.from(context)) {
             notify((title + artist).hashCode(), builder.build())
@@ -376,6 +428,8 @@ object NotificationHandler {
         context: Context,
         versionName: String,
         downloadUrl: String? = null,
+        releaseTitle: String? = null,
+        releaseNotes: String? = null,
         force: Boolean = false,
     ): Boolean {
         val cleanVersion = versionName.trim().removePrefix("v").removePrefix("V")
@@ -411,14 +465,35 @@ object NotificationHandler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val titleLine = releaseTitle?.takeIf { it.isNotBlank() } ?: "Pulse Music v$cleanVersion Available"
+        val cleanNotes = releaseNotes?.trim().orEmpty()
+        val compactSummary =
+            cleanNotes
+                .lineSequence()
+                .map { it.trim().removePrefix("• ").trim() }
+                .filter { it.isNotBlank() }
+                .take(2)
+                .joinToString(" • ")
+                .ifBlank { "A new OTA update with improved playback and features is ready!" }
+        val expandedText =
+            if (cleanNotes.isNotBlank()) {
+                "$titleLine\n$cleanNotes\n\nTap to download & install v$cleanVersion."
+            } else {
+                "Pulse Music v$cleanVersion is now available. Tap to update for the latest improvements."
+            }
+
         val builder =
             NotificationCompat.Builder(context, APP_UPDATE_CHANNEL_ID)
                 .setSmallIcon(R.drawable.mono)
-                .setContentTitle("⚡ Pulse Music v$versionName Available")
-                .setContentText("A new update with improved playback and features is ready!")
+                .setColor(0xFFC05800.toInt())
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setSubText("OTA Update • v$cleanVersion")
+                .setContentTitle("Pulse Music v$cleanVersion Available")
+                .setContentText(compactSummary)
                 .setStyle(
                     NotificationCompat.BigTextStyle()
-                        .bigText("Pulse Music v$versionName is now available. Tap to update for the latest performance improvements and features.")
+                        .setBigContentTitle("Pulse Music v$cleanVersion Available")
+                        .bigText(expandedText),
                 )
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)

@@ -206,3 +206,9 @@ private fun collectFilesRecursive(
         }
     }
 }
+
+actual suspend fun releaseIdlePlayerAndTrimMemory(platformContext: PlatformContext) {
+    withContext(Dispatchers.Main) {
+        runCatching { SingletonImageLoader.get(platformContext).memoryCache?.clear() }
+    }
+}

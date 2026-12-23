@@ -2,6 +2,7 @@ package com.pulse.music.ui.screen.other
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.MarqueeAnimationMode
+import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import com.pulse.music.ui.icon.ArrowBackIosNew
 import com.pulse.music.ui.icon.PulseIcons
 import com.pulse.music.ui.navigation.destination.list.AlbumDestination
 import com.pulse.music.ui.navigation.destination.list.MoreAlbumsDestination
+import com.pulse.music.ui.theme.rememberAppHeaderBlurEnabled
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.MoreAlbumsUIState
 import com.pulse.music.viewModel.MoreAlbumsViewModel
@@ -60,7 +62,8 @@ fun MoreAlbumsScreen(
     viewModel: MoreAlbumsViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val hazeState = rememberHazeState()
+    val enableHeaderBlur = rememberAppHeaderBlurEnabled()
+    val hazeState = rememberHazeState(blurEnabled = enableHeaderBlur)
 
     LaunchedEffect(id, type) {
         Logger.w("MoreAlbumsScreen", "id: $id, type: $type")
@@ -106,10 +109,14 @@ fun MoreAlbumsScreen(
                                 ),
                         )
                     }
-                    items(data) { album ->
-                        val data = album
+                    items(
+                        count = data.size,
+                        key = { idx -> "${data[idx].browseId}_$idx" },
+                        contentType = { "album_tile" },
+                    ) { index ->
+                        val album = data[index]
                         HomeItemContentPlaylist(
-                            data = data,
+                            data = album,
                             onClick = {
                                 navController.navigate(
                                     AlbumDestination(
@@ -127,10 +134,15 @@ fun MoreAlbumsScreen(
                 }
                 TopAppBar(
                     modifier =
-                        Modifier
-                            .hazeEffect(state = hazeState, style = HazeMaterials.ultraThin()) {
+                        if (enableHeaderBlur) {
+                            Modifier.hazeEffect(state = hazeState, style = HazeMaterials.ultraThin()) {
                                 blurEnabled = true
-                            },
+                            }
+                        } else {
+                            Modifier.background(
+                                androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f),
+                            )
+                        },
                     title = {
                         Text(
                             text = state.title,

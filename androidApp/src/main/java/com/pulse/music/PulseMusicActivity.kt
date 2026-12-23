@@ -49,6 +49,7 @@ import com.pulse.music.utils.VersionManager
 import com.pulse.music.viewModel.SharedViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -268,6 +269,25 @@ class PulseMusicActivity : AppCompatActivity(), EasyPermissions.PermissionCallba
                     .distinctUntilChanged()
                     .collect {
                         com.pulse.music.ui.widget.PulseWidgetUpdater.updateAll(this@PulseMusicActivity)
+                    }
+            }
+            launch {
+                viewModel.availableUpdate
+                    .filterNotNull()
+                    .distinctUntilChanged { a, b -> a.tagName == b.tagName }
+                    .collect { update ->
+                        val cleanVersion = update.cleanVersion()
+                        if (cleanVersion.isNotBlank() && NotificationHandler.canPostNotification(this@PulseMusicActivity)) {
+                            val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull()
+                            val downloadUrl = update.getAndroidApkAsset(primaryAbi)?.downloadUrl
+                            NotificationHandler.postUpdateAvailableNotification(
+                                context = this@PulseMusicActivity,
+                                versionName = cleanVersion,
+                                downloadUrl = downloadUrl,
+                                releaseTitle = update.displayTitle(),
+                                releaseNotes = update.formatNotificationSummary(maxLines = 5),
+                            )
+                        }
                     }
             }
         }

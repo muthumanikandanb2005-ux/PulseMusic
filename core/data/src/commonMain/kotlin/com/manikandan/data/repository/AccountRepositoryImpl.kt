@@ -7,6 +7,7 @@ import com.manikandan.domain.data.model.account.AccountInfo
 import com.manikandan.domain.repository.AccountRepository
 import com.manikandan.kotlinytmusicscraper.YouTube
 import com.manikandan.logger.Logger
+import com.manikandan.spotify.Spotify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.delay
@@ -20,6 +21,7 @@ private const val TAG = "AccountRepositoryImpl"
 internal class AccountRepositoryImpl(
     private val localDataSource: LocalDataSource,
     private val youTube: YouTube,
+    private val spotify: Spotify,
 ) : AccountRepository {
     override fun getYouTubeCookie() = youTube.cookie
 
@@ -61,4 +63,9 @@ internal class AccountRepositoryImpl(
         email: String,
         isUsed: Boolean,
     ): Flow<Int> = flow { emit(localDataSource.updateGoogleAccountUsed(email, isUsed)) }.flowOn(Dispatchers.IO)
+
+    override suspend fun clearSpotifySession() =
+        withContext(Dispatchers.IO) {
+            spotify.clearAuthSession()
+        }
 }

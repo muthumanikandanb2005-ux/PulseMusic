@@ -78,6 +78,9 @@ import kotlin.math.sin
 fun Modifier.shimmer(): Modifier =
     composed {
         val appColors = LocalAppColors.current
+        if (com.pulse.music.ui.theme.LocalReduceAnimations.current) {
+            return@composed background(appColors.shimmerBackground)
+        }
         var size by remember {
             mutableStateOf(IntSize.Zero)
         }
@@ -379,7 +382,7 @@ suspend fun LazyListState.animateScrollAndAnchorItemTop(
         this.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
     this.animateScrollBy(
         value = (itemInfo.offset - this.layoutInfo.viewportStartOffset).toFloat() + extraOffsetPx,
-        animationSpec = spring(dampingRatio = 0.92f, stiffness = 1100f),
+        animationSpec = spring(dampingRatio = 0.90f, stiffness = 1400f),
     )
 }
 
@@ -398,7 +401,7 @@ suspend fun LazyListState.animateScrollAndCentralizeItem(index: Int) {
     val itemCenter = itemInfo.offset + itemInfo.size / 2
     this.animateScrollBy(
         value = (itemCenter - viewportCenter).toFloat(),
-        animationSpec = tween(durationMillis = 90, easing = LinearOutSlowInEasing),
+        animationSpec = spring(dampingRatio = 0.90f, stiffness = 1400f),
     )
 }
 

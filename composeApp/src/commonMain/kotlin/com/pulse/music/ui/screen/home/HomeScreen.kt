@@ -56,6 +56,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import com.pulse.music.ui.icon.AutoGraph
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,7 +71,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -75,7 +80,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.ui.platform.LocalUriHandler
 import com.manikandan.domain.data.model.update.UpdateData
+import com.pulse.music.ui.component.ExpressiveIndeterminateWavyBar
+import com.pulse.music.ui.component.ExpressiveLoadingSpinner
+import com.pulse.music.ui.component.ExpressiveWavyProgressBar
 import com.pulse.music.ui.icon.Close
+import com.pulse.music.ui.icon.Update
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -118,6 +127,7 @@ import com.kmpalette.loader.rememberNetworkLoader
 import com.kmpalette.rememberDominantColorState
 import com.manikandan.common.CHART_SUPPORTED_COUNTRY
 import com.manikandan.common.Config
+import com.manikandan.domain.data.model.ai.RecommendedTrack
 import com.manikandan.domain.data.model.browse.album.Track
 import com.manikandan.domain.data.model.home.HomeItem
 import com.manikandan.domain.data.model.home.chart.Chart
@@ -146,6 +156,7 @@ import com.pulse.music.ui.component.ItemArtistChart
 import com.pulse.music.ui.component.ListenTogetherBadgeButton
 import com.pulse.music.ui.component.ListenTogetherIconButton
 import com.pulse.music.ui.component.PixelExpressiveSurfaceCard
+import com.pulse.music.ui.component.PixelMotion
 import com.pulse.music.ui.component.PixelQuickPillButton
 import com.pulse.music.ui.component.PixelSectionHeader
 import com.pulse.music.ui.component.PixelTonalIconButton
@@ -274,6 +285,14 @@ fun HomeScreen(
     val spotifyTrendingTracks by viewModel.spotifyTrendingTracks.collectAsStateWithLifecycle()
     val liveTopArtists by viewModel.liveTopArtists.collectAsStateWithLifecycle()
     val liveTopArtistsSourceLabel by viewModel.liveTopArtistsSourceLabel.collectAsStateWithLifecycle()
+    val aiRecommendedTracks by viewModel.aiRecommendedTracks.collectAsStateWithLifecycle()
+    val loadingAiRecommendations by viewModel.loadingAiRecommendations.collectAsStateWithLifecycle()
+    val activeVibePrompt by viewModel.activeVibePrompt.collectAsStateWithLifecycle()
+    val loadingVibeMix by viewModel.loadingVibeMix.collectAsStateWithLifecycle()
+    val primaryMusicSource by viewModel.primaryMusicSource.collectAsStateWithLifecycle()
+    val jioSaavnTrendingTracks by viewModel.jioSaavnTrendingTracks.collectAsStateWithLifecycle()
+    val jioSaavnPlaylists by viewModel.jioSaavnPlaylists.collectAsStateWithLifecycle()
+    var selectedFeedFilter by rememberSaveable { mutableStateOf(HomeFeedFilter.ALL) }
 
     val openAppTime by sharedViewModel.openAppTime.collectAsStateWithLifecycle()
     val shareLyricsPermissions by sharedViewModel.shareSavedLyrics.collectAsStateWithLifecycle()
@@ -537,7 +556,11 @@ fun HomeScreen(
                             spotifyTrendingTracks.isNotEmpty() ||
                             spotifyPlaylists.isNotEmpty() ||
                             spotifyTrending.isNotEmpty()
-                        )) || liveTopArtists.isNotEmpty()
+                        )) ||
+                        liveTopArtists.isNotEmpty() ||
+                        aiRecommendedTracks.isNotEmpty() ||
+                        jioSaavnTrendingTracks.isNotEmpty() ||
+                        jioSaavnPlaylists.isNotEmpty()
                     if (homeData.isEmpty() && !hasSpotifyHome) {
                         OfflineErrorState(
                             onRetry = onRefresh,
@@ -566,268 +589,264 @@ fun HomeScreen(
                                         sec.contents.none { it?.playlistId != null }
                                 }
                         }
+                    val effectiveUserName = remember(profileName, accountInfo) {
+                        profileName.trim().ifEmpty { accountInfo?.first?.trim().orEmpty() }
+                    }
+                    val promotedQuickPicks =
+                        remember(homeData, quickPicksIndex) {
+                            val qpItem = homeData.getOrNull(quickPicksIndex) ?: return@remember null
+                            qpItem.copy(
+                                contents =
+                                    qpItem.contents.mapNotNull { ct ->
+                                        ct?.copy(
+                                            artists =
+                                                ct.artists?.let { art ->
+                                                    val tail = art.lastOrNull()
+                                                    if (art.size > 1 && tail?.id == null && tail?.name?.any { it.isDigit() } == true) {
+                                                        art.dropLast(1)
+                                                    } else {
+                                                        art
+                                                    }
+                                                },
+                                        )
+                                    },
+                            )
+                        }
+                    val sourcePillLabel =
+                        remember(primaryMusicSource, isSpotifyLoggedIn) {
+                            when (primaryMusicSource) {
+                                DataStoreManager.MUSIC_SOURCE_JIOSAAVN -> "JIOSAAVN PRIORITY"
+                                DataStoreManager.MUSIC_SOURCE_SPOTIFY -> "SPOTIFY PRIORITY"
+                                DataStoreManager.MUSIC_SOURCE_YOUTUBE -> "YOUTUBE MUSIC"
+                                else ->
+                                    if (isSpotifyLoggedIn) "YT + SPOTIFY + JIOSAAVN" else "YOUTUBE + JIOSAAVN"
+                            }
+                        }
+
                     LazyColumn(
                         state = scrollState,
                         modifier = Modifier.pixelVerticalOverscroll(),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
-                        if (homeData.isEmpty() && hasSpotifyHome) {
-                            item(key = "spotify_standalone_hub") {
-                                Box {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .matchParentSize()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        colors = listOf(animatedColor, pageBackground),
-                                                    ),
+                        item(key = "home_hero_header", contentType = "hero") {
+                            Box {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .matchParentSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(animatedColor, animatedColor.copy(alpha = 0.55f), pageBackground),
                                                 ),
-                                    )
-                                    Column(
+                                            ),
+                                ) {
+                                    Box(
                                         modifier =
                                             Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 15.dp),
-                                    ) {
-                                        Spacer(
-                                            Modifier.height(
-                                                with(LocalDensity.current) { topAppBarHeightPx.toDp() } + 8.dp,
-                                            ),
-                                        )
-                                        val effectiveUserName = profileName.trim().ifEmpty { accountInfo?.first?.trim().orEmpty() }
-                                        PixelHomeGreetingHero(
-                                            userName = effectiveUserName,
-                                            onOpenMenu = openHomeMenu,
-                                            onOpenListenTogether = { navController.navigate(ListenTogetherDestination) },
-                                            onOpenHistory = { navController.navigate(RecentlySongsDestination) },
-                                            onOpenDownloads = {
-                                                navController.navigate(
-                                                    LibraryDynamicPlaylistDestination(
-                                                        type = LibraryDynamicPlaylistType.Downloaded.toStringParams(),
-                                                    ),
-                                                )
-                                            },
-                                        )
-                                        Spacer(Modifier.height(14.dp))
-                                        if (spotifyRecentlyPlayed.isNotEmpty()) {
-                                            SpotifyRecentlyPlayedSection(
-                                                tracks = spotifyRecentlyPlayed,
-                                                onTrackClick = { viewModel.playSpotifyTrack(it) },
-                                            )
-                                            Spacer(Modifier.height(14.dp))
-                                        }
-                                        if (spotifyTrendingTracks.isNotEmpty()) {
-                                            SpotifyTrendingSongsSection(
-                                                tracks = spotifyTrendingTracks,
-                                                onTrackClick = { viewModel.playSpotifyTrack(it) },
-                                            )
-                                            Spacer(Modifier.height(14.dp))
-                                        }
-                                        if (spotifyPlaylists.isNotEmpty()) {
-                                            SpotifyPlaylistsSection(
-                                                playlists = spotifyPlaylists,
-                                                onPlaylistClick = { pl ->
-                                                    navController.navigate(
-                                                        PlaylistDestination(
-                                                            playlistId = pl.browseId,
-                                                            isYourYouTubePlaylist = false,
-                                                        ),
-                                                    )
-                                                },
-                                            )
-                                            Spacer(Modifier.height(14.dp))
-                                        }
-                                        if (spotifyTrending.isNotEmpty()) {
-                                            SpotifyTrendingSection(
-                                                trending = spotifyTrending,
-                                                onPlaylistClick = { pl ->
-                                                    navController.navigate(
-                                                        PlaylistDestination(
-                                                            playlistId = pl.browseId,
-                                                            isYourYouTubePlaylist = false,
-                                                        ),
-                                                    )
-                                                },
-                                            )
-                                            Spacer(Modifier.height(14.dp))
-                                        }
-                                        if (liveTopArtists.isNotEmpty()) {
-                                            PixelLiveTopArtistsSection(
-                                                artists = liveTopArtists,
-                                                sourceLabel = liveTopArtistsSourceLabel,
-                                                onArtistClick = { artist ->
-                                                    viewModel.resolveAndOpenArtist(artist) { ch ->
-                                                        navController.navigate(ArtistDestination(channelId = ch))
-                                                    }
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        itemsIndexed(
-                            items = homeData,
-                            key = { index, item -> "home_sec_${index}_${item.title.orEmpty()}" },
-                            contentType = { index, item -> if (index == quickPicksIndex) "quick_picks" else item.title ?: "section" },
-                        ) { index, item ->
-                            Box {
-                                if (index == 0) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .matchParentSize()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        colors = listOf(animatedColor, animatedColor.copy(alpha = 0.55f), pageBackground),
-                                                    ),
-                                                ),
-                                    ) {
-                                        Box(
-                                            modifier =
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .height(180.dp)
-                                                    .align(Alignment.BottomCenter)
-                                                    .background(artworkScrimBrush(pageBackground)),
-                                        )
-                                    }
+                                                .height(140.dp)
+                                                .align(Alignment.BottomCenter)
+                                                .background(artworkScrimBrush(pageBackground)),
+                                    )
                                 }
                                 Column(
                                     modifier =
                                         Modifier
+                                            .fillMaxWidth()
                                             .padding(horizontal = 15.dp),
                                 ) {
-                                    if (index == 0) {
-                                        Spacer(
-                                            Modifier.height(
-                                                with(LocalDensity.current) { topAppBarHeightPx.toDp() },
-                                            ),
-                                        )
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                    } else {
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                    }
-                                    availableUpdate?.let { update ->
-                                        HomeUpdateNotificationCard(
-                                            update = update,
-                                            downloadState = updateDownloadState,
-                                            onDownload = {
-                                                sharedViewModel.downloadAndInstallUpdate(update)
+                                    Spacer(
+                                        Modifier.height(
+                                            with(LocalDensity.current) { topAppBarHeightPx.toDp() } + 8.dp,
+                                        ),
+                                    )
+                                    PixelHomeGreetingHero(
+                                        userName = effectiveUserName,
+                                        sourceBadgeText = sourcePillLabel,
+                                        onSourceClick = { navController.navigate(SettingsDestination) },
+                                        onJumpToQuickPicks =
+                                            if (promotedQuickPicks != null) {
+                                                {
+                                                    selectedFeedFilter = HomeFeedFilter.QUICK_PICKS
+                                                    coroutineScope.launch {
+                                                        scrollState.animateScrollToItem(1)
+                                                    }
+                                                }
+                                            } else {
+                                                {
+                                                    navController.navigate(
+                                                        LibraryDynamicPlaylistDestination(
+                                                            type = LibraryDynamicPlaylistType.Favorite.toStringParams(),
+                                                        ),
+                                                    )
+                                                }
                                             },
-                                            onDismiss = {
-                                                sharedViewModel.dismissUpdate()
-                                            },
-                                        )
-                                        Spacer(Modifier.height(10.dp))
-                                    }
-                                    val effectiveUserName = profileName.trim().ifEmpty { accountInfo?.first?.trim().orEmpty() }
-                                    val promotedQuickPicks =
-                                        remember(homeData, quickPicksIndex) {
-                                            val qpItem = homeData.getOrNull(quickPicksIndex) ?: return@remember null
-                                            qpItem.copy(
-                                                contents =
-                                                    qpItem.contents.mapNotNull { ct ->
-                                                        ct?.copy(
-                                                            artists =
-                                                                ct.artists?.let { art ->
-                                                                    val tail = art.lastOrNull()
-                                                                    if (art.size > 1 && tail?.id == null && tail?.name?.any { it.isDigit() } == true) {
-                                                                        art.dropLast(1)
-                                                                    } else {
-                                                                        art
-                                                                    }
-                                                                },
-                                                        )
-                                                    },
+                                        onOpenListenTogether = { navController.navigate(ListenTogetherDestination) },
+                                        onOpenHistory = { navController.navigate(RecentlySongsDestination) },
+                                        onOpenDownloads = {
+                                            navController.navigate(
+                                                LibraryDynamicPlaylistDestination(
+                                                    type = LibraryDynamicPlaylistType.Downloaded.toStringParams(),
+                                                ),
                                             )
-                                        }
-                                    if (index == 0) {
-                                        PixelHomeGreetingHero(
-                                            userName = effectiveUserName,
-                                            onOpenMenu = openHomeMenu,
-                                            onJumpToQuickPicks =
-                                                if (promotedQuickPicks != null) {
-                                                    {
-                                                        coroutineScope.launch {
-                                                            scrollState.animateScrollToItem(0)
-                                                        }
-                                                    }
-                                                } else {
-                                                    {
-                                                        navController.navigate(
-                                                            LibraryDynamicPlaylistDestination(
-                                                                type = LibraryDynamicPlaylistType.Favorite.toStringParams(),
-                                                            ),
-                                                        )
-                                                    }
-                                                },
-                                            onOpenListenTogether = { navController.navigate(ListenTogetherDestination) },
-                                            onOpenHistory = { navController.navigate(RecentlySongsDestination) },
-                                            onOpenDownloads = {
+                                        },
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                    BoardFeedFilterStrip(
+                                        selected = selectedFeedFilter,
+                                        hasSpotify = isSpotifyLoggedIn,
+                                        hasJioSaavn = jioSaavnTrendingTracks.isNotEmpty() || jioSaavnPlaylists.isNotEmpty(),
+                                        onSelect = { selectedFeedFilter = it },
+                                    )
+                                }
+                            }
+                        }
+
+                        availableUpdate?.let { update ->
+                            item(key = "home_update_card", contentType = "update_card") {
+                                Box(modifier = Modifier.padding(horizontal = 15.dp)) {
+                                    HomeUpdateNotificationCard(
+                                        update = update,
+                                        downloadState = updateDownloadState,
+                                        onDownload = {
+                                            sharedViewModel.downloadAndInstallUpdate(update)
+                                        },
+                                        onDismiss = {
+                                            sharedViewModel.dismissUpdate()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        if (promotedQuickPicks != null &&
+                            (selectedFeedFilter == HomeFeedFilter.ALL || selectedFeedFilter == HomeFeedFilter.QUICK_PICKS)
+                        ) {
+                            item(key = "home_quick_picks", contentType = "quick_picks") {
+                                Box(modifier = Modifier.padding(horizontal = 15.dp)) {
+                                    QuickPicks(
+                                        homeItem = promotedQuickPicks,
+                                        navController = navController,
+                                        viewModel = viewModel,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (selectedFeedFilter == HomeFeedFilter.ALL || selectedFeedFilter == HomeFeedFilter.AI_STUDIO) {
+                            item(key = "home_ai_vibe_studio", contentType = "ai_studio") {
+                                Box(modifier = Modifier.padding(horizontal = 15.dp)) {
+                                    AiRecommendedSongsSection(
+                                        tracks = aiRecommendedTracks,
+                                        isLoading = loadingAiRecommendations || loadingVibeMix,
+                                        activeVibePrompt = activeVibePrompt,
+                                        onTrackClick = { viewModel.playRecommendedTrack(it) },
+                                        onRefresh = { viewModel.loadAiRecommendations(forceRefresh = true) },
+                                        onGenerateVibe = { prompt, playNow ->
+                                            viewModel.generateVibeMix(prompt, playImmediately = playNow)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isSpotifyLoggedIn &&
+                            (selectedFeedFilter == HomeFeedFilter.ALL || selectedFeedFilter == HomeFeedFilter.SPOTIFY)
+                        ) {
+                            if (spotifyRecentlyPlayed.isNotEmpty()) {
+                                item(key = "sp_recent_shelf", contentType = "spotify_tracks") {
+                                    Box(modifier = Modifier.padding(horizontal = 15.dp)) {
+                                        SpotifyRecentlyPlayedSection(
+                                            tracks = spotifyRecentlyPlayed,
+                                            onTrackClick = { viewModel.playSpotifyTrack(it) },
+                                        )
+                                    }
+                                }
+                            }
+                            if (spotifyTrendingTracks.isNotEmpty()) {
+                                item(key = "sp_trending_tracks_shelf", contentType = "spotify_tracks") {
+                                    Box(modifier = Modifier.padding(horizontal = 15.dp)) {
+                                        SpotifyTrendingSongsSection(
+                                            tracks = spotifyTrendingTracks,
+                                            onTrackClick = { viewModel.playSpotifyTrack(it) },
+                                        )
+                                    }
+                                }
+                            }
+                            if (spotifyPlaylists.isNotEmpty()) {
+                                item(key = "sp_playlists_shelf", contentType = "spotify_playlists") {
+                                    Box(modifier = Modifier.padding(horizontal = 15.dp)) {
+                                        SpotifyPlaylistsSection(
+                                            playlists = spotifyPlaylists,
+                                            onPlaylistClick = { pl ->
                                                 navController.navigate(
-                                                    LibraryDynamicPlaylistDestination(
-                                                        type = LibraryDynamicPlaylistType.Downloaded.toStringParams(),
+                                                    PlaylistDestination(
+                                                        playlistId = pl.browseId,
+                                                        isYourYouTubePlaylist = false,
                                                     ),
                                                 )
                                             },
                                         )
-                                        Spacer(Modifier.height(16.dp))
-                                        if (promotedQuickPicks != null) {
-                                            QuickPicks(
-                                                homeItem = promotedQuickPicks,
-                                                navController = navController,
-                                                viewModel = viewModel,
-                                            )
-                                            Spacer(Modifier.height(14.dp))
-                                        }
                                     }
-                                    if (index == 0 && isSpotifyLoggedIn) {
-                                        if (spotifyRecentlyPlayed.isNotEmpty()) {
-                                            SpotifyRecentlyPlayedSection(
-                                                tracks = spotifyRecentlyPlayed,
-                                                onTrackClick = { viewModel.playSpotifyTrack(it) },
-                                            )
-                                            Spacer(Modifier.height(14.dp))
-                                        }
-                                        if (spotifyTrendingTracks.isNotEmpty()) {
-                                            SpotifyTrendingSongsSection(
-                                                tracks = spotifyTrendingTracks,
-                                                onTrackClick = { viewModel.playSpotifyTrack(it) },
-                                            )
-                                            Spacer(Modifier.height(14.dp))
-                                        }
-                                        if (spotifyPlaylists.isNotEmpty()) {
-                                            SpotifyPlaylistsSection(
-                                                playlists = spotifyPlaylists,
-                                                onPlaylistClick = { pl ->
-                                                    navController.navigate(
-                                                        PlaylistDestination(
-                                                            playlistId = pl.browseId,
-                                                            isYourYouTubePlaylist = false,
-                                                        ),
-                                                    )
-                                                },
-                                            )
-                                            Spacer(Modifier.height(14.dp))
-                                        }
-                                        if (spotifyTrending.isNotEmpty()) {
-                                            SpotifyTrendingSection(
-                                                trending = spotifyTrending,
-                                                onPlaylistClick = { pl ->
-                                                    navController.navigate(
-                                                        PlaylistDestination(
-                                                            playlistId = pl.browseId,
-                                                            isYourYouTubePlaylist = false,
-                                                        ),
-                                                    )
-                                                },
-                                            )
-                                            Spacer(Modifier.height(14.dp))
-                                        }
+                                }
+                            }
+                            if (spotifyTrending.isNotEmpty()) {
+                                item(key = "sp_trending_shelf", contentType = "spotify_playlists") {
+                                    Box(modifier = Modifier.padding(horizontal = 15.dp)) {
+                                        SpotifyTrendingSection(
+                                            trending = spotifyTrending,
+                                            onPlaylistClick = { pl ->
+                                                navController.navigate(
+                                                    PlaylistDestination(
+                                                        playlistId = pl.browseId,
+                                                        isYourYouTubePlaylist = false,
+                                                    ),
+                                                )
+                                            },
+                                        )
                                     }
-                                    if (index != quickPicksIndex) {
+                                }
+                            }
+                        }
+
+                        if (selectedFeedFilter == HomeFeedFilter.ALL || selectedFeedFilter == HomeFeedFilter.JIOSAAVN) {
+                            if (jioSaavnTrendingTracks.isNotEmpty()) {
+                                item(key = "jio_trending_shelf", contentType = "jiosaavn_tracks") {
+                                    Box(modifier = Modifier.padding(horizontal = 15.dp)) {
+                                        JioSaavnTrendingSongsSection(
+                                            tracks = jioSaavnTrendingTracks,
+                                            onTrackClick = { viewModel.playJioSaavnTrack(it) },
+                                        )
+                                    }
+                                }
+                            }
+                            if (jioSaavnPlaylists.isNotEmpty()) {
+                                item(key = "jio_playlists_shelf", contentType = "jiosaavn_playlists") {
+                                    Box(modifier = Modifier.padding(horizontal = 15.dp)) {
+                                        JioSaavnPlaylistsSection(
+                                            playlists = jioSaavnPlaylists,
+                                            onPlaylistClick = { pl ->
+                                                navController.navigate(
+                                                    PlaylistDestination(
+                                                        playlistId = pl.browseId,
+                                                        isYourYouTubePlaylist = false,
+                                                    ),
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (selectedFeedFilter == HomeFeedFilter.ALL) {
+                            itemsIndexed(
+                                items = homeData,
+                                key = { index, item -> "home_sec_${index}_${item.title.orEmpty()}" },
+                                contentType = { _, item -> item.title ?: "section" },
+                            ) { index, item ->
+                                if (index != quickPicksIndex) {
+                                    Box(modifier = Modifier.padding(horizontal = 15.dp)) {
                                         HomeItem(
                                             navController = navController,
                                             data = item,
@@ -835,49 +854,41 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                        }
-                        item {
-                            AnimatedVisibility(
-                                homeListState == ListState.PAGINATING,
-                                enter = expandVertically() + expandVertically(),
-                                exit = fadeOut() + shrinkVertically(),
-                            ) {
-                                CenterLoadingBox(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .height(200.dp),
-                                )
+                            item(key = "home_paginating", contentType = "loading") {
+                                AnimatedVisibility(
+                                    homeListState == ListState.PAGINATING,
+                                    enter = expandVertically() + fadeIn(tween(150, easing = PixelMotion.EmphasizedDecelerate)),
+                                    exit = fadeOut(tween(110)) + shrinkVertically(),
+                                ) {
+                                    CenterLoadingBox(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(200.dp),
+                                    )
+                                }
                             }
                         }
-                        if (homeListState == ListState.PAGINATION_EXHAUST) {
+
+                        if (homeListState == ListState.PAGINATION_EXHAUST && selectedFeedFilter == HomeFeedFilter.ALL) {
                             itemsIndexed(
                                 items = newRelease,
                                 key = { index, item -> "nr_${index}_${item.title}" },
+                                contentType = { _, _ -> "new_release" },
                             ) { _, item ->
-                                AnimatedVisibility(
-                                    visible = newRelease.isNotEmpty(),
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 15.dp),
                                 ) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .padding(horizontal = 15.dp),
-                                    ) {
-                                        HomeItem(
-                                            navController = navController,
-                                            data = item,
-                                        )
-                                    }
+                                    HomeItem(
+                                        navController = navController,
+                                        data = item,
+                                    )
                                 }
                             }
-                            item {
-                                AnimatedVisibility(
-                                    visible = moodMomentAndGenre != null,
-                                ) {
+                            if (moodMomentAndGenre != null) {
+                                item(key = "home_mood_genre", contentType = "moods") {
                                     Box(
-                                        modifier =
-                                            Modifier
-                                                .padding(horizontal = 15.dp),
+                                        modifier = Modifier.padding(horizontal = 15.dp),
                                     ) {
                                         moodMomentAndGenre?.let {
                                             MoodMomentAndGenre(
@@ -888,61 +899,73 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                            item {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
-                                ) {
-                                    PixelExpressiveSurfaceCard(
-                                        cornerRadius = 28.dp,
-                                        contentPadding = PaddingValues(vertical = 18.dp, horizontal = 14.dp),
+                        }
+
+                        if (selectedFeedFilter == HomeFeedFilter.ALL || selectedFeedFilter == HomeFeedFilter.CHARTS) {
+                            if (homeListState == ListState.PAGINATION_EXHAUST || homeData.isEmpty() || selectedFeedFilter == HomeFeedFilter.CHARTS) {
+                                item(key = "home_charts_card", contentType = "charts") {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 4.dp),
                                     ) {
-                                        PixelSectionHeader(
-                                            eyebrow = stringResource(Res.string.what_is_best_choice_today),
-                                            title = stringResource(Res.string.chart),
-                                            modifier = Modifier.padding(horizontal = 4.dp),
-                                            action = {
-                                                Crossfade(targetState = regionChart) {
-                                                    Logger.w("HomeScreen", "regionChart: $it")
-                                                    if (it != null) {
-                                                        DropdownButton(
-                                                            items = CHART_SUPPORTED_COUNTRY.itemsData.toList(),
-                                                            defaultSelected =
-                                                                CHART_SUPPORTED_COUNTRY.itemsData.getOrNull(
-                                                                    CHART_SUPPORTED_COUNTRY.items.indexOf(it),
+                                        PixelExpressiveSurfaceCard(
+                                            cornerRadius = 28.dp,
+                                            contentPadding = PaddingValues(vertical = 18.dp, horizontal = 14.dp),
+                                        ) {
+                                            PixelSectionHeader(
+                                                eyebrow = stringResource(Res.string.what_is_best_choice_today),
+                                                title = stringResource(Res.string.chart),
+                                                modifier = Modifier.padding(horizontal = 4.dp),
+                                                action = {
+                                                    Crossfade(targetState = regionChart) {
+                                                        if (it != null) {
+                                                            DropdownButton(
+                                                                items = CHART_SUPPORTED_COUNTRY.itemsData.toList(),
+                                                                defaultSelected =
+                                                                    CHART_SUPPORTED_COUNTRY.itemsData.getOrNull(
+                                                                        CHART_SUPPORTED_COUNTRY.items.indexOf(it),
+                                                                    )
+                                                                        ?: CHART_SUPPORTED_COUNTRY.itemsData[1],
+                                                            ) {
+                                                                viewModel.exploreChart(
+                                                                    CHART_SUPPORTED_COUNTRY.items[
+                                                                        CHART_SUPPORTED_COUNTRY.itemsData.indexOf(it),
+                                                                    ],
                                                                 )
-                                                                    ?: CHART_SUPPORTED_COUNTRY.itemsData[1],
-                                                        ) {
-                                                            viewModel.exploreChart(
-                                                                CHART_SUPPORTED_COUNTRY.items[
-                                                                    CHART_SUPPORTED_COUNTRY.itemsData.indexOf(
-                                                                        it,
-                                                                    ),
-                                                                ],
-                                                            )
+                                                            }
                                                         }
                                                     }
-                                                }
-                                            },
-                                        )
-                                        Spacer(modifier = Modifier.height(14.dp))
-                                        Crossfade(
-                                            targetState = chartLoading,
-                                            label = "Chart",
-                                        ) { loading ->
-                                            if (!loading) {
-                                                val resolvedChart = chart
-                                                if (resolvedChart != null) {
-                                                    ChartData(
-                                                        chart = resolvedChart,
-                                                        artistsOverride = liveTopArtists,
-                                                        sourceLabel = liveTopArtistsSourceLabel,
-                                                        navController = navController,
-                                                        onArtistClick = { artist ->
-                                                            viewModel.resolveAndOpenArtist(artist) { ch ->
-                                                                navController.navigate(ArtistDestination(channelId = ch))
-                                                            }
-                                                        },
-                                                    )
+                                                },
+                                            )
+                                            Spacer(modifier = Modifier.height(14.dp))
+                                            Crossfade(
+                                                targetState = chartLoading,
+                                                label = "Chart",
+                                            ) { isLoadingChart ->
+                                                if (!isLoadingChart) {
+                                                    val resolvedChart = chart
+                                                    if (resolvedChart != null) {
+                                                        ChartData(
+                                                            chart = resolvedChart,
+                                                            artistsOverride = liveTopArtists,
+                                                            sourceLabel = liveTopArtistsSourceLabel,
+                                                            navController = navController,
+                                                            onArtistClick = { artist ->
+                                                                viewModel.resolveAndOpenArtist(artist) { ch ->
+                                                                    navController.navigate(ArtistDestination(channelId = ch))
+                                                                }
+                                                            },
+                                                        )
+                                                    } else if (liveTopArtists.isNotEmpty()) {
+                                                        PixelLiveTopArtistsGrid(
+                                                            artists = liveTopArtists,
+                                                            sourceLabel = liveTopArtistsSourceLabel,
+                                                            onArtistClick = { artist ->
+                                                                viewModel.resolveAndOpenArtist(artist) { ch ->
+                                                                    navController.navigate(ArtistDestination(channelId = ch))
+                                                                }
+                                                            },
+                                                        )
+                                                    }
                                                 } else if (liveTopArtists.isNotEmpty()) {
                                                     PixelLiveTopArtistsGrid(
                                                         artists = liveTopArtists,
@@ -953,31 +976,22 @@ fun HomeScreen(
                                                             }
                                                         },
                                                     )
+                                                } else {
+                                                    CenterLoadingBox(
+                                                        modifier =
+                                                            Modifier
+                                                                .fillMaxWidth()
+                                                                .height(340.dp),
+                                                    )
                                                 }
-                                            } else if (liveTopArtists.isNotEmpty()) {
-                                                PixelLiveTopArtistsGrid(
-                                                    artists = liveTopArtists,
-                                                    sourceLabel = liveTopArtistsSourceLabel,
-                                                    onArtistClick = { artist ->
-                                                        viewModel.resolveAndOpenArtist(artist) { ch ->
-                                                            navController.navigate(ArtistDestination(channelId = ch))
-                                                        }
-                                                    },
-                                                )
-                                            } else {
-                                                CenterLoadingBox(
-                                                    modifier =
-                                                        Modifier
-                                                            .fillMaxWidth()
-                                                            .height(340.dp),
-                                                )
                                             }
                                         }
                                     }
                                 }
                             }
                         }
-                        item {
+
+                        item(key = "home_end_of_page", contentType = "footer") {
                             EndOfPage()
                         }
                     }
@@ -1164,10 +1178,99 @@ fun HomeTopAppBarContent(
     )
 }
 
+private enum class HomeFeedFilter(
+    val label: String,
+) {
+    ALL("All"),
+    AI_STUDIO("AI Studio"),
+    QUICK_PICKS("Quick Picks"),
+    SPOTIFY("Spotify"),
+    JIOSAAVN("JioSaavn"),
+    CHARTS("Charts"),
+}
+
+@Composable
+private fun BoardFeedFilterStrip(
+    selected: HomeFeedFilter,
+    hasSpotify: Boolean,
+    hasJioSaavn: Boolean,
+    onSelect: (HomeFeedFilter) -> Unit,
+) {
+    val visibleFilters =
+        remember(hasSpotify, hasJioSaavn) {
+            HomeFeedFilter.entries.filter { filter ->
+                when (filter) {
+                    HomeFeedFilter.SPOTIFY -> hasSpotify
+                    HomeFeedFilter.JIOSAAVN -> hasJioSaavn
+                    else -> true
+                }
+            }
+        }
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        items(visibleFilters, key = { it.name }) { filter ->
+            val isSelected = selected == filter
+            val bgColor by animateColorAsState(
+                targetValue =
+                    if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
+                    },
+                animationSpec = tween(150, easing = PixelMotion.BoardEaseOut),
+                label = "filterBg_${filter.name}",
+            )
+            val txtColor by animateColorAsState(
+                targetValue =
+                    if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                animationSpec = tween(150, easing = PixelMotion.BoardEaseOut),
+                label = "filterTxt_${filter.name}",
+            )
+            Surface(
+                shape = CircleShape,
+                color = bgColor,
+                contentColor = txtColor,
+                border =
+                    BorderStroke(
+                        1.dp,
+                        if (isSelected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        },
+                    ),
+                modifier =
+                    Modifier
+                        .clip(CircleShape)
+                        .pixelClickable(pressedScale = 0.95f, hoveredScale = 1.02f) { onSelect(filter) },
+            ) {
+                Text(
+                    text = filter.label,
+                    style =
+                        PixelTypography.chipLabel(txtColor).copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun PixelHomeGreetingHero(
     userName: String,
+    @Suppress("UNUSED_PARAMETER")
     onOpenMenu: () -> Unit = {},
+    sourceBadgeText: String = "YT + JIOSAAVN",
+    onSourceClick: () -> Unit = {},
     onJumpToQuickPicks: (() -> Unit)? = null,
     onOpenListenTogether: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
@@ -1188,24 +1291,32 @@ fun PixelHomeGreetingHero(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Text(
+                text = stringResource(Res.string.app_name).uppercase() + " • SOUNDSTAGE",
+                style = PixelTypography.eyebrow(),
+                maxLines = 1,
+            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier =
+                    Modifier
+                        .clip(CircleShape)
+                        .pixelClickable(pressedScale = 0.95f, hoveredScale = 1.02f, onClick = onSourceClick),
             ) {
                 Text(
-                    text = stringResource(Res.string.app_name).uppercase() + " • SOUNDSTAGE",
-                    style = PixelTypography.eyebrow(),
+                    text = sourceBadgeText,
+                    style =
+                        PixelTypography.chipLabel(MaterialTheme.colorScheme.primary).copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     maxLines = 1,
                 )
             }
-            PixelQuickPillButton(
-                text = "Menu",
-                icon = PulseIcons.Menu,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                iconTint = MaterialTheme.colorScheme.primary,
-                onClick = onOpenMenu,
-            )
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
@@ -2084,32 +2195,63 @@ fun HomeUpdateNotificationCard(
 ) {
     val isDownloading = downloadState is SharedViewModel.UpdateDownloadState.Downloading
     val isReady = downloadState is SharedViewModel.UpdateDownloadState.ReadyToInstall
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val shapes = MaterialTheme.shapes
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        shape = shapes.extraLarge,
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f)),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Surface(
+                    shape = shapes.large,
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                    modifier = Modifier.size(42.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = PulseIcons.Update,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Column(
                     modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "Update Available • ${update.tagName}",
-                        style = PixelTypography.cardTitle(MaterialTheme.colorScheme.onSecondaryContainer),
+                        text = "Update Available",
+                        style = typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSecondaryContainer,
                         maxLines = 1,
                     )
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.tertiaryContainer,
+                        contentColor = colors.onTertiaryContainer,
+                    ) {
+                        Text(
+                            text = update.tagName,
+                            style = typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                        )
+                    }
                 }
                 if (!isDownloading && !isReady) {
                     IconButton(
@@ -2119,51 +2261,159 @@ fun HomeUpdateNotificationCard(
                         Icon(
                             imageVector = PulseIcons.Close,
                             contentDescription = "Dismiss update notice",
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
+                            tint = colors.onSecondaryContainer.copy(alpha = 0.78f),
                             modifier = Modifier.size(18.dp),
                         )
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+
             Text(
-                text = "A new version of Pulse Music is available with playback fixes, synced lyrics improvements, and performance tuning.",
-                style = PixelTypography.cardSubtitle(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.86f)),
+                text = update.displayTitle(),
+                style = typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSecondaryContainer,
             )
-            Spacer(Modifier.height(16.dp))
-            when (downloadState) {
-                is SharedViewModel.UpdateDownloadState.Downloading -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        LinearProgressIndicator(
-                            progress = { downloadState.progress },
-                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        )
-                        val percent = (downloadState.progress * 100).toInt()
-                        val mbDown = ((downloadState.downloadedBytes * 10L) / (1024L * 1024L)).toFloat() / 10f
-                        val mbTot = ((downloadState.totalBytes * 10L) / (1024L * 1024L)).toFloat() / 10f
+
+            val highlights = remember(update.tagName, update.changelog, update.body) { update.summaryLines(maxLines = 3) }
+            Surface(
+                shape = shapes.large,
+                color = colors.surfaceContainerLow,
+                contentColor = colors.onSurface,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = "What's new",
+                        style = typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.primary,
+                    )
+                    if (highlights.isNotEmpty()) {
+                        highlights.forEach { line ->
+                            Text(
+                                text = "• $line",
+                                style = typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
                         Text(
-                            text =
-                                if (downloadState.totalBytes > 0) {
-                                    "Downloading update: $percent% ($mbDown MB / $mbTot MB)"
-                                } else {
-                                    "Downloading update: $mbDown MB..."
-                                },
-                            style = PixelTypography.cardSubtitle(MaterialTheme.colorScheme.onSecondaryContainer),
+                            text = "• Playback fixes, synced lyrics improvements, canvas video smoothness & UI polish.",
+                            style = typography.bodySmall,
+                            color = colors.onSurfaceVariant,
                         )
                     }
                 }
+            }
+
+            when (downloadState) {
+                is SharedViewModel.UpdateDownloadState.Downloading -> {
+                    val percent = (downloadState.progress * 100).toInt().coerceIn(0, 100)
+                    val mbDown = ((downloadState.downloadedBytes * 10L) / (1024L * 1024L)).toFloat() / 10f
+                    val mbTot = ((downloadState.totalBytes * 10L) / (1024L * 1024L)).toFloat() / 10f
+
+                    Surface(
+                        shape = shapes.large,
+                        color = colors.surfaceContainerLow,
+                        contentColor = colors.onSurface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (downloadState.totalBytes > 0L || downloadState.progress > 0f) {
+                                ExpressiveWavyProgressBar(
+                                    progress = { downloadState.progress },
+                                    modifier = Modifier.fillMaxWidth().height(10.dp),
+                                    color = colors.primary,
+                                    trackColor = colors.surfaceContainerHighest,
+                                )
+                            } else {
+                                ExpressiveIndeterminateWavyBar(
+                                    modifier = Modifier.fillMaxWidth().height(10.dp),
+                                    color = colors.primary,
+                                    trackColor = colors.surfaceContainerHighest,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text =
+                                        if (downloadState.totalBytes > 0) {
+                                            "Downloading: $mbDown MB / $mbTot MB"
+                                        } else {
+                                            "Downloading: $mbDown MB..."
+                                        },
+                                    style = typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colors.primaryContainer,
+                                    contentColor = colors.onPrimaryContainer,
+                                ) {
+                                    Text(
+                                        text = "$percent%",
+                                        style = typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 is SharedViewModel.UpdateDownloadState.ReadyToInstall -> {
-                    Text(
-                        text = "Installing update & restarting...",
-                        style = PixelTypography.chipLabel(MaterialTheme.colorScheme.primary),
-                    )
+                    Surface(
+                        shape = shapes.large,
+                        color = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ExpressiveLoadingSpinner(
+                                modifier = Modifier.size(26.dp),
+                                contained = false,
+                                indicatorColor = colors.onPrimaryContainer,
+                            )
+                            Text(
+                                text = "Installing update & restarting...",
+                                style = typography.labelLarge,
+                                color = colors.onPrimaryContainer,
+                            )
+                        }
+                    }
                 }
                 else -> {
+                    if (downloadState is SharedViewModel.UpdateDownloadState.Error) {
+                        Surface(
+                            shape = shapes.medium,
+                            color = colors.errorContainer,
+                            contentColor = colors.onErrorContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = downloadState.message,
+                                style = typography.bodySmall,
+                                color = colors.onErrorContainer,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2172,15 +2422,16 @@ fun HomeUpdateNotificationCard(
                             onClick = onDownload,
                             colors =
                                 ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    containerColor = colors.primary,
+                                    contentColor = colors.onPrimary,
                                 ),
                             shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 9.dp),
                         ) {
                             Text(
                                 text = if (downloadState is SharedViewModel.UpdateDownloadState.Error) "Retry Update" else "Install Update",
-                                style = PixelTypography.chipLabel(MaterialTheme.colorScheme.onPrimary),
+                                style = typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                         TextButton(
@@ -2189,7 +2440,8 @@ fun HomeUpdateNotificationCard(
                         ) {
                             Text(
                                 text = "Dismiss Notice",
-                                style = PixelTypography.chipLabel(MaterialTheme.colorScheme.onSecondaryContainer),
+                                style = typography.labelLarge,
+                                color = colors.onSecondaryContainer,
                             )
                         }
                     }
@@ -2443,6 +2695,310 @@ fun SpotifyTrendingSection(
     subtitle = "Featured playlists and viral charts right now",
     playlists = trending,
     keyPrefix = "sp_tr_pl",
+    useAuthorFallback = true,
+    onPlaylistClick = onPlaylistClick,
+)
+
+@Composable
+fun AiRecommendedSongsSection(
+    tracks: List<RecommendedTrack>,
+    isLoading: Boolean,
+    activeVibePrompt: String? = null,
+    onTrackClick: (RecommendedTrack) -> Unit,
+    onRefresh: () -> Unit,
+    onGenerateVibe: (prompt: String, playNow: Boolean) -> Unit = { _, _ -> },
+) {
+    var vibeQuery by rememberSaveable { mutableStateOf("") }
+    val presetVibes =
+        remember {
+            listOf(
+                "Late Night Drive",
+                "Deep Focus",
+                "Workout Boost",
+                "Rainy Acoustic",
+                "Chill Vibes",
+            )
+        }
+
+    PixelExpressiveSurfaceCard(
+        cornerRadius = 28.dp,
+        contentPadding = PaddingValues(vertical = 18.dp, horizontal = 14.dp),
+    ) {
+        PixelSectionHeader(
+            eyebrow =
+                if (!activeVibePrompt.isNullOrBlank()) {
+                    "GROQ AI VIBE STUDIO · ${activeVibePrompt.uppercase()}"
+                } else {
+                    "GROQ AI · LISTENING HISTORY"
+                },
+            title = if (!activeVibePrompt.isNullOrBlank()) activeVibePrompt else "Picked For You",
+            subtitle = "Real playable studio songs tuned by Groq AI to your listening history",
+            accentColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+            action = {
+                TextButton(onClick = onRefresh, enabled = !isLoading) {
+                    Text(
+                        text = if (isLoading) "Updating..." else "For You",
+                        style = typo().labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        // Interactive Groq AI Vibe & Activity Radio bar
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = PulseIcons.AutoGraph,
+                contentDescription = "AI Vibe Radio",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            BasicTextField(
+                value = vibeQuery,
+                onValueChange = { vibeQuery = it },
+                singleLine = true,
+                textStyle = typo().bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions =
+                    KeyboardActions(
+                        onGo = {
+                            if (vibeQuery.isNotBlank()) {
+                                onGenerateVibe(vibeQuery, true)
+                            }
+                        },
+                    ),
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (vibeQuery.isEmpty()) {
+                            Text(
+                                text = "Ask AI for any vibe or mood (e.g. Sunset synth)...",
+                                style = typo().bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+            Surface(
+                onClick = {
+                    val target = vibeQuery.trim().ifEmpty { activeVibePrompt.orEmpty().ifEmpty { "Fresh Energetic Mix" } }
+                    onGenerateVibe(target, true)
+                },
+                enabled = !isLoading,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Text(
+                    text = if (isLoading) "Mixing..." else "Play Mix",
+                    style = PixelTypography.chipLabel(MaterialTheme.colorScheme.onPrimary).copy(fontSize = 11.5.sp),
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp),
+        ) {
+            items(presetVibes, key = { it }) { vibe ->
+                val isSelected = activeVibePrompt.equals(vibe, ignoreCase = true)
+                Surface(
+                    shape = CircleShape,
+                    color =
+                        if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                        },
+                    contentColor =
+                        if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    border =
+                        BorderStroke(
+                            1.dp,
+                            if (isSelected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                            },
+                        ),
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .pixelClickable(pressedScale = 0.94f, hoveredScale = 1.03f) {
+                                vibeQuery = vibe
+                                onGenerateVibe(vibe, false)
+                            },
+                ) {
+                    Text(
+                        text = vibe,
+                        style = typo().labelSmall.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        if (tracks.isEmpty()) {
+            Text(
+                text = "Curating personalized tracks from your listening history...",
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+            )
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+            ) {
+                itemsIndexed(tracks, key = { idx, it -> "ai_rec_${idx}_${it.track.videoId}" }) { _, rec ->
+                    val rawThumb =
+                        rec.track.thumbnails?.maxByOrNull { it.width.toLong() * it.height.toLong() }?.url
+                            ?: rec.track.thumbnails?.lastOrNull()?.url
+                    val thumbUrl = upgradeArtworkUrl(rawThumb)
+                    val artistLabel = rec.track.artists?.joinToString(", ") { it.name }.orEmpty().ifBlank { rec.source }
+                    Column(
+                        modifier =
+                            Modifier
+                                .width(142.dp)
+                                .animateItem()
+                                .clip(RoundedCornerShape(18.dp))
+                                .pixelClickable(pressedScale = 0.94f, hoveredScale = 1.03f) { onTrackClick(rec) },
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(142.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                                        RoundedCornerShape(20.dp),
+                                    ).background(MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            AsyncImage(
+                                model =
+                                    ImageRequest
+                                        .Builder(LocalPlatformContext.current)
+                                        .data(thumbUrl)
+                                        .size(360, 360)
+                                        .crossfade(false)
+                                        .build(),
+                                contentDescription = rec.track.title,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                                placeholder = rememberHolderPainter(),
+                                error = rememberHolderPainter(),
+                            )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(8.dp)
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = PulseIcons.PlayArrow,
+                                    contentDescription = "Play",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = rec.track.title,
+                            style = PixelTypography.cardTitle(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = artistLabel,
+                            style = PixelTypography.cardSubtitle(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (rec.reason.isNotBlank()) {
+                            Text(
+                                text = rec.reason,
+                                style = typo().labelSmall.copy(color = MaterialTheme.colorScheme.primary),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun JioSaavnTrendingSongsSection(
+    tracks: List<Track>,
+    onTrackClick: (Track) -> Unit,
+) {
+    val mapped =
+        remember(tracks) {
+            tracks.map { t ->
+                SpotifyRecentTrack(
+                    id = t.videoId,
+                    title = t.title,
+                    artist = t.artists?.joinToString(", ") { it.name }.orEmpty().ifBlank { "JioSaavn" },
+                    thumbnail = t.thumbnails?.maxByOrNull { it.width.toLong() * it.height.toLong() }?.url ?: t.thumbnails?.lastOrNull()?.url,
+                    albumName = t.album?.name,
+                    albumId = t.album?.id,
+                    durationSeconds = t.durationSeconds ?: 0,
+                )
+            }
+        }
+    PixelSpotifyTrackShelf(
+        eyebrow = "JIOSAAVN · 320KBPS AAC",
+        title = "Trending on JioSaavn",
+        subtitle = "High-resolution chart hits & regional favorites",
+        tracks = mapped,
+        keyPrefix = "jio_tr",
+        onTrackClick = { item ->
+            tracks.firstOrNull { it.videoId == item.id }?.let(onTrackClick)
+        },
+    )
+}
+
+@Composable
+fun JioSaavnPlaylistsSection(
+    playlists: List<PlaylistsResult>,
+    onPlaylistClick: (PlaylistsResult) -> Unit,
+) = PixelSpotifyPlaylistShelf(
+    eyebrow = "JIOSAAVN CHARTS",
+    title = "JioSaavn Playlists & Charts",
+    subtitle = "Top playlists & curated charts from JioSaavn",
+    playlists = playlists,
+    keyPrefix = "jio_pl",
     useAuthorFallback = true,
     onPlaylistClick = onPlaylistClick,
 )

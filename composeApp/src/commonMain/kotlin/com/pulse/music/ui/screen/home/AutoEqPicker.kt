@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pulse.music.ui.component.ExpressiveIndeterminateWavyBar
 import com.pulse.music.ui.icon.DownloadForOffline
 import com.pulse.music.ui.icon.DownloadForOfflineOutlined
 import com.pulse.music.ui.icon.KeyboardArrowDown
@@ -127,10 +128,8 @@ fun AutoEqPicker(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (status == AutoEqStatus.DOWNLOADING || status == AutoEqStatus.APPLYING) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ExpressiveIndeterminateWavyBar(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(8.dp),
                     )
                 }
                 if (failed) {

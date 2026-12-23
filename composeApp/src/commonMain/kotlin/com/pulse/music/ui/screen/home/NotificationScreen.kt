@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -30,10 +31,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -72,8 +77,10 @@ import com.pulse.music.ui.component.rememberNowPlayingGlowTint
 import com.pulse.music.ui.icon.ArrowBackIosNew
 import com.pulse.music.ui.icon.RssFeed
 import com.pulse.music.ui.icon.PulseIcons
+import com.pulse.music.ui.icon.Update
 import com.pulse.music.ui.navigation.destination.list.AlbumDestination
 import com.pulse.music.ui.navigation.destination.list.ArtistDestination
+import com.pulse.music.ui.theme.rememberAppHeaderBlurEnabled
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.NotificationViewModel
 import com.pulse.music.viewModel.SharedViewModel
@@ -102,7 +109,8 @@ fun NotificationScreen(
     val glowNowPlaying by sharedViewModel.nowPlayingState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val density = LocalDensity.current
-    val hazeState = rememberHazeState(blurEnabled = true)
+    val enableHeaderBlur = rememberAppHeaderBlurEnabled()
+    val hazeState = rememberHazeState(blurEnabled = enableHeaderBlur)
     var topAppBarHeight by remember { mutableStateOf(0.dp) }
     // Home's rule: transparent only while pixel-0 is on screen; the frost itself stays light.
     val isAtTop by remember {
@@ -145,10 +153,20 @@ fun NotificationScreen(
                         ),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    items(it) { notification ->
+                    items(
+                        items = it,
+                        key = { notification -> notification.id },
+                        contentType = { "notification" },
+                    ) { notification ->
                         NotificationItem(
                             notification = notification,
-                            navController,
+                            navController = navController,
+                            onInstallUpdate = {
+                                sharedViewModel.availableUpdate.value?.let { update ->
+                                    sharedViewModel.setShowUpdateDialog(true)
+                                    sharedViewModel.downloadAndInstallUpdate(update)
+                                } ?: sharedViewModel.checkForAppUpdate(silent = false)
+                            },
                         )
                     }
                     item {
@@ -185,7 +203,7 @@ fun NotificationScreen(
                 .then(
                     if (atTop) {
                         Modifier
-                    } else {
+                    } else if (enableHeaderBlur) {
                         // AlbumScreen's bar recipe, thinned to 0.3 — see SettingScreen.
                         Modifier.hazeEffect(hazeState) {
                             blurEnabled = true
@@ -193,6 +211,8 @@ fun NotificationScreen(
                             backgroundColor = barTint
                             tints = listOf(HazeTint(barTint.copy(alpha = 0.3f)))
                         }
+                    } else {
+                        Modifier.background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f))
                     },
                 ).onGloballyPositioned { coordinates ->
                     topAppBarHeight = with(density) { coordinates.size.height.toDp() }
@@ -228,7 +248,67 @@ fun NotificationScreen(
 fun NotificationItem(
     notification: NotificationEntity,
     navController: NavController,
+    onInstallUpdate: () -> Unit = {},
 ) {
+    if (notification.type == NotificationEntity.TYPE_APP_UPDATE) {
+        AppUpdateHistoryNotificationItem(
+            notification = notification,
+            onInstallUpdate = onInstallUpdate,
+        )
+        return
+    }
+    if (notification.type == NotificationEntity.TYPE_RECOMMENDATION) {
+        val uriHandler = LocalUriHandler.current
+        val link = notification.link
+        Row(
+            modifier =
+                Modifier
+                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                    .fillMaxWidth()
+                    .clickable(enabled = !link.isNullOrEmpty()) {
+                        link?.let { uriHandler.openUri(it) }
+                    },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AsyncImage(
+                model =
+                    ImageRequest
+                        .Builder(LocalPlatformContext.current)
+                        .data(notification.thumbnail)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .crossfade(false)
+                        .build(),
+                placeholder = rememberHolderPainter(),
+                error = rememberHolderPainter(),
+                contentDescription = notification.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Recommended For You · AI",
+                    style = typo().labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(text = notification.name, style = typo().titleMedium)
+                notification.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                    Text(
+                        text = desc,
+                        style = typo().bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Text(
+                text = notification.time.formatTimeAgo(),
+                style = typo().labelSmall,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        return
+    }
     if (notification.type == NotificationEntity.TYPE_BLOG) {
         BlogNotificationItem(notification)
         return
@@ -310,6 +390,110 @@ fun NotificationItem(
                     .align(Alignment.TopEnd)
                     .padding(end = 15.dp),
         )
+    }
+}
+
+@Composable
+fun AppUpdateHistoryNotificationItem(
+    notification: NotificationEntity,
+    onInstallUpdate: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val shapes = MaterialTheme.shapes
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shapes.extraLarge,
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = shapes.large,
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = PulseIcons.Update,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = notification.name,
+                        style = typography.titleMedium,
+                        color = colors.onSecondaryContainer,
+                    )
+                    Text(
+                        text = notification.time.formatTimeAgo(),
+                        style = typography.labelSmall,
+                        color = colors.onSecondaryContainer.copy(alpha = 0.72f),
+                    )
+                }
+            }
+            notification.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                Surface(
+                    shape = shapes.large,
+                    color = colors.surfaceContainerLow,
+                    contentColor = colors.onSurface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = desc,
+                        style = typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onInstallUpdate,
+                    shape = CircleShape,
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = colors.primary,
+                            contentColor = colors.onPrimary,
+                        ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = "Install Update",
+                        style = typography.labelLarge,
+                    )
+                }
+                notification.link?.takeIf { it.isNotBlank() }?.let { url ->
+                    TextButton(
+                        onClick = { uriHandler.openUri(url) },
+                        shape = CircleShape,
+                    ) {
+                        Text(
+                            text = "Release Notes",
+                            style = typography.labelLarge,
+                            color = colors.primary,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

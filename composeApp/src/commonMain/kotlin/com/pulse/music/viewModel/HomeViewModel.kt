@@ -38,10 +38,13 @@ import pulsemusic.composeapp.generated.resources.song
 import pulsemusic.composeapp.generated.resources.view_count
 import com.manikandan.common.Config
 import com.manikandan.domain.data.entities.LocalPlaylistEntity
+import com.manikandan.domain.data.model.ai.RecommendedTrack
+import com.manikandan.domain.data.model.browse.album.Track
 import com.manikandan.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.manikandan.domain.data.model.spotify.SpotifyRecentTrack
 import com.manikandan.domain.mediaservice.handler.PlaylistType
 import com.manikandan.domain.mediaservice.handler.QueueData
+import com.manikandan.domain.repository.CommonRepository
 import com.manikandan.domain.repository.LocalPlaylistRepository
 import com.manikandan.domain.repository.PlaylistRepository
 import com.manikandan.domain.repository.SearchRepository
@@ -60,7 +63,28 @@ class HomeViewModel(
     private val searchRepository: SearchRepository,
     private val playlistRepository: PlaylistRepository,
     private val localPlaylistRepository: LocalPlaylistRepository,
+    private val commonRepository: CommonRepository,
 ) : BaseViewModel() {
+    private val _aiRecommendedTracks: MutableStateFlow<List<RecommendedTrack>> = MutableStateFlow(emptyList())
+    val aiRecommendedTracks: StateFlow<List<RecommendedTrack>> = _aiRecommendedTracks.asStateFlow()
+
+    private val _loadingAiRecommendations: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val loadingAiRecommendations: StateFlow<Boolean> = _loadingAiRecommendations.asStateFlow()
+
+    private val _activeVibePrompt: MutableStateFlow<String?> = MutableStateFlow(null)
+    val activeVibePrompt: StateFlow<String?> = _activeVibePrompt.asStateFlow()
+
+    private val _loadingVibeMix: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val loadingVibeMix: StateFlow<Boolean> = _loadingVibeMix.asStateFlow()
+
+    private val _jioSaavnTrendingTracks: MutableStateFlow<List<Track>> = MutableStateFlow(emptyList())
+    val jioSaavnTrendingTracks: StateFlow<List<Track>> = _jioSaavnTrendingTracks.asStateFlow()
+
+    private val _jioSaavnPlaylists: MutableStateFlow<List<PlaylistsResult>> = MutableStateFlow(emptyList())
+    val jioSaavnPlaylists: StateFlow<List<PlaylistsResult>> = _jioSaavnPlaylists.asStateFlow()
+
+    private val _jioSaavnArtists: MutableStateFlow<List<ItemArtist>> = MutableStateFlow(emptyList())
+
     private val _spotifyRecentlyPlayed: MutableStateFlow<List<SpotifyRecentTrack>> = MutableStateFlow(emptyList())
     val spotifyRecentlyPlayed: StateFlow<List<SpotifyRecentTrack>> = _spotifyRecentlyPlayed.asStateFlow()
 
@@ -103,6 +127,8 @@ class HomeViewModel(
     private var homeJob: Job? = null
     private var spotifyLoadJob: Job? = null
     private var topArtistsJob: Job? = null
+    private var jioSaavnLoadJob: Job? = null
+    private var aiRecommendJob: Job? = null
 
     val showSnackBarErrorState = MutableSharedFlow<String>()
 
@@ -113,12 +139,14 @@ class HomeViewModel(
         combine(
             _chart,
             _spotifyTopArtists,
+            _jioSaavnArtists,
             primaryMusicSource,
             isSpotifyLoggedIn,
-        ) { ytChart, spArtists, source, spLoggedIn ->
+        ) { ytChart, spArtists, jioArtists, source, spLoggedIn ->
             mergeLiveTopArtists(
                 ytArtists = ytChart?.artists?.itemArtists.orEmpty(),
                 spArtists = spArtists,
+                jioArtists = jioArtists,
                 source = source,
                 isSpotifyLoggedIn = spLoggedIn,
             )
@@ -128,32 +156,44 @@ class HomeViewModel(
         combine(
             _chart,
             _spotifyTopArtists,
+            _jioSaavnArtists,
             primaryMusicSource,
             isSpotifyLoggedIn,
-        ) { ytChart, spArtists, source, spLoggedIn ->
+        ) { ytChart, spArtists, jioArtists, source, spLoggedIn ->
             val hasYt = ytChart?.artists?.itemArtists?.isNotEmpty() == true
             val hasSp = spArtists.isNotEmpty()
+            val hasJio = jioArtists.isNotEmpty()
             when (source) {
                 DataStoreManager.MUSIC_SOURCE_SPOTIFY ->
                     when {
                         hasSp && spLoggedIn -> "Live Your Spotify Top Artists"
                         hasSp -> "Live Spotify Global Charts"
                         hasYt -> "YouTube Music Fallback"
+                        hasJio -> "JioSaavn Fallback"
                         else -> "Live Spotify Artists"
                     }
                 DataStoreManager.MUSIC_SOURCE_YOUTUBE ->
                     when {
                         hasYt -> "Live YouTube Music Charts"
                         hasSp -> "Live Spotify Fallback"
+                        hasJio -> "Live JioSaavn Fallback"
                         else -> "Live YouTube Music"
                     }
-                else ->
+                DataStoreManager.MUSIC_SOURCE_JIOSAAVN ->
                     when {
-                        hasSp && hasYt -> if (spLoggedIn) "Live Spotify & YouTube Music" else "Live YouTube Music & Spotify"
-                        hasSp -> if (spLoggedIn) "Live Your Spotify Top Artists" else "Live Spotify Charts"
-                        hasYt -> "Live YouTube Music Charts"
-                        else -> "Live Global Charts"
+                        hasJio -> "Live JioSaavn Top Artists"
+                        hasYt -> "YouTube Music Fallback"
+                        hasSp -> "Live Spotify Fallback"
+                        else -> "Live JioSaavn Artists"
                     }
+                else -> {
+                    val active = buildList {
+                        if (hasYt) add("YT")
+                        if (hasSp) add("Spotify")
+                        if (hasJio) add("JioSaavn")
+                    }
+                    if (active.isNotEmpty()) "Live ${active.joinToString(" + ")}" else "Live Global Charts"
+                }
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "Live Global Charts")
     private val _newRelease: MutableStateFlow<List<HomeItem>> = MutableStateFlow(arrayListOf())
@@ -202,9 +242,13 @@ class HomeViewModel(
         }
         viewModelScope.launch {
             dataStoreManager.primaryMusicSource.distinctUntilChanged().collectLatest { source ->
-                if (source != DataStoreManager.MUSIC_SOURCE_YOUTUBE) {
+                if (source != DataStoreManager.MUSIC_SOURCE_YOUTUBE && source != DataStoreManager.MUSIC_SOURCE_JIOSAAVN) {
                     loadSpotifyTopArtists(forceRefresh = false)
                 }
+                if (source == DataStoreManager.MUSIC_SOURCE_AUTO || source == DataStoreManager.MUSIC_SOURCE_JIOSAAVN) {
+                    loadJioSaavnTrending(forceRefresh = false)
+                }
+                loadAiRecommendations(forceRefresh = false)
             }
         }
         viewModelScope.launch {
@@ -292,49 +336,36 @@ class HomeViewModel(
     private fun mergeLiveTopArtists(
         ytArtists: List<ItemArtist>,
         spArtists: List<ItemArtist>,
+        jioArtists: List<ItemArtist>,
         source: String,
         isSpotifyLoggedIn: Boolean,
     ): List<ItemArtist> {
-        val primaryFirst: List<ItemArtist>
-        val secondaryList: List<ItemArtist>
-        when (source) {
-            DataStoreManager.MUSIC_SOURCE_SPOTIFY -> {
-                primaryFirst = spArtists
-                secondaryList = ytArtists
-            }
-            DataStoreManager.MUSIC_SOURCE_YOUTUBE -> {
-                primaryFirst = ytArtists
-                secondaryList = spArtists
-            }
-            else -> {
-                // Auto mode: prioritize personal Spotify top artists if connected, otherwise interleave YT + Spotify cleanly
-                if (isSpotifyLoggedIn && spArtists.isNotEmpty() && ytArtists.isNotEmpty()) {
-                    val interleaved = ArrayList<ItemArtist>(spArtists.size + ytArtists.size)
-                    val maxLen = maxOf(spArtists.size, ytArtists.size)
-                    for (i in 0 until maxLen) {
-                        spArtists.getOrNull(i)?.let { interleaved.add(it) }
-                        ytArtists.getOrNull(i)?.let { interleaved.add(it) }
+        val orderedLists: List<List<ItemArtist>> =
+            when (source) {
+                DataStoreManager.MUSIC_SOURCE_SPOTIFY -> listOf(spArtists, ytArtists, jioArtists)
+                DataStoreManager.MUSIC_SOURCE_YOUTUBE -> listOf(ytArtists, spArtists, jioArtists)
+                DataStoreManager.MUSIC_SOURCE_JIOSAAVN -> listOf(jioArtists, ytArtists, spArtists)
+                else ->
+                    if (isSpotifyLoggedIn && spArtists.isNotEmpty()) {
+                        listOf(spArtists, ytArtists, jioArtists)
+                    } else {
+                        listOf(ytArtists, spArtists, jioArtists)
                     }
-                    primaryFirst = interleaved
-                    secondaryList = emptyList()
-                } else if (spArtists.isNotEmpty() && ytArtists.isNotEmpty()) {
-                    val interleaved = ArrayList<ItemArtist>(spArtists.size + ytArtists.size)
-                    val maxLen = maxOf(ytArtists.size, spArtists.size)
-                    for (i in 0 until maxLen) {
-                        ytArtists.getOrNull(i)?.let { interleaved.add(it) }
-                        spArtists.getOrNull(i)?.let { interleaved.add(it) }
-                    }
-                    primaryFirst = interleaved
-                    secondaryList = emptyList()
-                } else {
-                    primaryFirst = ytArtists.ifEmpty { spArtists }
-                    secondaryList = if (ytArtists.isNotEmpty()) spArtists else emptyList()
+            }
+        val combined = ArrayList<ItemArtist>()
+        if (source == DataStoreManager.MUSIC_SOURCE_AUTO) {
+            val maxLen = orderedLists.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until maxLen) {
+                for (list in orderedLists) {
+                    list.getOrNull(i)?.let { combined.add(it) }
                 }
             }
+        } else {
+            orderedLists.forEach { combined.addAll(it) }
         }
         val seen = HashSet<String>()
         val merged = ArrayList<ItemArtist>()
-        (primaryFirst + secondaryList).forEach { artist ->
+        combined.forEach { artist ->
             val key = artist.title.trim().lowercase()
             if (key.isNotEmpty() && seen.add(key)) {
                 merged.add(artist)
@@ -345,12 +376,135 @@ class HomeViewModel(
         }
     }
 
+    fun loadJioSaavnTrending(forceRefresh: Boolean = false) {
+        if (!forceRefresh && jioSaavnLoadJob?.isActive == true) return
+        if (!forceRefresh && _jioSaavnTrendingTracks.value.isNotEmpty()) return
+        jioSaavnLoadJob?.cancel()
+        jioSaavnLoadJob =
+            viewModelScope.launch {
+                val lang = runCatching { dataStoreManager.musicLanguage.first() }.getOrDefault("auto")
+                homeRepository.getJioSaavnTrendingFeed(lang).collect { (tracks, playlists, artists) ->
+                    if (tracks.isNotEmpty()) _jioSaavnTrendingTracks.value = tracks
+                    if (playlists.isNotEmpty()) _jioSaavnPlaylists.value = playlists
+                    if (artists.isNotEmpty()) _jioSaavnArtists.value = artists
+                }
+            }
+    }
+
+    fun loadAiRecommendations(forceRefresh: Boolean = false) {
+        if (!forceRefresh && aiRecommendJob?.isActive == true) return
+        if (!forceRefresh && _aiRecommendedTracks.value.isNotEmpty()) return
+        aiRecommendJob?.cancel()
+        aiRecommendJob =
+            viewModelScope.launch {
+                _loadingAiRecommendations.value = true
+                _activeVibePrompt.value = null
+                runCatching {
+                    commonRepository.getAiRecommendedTracks(forceRefresh = forceRefresh, limit = 12)
+                }.onSuccess { recs ->
+                    if (recs.isNotEmpty() || forceRefresh) {
+                        _aiRecommendedTracks.value = recs
+                    }
+                }.onFailure { err ->
+                    Logger.w("HomeViewModel", "loadAiRecommendations failed: ${err.message}")
+                }
+                _loadingAiRecommendations.value = false
+            }
+    }
+
+    fun generateVibeMix(
+        vibePrompt: String,
+        playImmediately: Boolean = true,
+    ) {
+        val cleanVibe = vibePrompt.trim()
+        if (cleanVibe.isEmpty()) {
+            loadAiRecommendations(forceRefresh = true)
+            return
+        }
+        aiRecommendJob?.cancel()
+        aiRecommendJob =
+            viewModelScope.launch {
+                _loadingVibeMix.value = true
+                _loadingAiRecommendations.value = true
+                _activeVibePrompt.value = cleanVibe
+                runCatching {
+                    commonRepository.getAiRecommendedTracks(
+                        forceRefresh = true,
+                        limit = 12,
+                        vibeHint = cleanVibe,
+                    )
+                }.onSuccess { recs ->
+                    if (recs.isNotEmpty()) {
+                        _aiRecommendedTracks.value = recs
+                        if (playImmediately) {
+                            val firstRec = recs.first()
+                            val allTracks = ArrayList(recs.map { it.track })
+                            setQueueData(
+                                QueueData.Data(
+                                    listTracks = allTracks,
+                                    firstPlayedTrack = firstRec.track,
+                                    playlistId = "ai:vibe:${cleanVibe.lowercase().replace(" ", "_")}",
+                                    playlistName = "AI Vibe: $cleanVibe",
+                                    playlistType = PlaylistType.RADIO,
+                                    continuation = null,
+                                ),
+                            )
+                            loadMediaItem(firstRec.track, type = Config.SONG_CLICK, index = 0)
+                        }
+                    } else {
+                        showSnackBarErrorState.emit("Could not build \"$cleanVibe\" mix right now")
+                    }
+                }.onFailure { err ->
+                    Logger.w("HomeViewModel", "generateVibeMix failed: ${err.message}")
+                    showSnackBarErrorState.emit("Could not build AI vibe mix")
+                }
+                _loadingVibeMix.value = false
+                _loadingAiRecommendations.value = false
+            }
+    }
+
+    fun playRecommendedTrack(rec: RecommendedTrack) {
+        viewModelScope.launch {
+            val allTracks = ArrayList(_aiRecommendedTracks.value.map { it.track }.ifEmpty { listOf(rec.track) })
+            val startIdx = allTracks.indexOfFirst { it.videoId == rec.track.videoId }.coerceAtLeast(0)
+            setQueueData(
+                QueueData.Data(
+                    listTracks = allTracks,
+                    firstPlayedTrack = rec.track,
+                    playlistId = "ai:recommended",
+                    playlistName = "AI Recommended For You",
+                    playlistType = PlaylistType.RADIO,
+                    continuation = null,
+                ),
+            )
+            loadMediaItem(rec.track, type = Config.SONG_CLICK, index = startIdx)
+        }
+    }
+
+    fun playJioSaavnTrack(track: Track) {
+        viewModelScope.launch {
+            val allTracks = ArrayList(_jioSaavnTrendingTracks.value.ifEmpty { listOf(track) })
+            val startIdx = allTracks.indexOfFirst { it.videoId == track.videoId }.coerceAtLeast(0)
+            setQueueData(
+                QueueData.Data(
+                    listTracks = allTracks,
+                    firstPlayedTrack = track,
+                    playlistId = "saavn:trending",
+                    playlistName = "JioSaavn Trending",
+                    playlistType = PlaylistType.RADIO,
+                    continuation = null,
+                ),
+            )
+            loadMediaItem(track, type = Config.SONG_CLICK, index = startIdx)
+        }
+    }
+
     fun resolveAndOpenArtist(
         artist: ItemArtist,
         onResolved: (String) -> Unit,
     ) {
         val rawId = artist.browseId.trim()
-        if (rawId.isNotEmpty() && !rawId.startsWith("sp_artist")) {
+        if (rawId.isNotEmpty() && !rawId.startsWith("sp_artist") && !rawId.startsWith("saavn_artist")) {
             onResolved(rawId)
             return
         }
@@ -557,6 +711,8 @@ class HomeViewModel(
         _homeListState.value = ListState.LOADING
         loadSpotifyHomeData(forceRefresh = forceRefreshSpotify)
         loadSpotifyTopArtists(forceRefresh = forceRefreshSpotify)
+        loadJioSaavnTrending(forceRefresh = forceRefreshSpotify)
+        loadAiRecommendations(forceRefresh = forceRefreshSpotify)
         homeJob?.cancel()
         homeJob =
             viewModelScope.launch {

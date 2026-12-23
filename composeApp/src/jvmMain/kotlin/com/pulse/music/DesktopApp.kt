@@ -8,9 +8,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.pulse.music.ui.component.ExpressiveLoadingSpinner
+import com.pulse.music.ui.theme.ChocolateTruffleDarkColorScheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,8 +43,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.window.WindowPlacement
 import com.pulse.music.viewModel.UIEvent
 import coil3.ImageLoader
+import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
-import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -50,10 +54,12 @@ import com.kdroid.composetray.tray.api.Tray
 import com.kdroid.composetray.utils.SingleInstanceManager
 import com.manikandan.common.AppIdentity
 import com.manikandan.data.di.loader.loadAllModules
+import com.manikandan.domain.data.entities.NotificationEntity
 import com.manikandan.domain.manager.DataStoreManager
 import com.manikandan.domain.mediaservice.handler.MediaPlayerHandler
 import com.manikandan.domain.mediaservice.handler.ToastType
 import com.manikandan.domain.notification.DesktopNotificationManager
+import com.manikandan.domain.repository.CommonRepository
 import com.pulse.music.di.viewModelModule
 import com.pulse.music.extension.DesktopWindowChrome
 import com.pulse.music.ui.component.CustomTitleBar
@@ -67,7 +73,10 @@ import io.sentry.Sentry
 import io.sentry.SentryLevel
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -113,11 +122,11 @@ private val DEEP_LINK_ARG = Regex("^[A-Za-z][A-Za-z0-9+.\\-]*://.+")
 
 private val sharedDesktopOkHttpClient: OkHttpClient by lazy {
     val httpCacheDir = java.io.File(System.getProperty("java.io.tmpdir"), "pulse_coil_http_cache")
-    val httpCache = runCatching { okhttp3.Cache(httpCacheDir, 64L * 1024 * 1024) }.getOrNull()
-    val pool = okhttp3.ConnectionPool(12, 5, java.util.concurrent.TimeUnit.MINUTES)
+    val httpCache = runCatching { okhttp3.Cache(httpCacheDir, 32L * 1024 * 1024) }.getOrNull()
+    val pool = okhttp3.ConnectionPool(10, 5, java.util.concurrent.TimeUnit.MINUTES)
     val dispatcher = okhttp3.Dispatcher().apply {
         maxRequests = 64
-        maxRequestsPerHost = 16
+        maxRequestsPerHost = 12
     }
     OkHttpClient.Builder()
         .connectionPool(pool)
@@ -137,7 +146,7 @@ private fun setWindowsAppUserModelId(appId: String = "com.pulse.music") {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 fun runDesktopApp(args: Array<String> = emptyArray()) {
     val isMacOS = System.getProperty("os.name", "").contains("Mac", ignoreCase = true)
     val isWindowsOS = System.getProperty("os.name", "").contains("Windows", ignoreCase = true)
@@ -257,82 +266,33 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         deepLinkArg?.let { DesktopDeepLinkHandler.onNewUri(it) }
     }
 
+    // Start Koin, DataStore/Room, libmpv, and SharedViewModel immediately off the EDT so
+    // backend initialization runs in parallel with Swing/AWT/Skiko window construction.
+    val desktopBootstrapScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val isVmDeferred = desktopBootstrapScope.async(Dispatchers.IO) { detectDesktopVirtualMachine() }
+    val runtimeDeferred = desktopBootstrapScope.async { buildDesktopRuntime(desktopBootstrapScope) }
+
     application {
         // Open the main Compose window immediately on the first frame so Windows startup feels
-        // instant, while Koin, Room/DataStore, libmpv, and WinRT SMTC initialize off the EDT.
+        // instant, while any remaining backend warm-up finishes off the EDT.
         val windowState =
             rememberWindowState(
                 size = DpSize(1500.dp, 860.dp),
             )
         var isVisible by remember { mutableStateOf(true) }
         var lastVolumeBeforeMute by remember { mutableFloatStateOf(0.7f) }
-        var runtime by remember { mutableStateOf<DesktopAppRuntime?>(null) }
+        var runtime by remember {
+            mutableStateOf(
+                if (runtimeDeferred.isCompleted) {
+                    runCatching { runtimeDeferred.getCompleted() }.getOrNull()
+                } else {
+                    null
+                },
+            )
+        }
 
         LaunchedEffect(Unit) {
-            val appScope = this
-            val initializedRuntime =
-                withContext(Dispatchers.Default) {
-                    if (org.koin.core.context.GlobalContext.getOrNull() == null) {
-                        startKoin {
-                            loadAllModules(
-                                AppIdentity(
-                                    applicationId = "com.pulse.music",
-                                    versionName = BuildKonfig.versionName,
-                                    platform = "${System.getProperty("os.name")} ${System.getProperty("os.version")}",
-                                ),
-                            )
-                            loadKoinModules(viewModelModule)
-                        }
-                    }
-
-                    val mediaPlayerHandler = getKoin().get<MediaPlayerHandler>()
-                    mediaPlayerHandler.showToast = { type ->
-                        appScope.launch(Dispatchers.Default) {
-                            val message =
-                                when (type) {
-                                    ToastType.ExplicitContent -> {
-                                        getString(Res.string.explicit_content_blocked)
-                                    }
-
-                                    is ToastType.PlayerError -> {
-                                        getString(
-                                            Res.string.time_out_check_internet_connection_or_change_piped_instance_in_settings,
-                                            type.error,
-                                        )
-                                    }
-
-                                    is ToastType.HearingHealthBreak -> {
-                                        getString(Res.string.break_reminder_toast, type.minutes)
-                                    }
-
-                                    ToastType.SaferVolumeLimitActive -> {
-                                        getString(Res.string.safer_volume_limit_toast)
-                                    }
-                                }
-                            showToast(message)
-                        }
-                    }
-                    mediaPlayerHandler.pushPlayerError = { error ->
-                        Sentry.withScope {
-                            Sentry.captureMessage("Player Error: ${error.message}, code: ${error.errorCode}, code name: ${error.errorCodeName}")
-                        }
-                    }
-
-                    val desktopNotificationManager = getKoin().get<DesktopNotificationManager>()
-                    runCatching { desktopNotificationManager.initialize() }
-
-                    val sharedViewModel = getKoin().get<SharedViewModel>()
-                    DesktopDeepLinkHandler.listener = { intent ->
-                        sharedViewModel.setIntent(intent)
-                    }
-
-                    DesktopAppRuntime(
-                        sharedViewModel = sharedViewModel,
-                        mediaPlayerHandler = mediaPlayerHandler,
-                        desktopNotificationManager = desktopNotificationManager,
-                    )
-                }
-
+            val initializedRuntime = runtime ?: runtimeDeferred.await()
             runtime = initializedRuntime
 
             launch(Dispatchers.IO) {
@@ -383,106 +343,22 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         val appName = stringResource(Res.string.app_name)
 
         if (currentRuntime != null) {
-            val nowPlayingData by currentRuntime.sharedViewModel.nowPlayingScreenData.collectAsState()
-            val nowPlayingTitle = nowPlayingData.nowPlayingTitle
-            val nowPlayingArtist = nowPlayingData.artistName
-            val hasTrack = nowPlayingTitle.isNotBlank()
-            val trayLabel: (String) -> String = { if (it.length > 40) it.take(39).trimEnd() + "…" else it }
-            Tray(
-                icon = painterResource(Res.drawable.circle_app_icon),
-                tooltip =
-                    when {
-                        hasTrack && nowPlayingArtist.isNotBlank() -> "$nowPlayingTitle — $nowPlayingArtist"
-                        hasTrack -> nowPlayingTitle
-                        else -> appName
-                    },
-                primaryAction = {
-                    DesktopRestoreSignal.request()
-                },
-            ) {
-                if (hasTrack) {
-                    Item(trayLabel(nowPlayingTitle), isEnabled = false)
-                    if (nowPlayingArtist.isNotBlank()) {
-                        Item(trayLabel(nowPlayingArtist), isEnabled = false)
-                    }
-                    Divider()
-                }
-                if (!isVisible) {
-                    Item(openAppString) {
-                        DesktopRestoreSignal.request()
-                    }
-                }
-                if (MiniPlayerManager.isOpen) {
-                    Item(closeMiniPlayer) {
-                        MiniPlayerManager.isOpen = false
-                    }
-                } else {
-                    Item(openMiniPlayer) {
-                        MiniPlayerManager.isOpen = true
-                    }
-                }
-                Divider()
-                Item(quitAppString) {
-                    currentRuntime.mediaPlayerHandler.release()
-                    exitApplication()
-                }
-            }
+            DesktopTrayHost(
+                runtime = currentRuntime,
+                isVisible = isVisible,
+                appName = appName,
+                openAppString = openAppString,
+                quitAppString = quitAppString,
+                openMiniPlayer = openMiniPlayer,
+                closeMiniPlayer = closeMiniPlayer,
+            )
         }
-        // Detect virtual machines (Parallels, VirtualBox, VMware, etc.).
-        // Transparent + undecorated Compose windows don't render on VM
-        // GPU drivers — the window stays invisible while the JVM keeps
-        // running, so we must detect the VM and fall back to a normal
-        // decorated window.
-        // We use JNA to query the registry directly (takes < 1ms, zero subprocesses),
-        // preventing the 2-3 second startup freeze previously caused by PowerShell.
-        val isVM =
-            remember {
-                val osName = System.getProperty("os.name", "")
-                if (!osName.contains("Windows", ignoreCase = true)) {
-                    return@remember false
-                }
-                if (System.getProperty("compose.window.no-transparent", "false").toBooleanStrictOrNull() == true) {
-                    return@remember true
-                }
-                val vmTokens = listOf("Parallels", "VirtualBox", "VMware", "QEMU", "KVM", "Xen", "Hyper-V", "Virtual")
-
-                // Fast path: direct Windows Registry via JNA (0ms, no process spawn)
-                val fromRegistry = runCatching {
-                    val biosKey = "HARDWARE\\DESCRIPTION\\System\\BIOS"
-                    val manufacturer = com.sun.jna.platform.win32.Advapi32Util.registryGetStringValue(
-                        com.sun.jna.platform.win32.WinReg.HKEY_LOCAL_MACHINE,
-                        biosKey,
-                        "SystemManufacturer",
-                    )
-                    val product = com.sun.jna.platform.win32.Advapi32Util.registryGetStringValue(
-                        com.sun.jna.platform.win32.WinReg.HKEY_LOCAL_MACHINE,
-                        biosKey,
-                        "SystemProductName",
-                    )
-                    "$manufacturer $product"
-                }.getOrNull()
-
-                if (!fromRegistry.isNullOrBlank()) {
-                    return@remember vmTokens.any { fromRegistry.contains(it, ignoreCase = true) }
-                }
-
-                // Fast fallback: native reg.exe (native C binary, executes in <15ms)
-                val sysInfo = runCatching {
-                    val p = ProcessBuilder("reg", "query", "HKLM\\HARDWARE\\DESCRIPTION\\System\\BIOS")
-                        .redirectErrorStream(true)
-                        .start()
-                    val out = p.inputStream.bufferedReader().readText()
-                    if (p.waitFor() == 0) out else ""
-                }.getOrDefault("")
-
-                vmTokens.any { sysInfo.contains(it, ignoreCase = true) }
-            }
+        val isVM = remember { runBlocking { isVmDeferred.await() } }
         // Publish whether the custom title bar will be mounted so getScreenSizeInfo() can
         // subtract the 40dp strip it occupies above the content (see DesktopWindowChrome).
         LaunchedEffect(isVM) {
             DesktopWindowChrome.customTitleBarVisible = !isVM
         }
-        val activeControllerState = currentRuntime?.sharedViewModel?.controllerState?.collectAsState()?.value
         Window(
             onCloseRequest = {
                 isVisible = false
@@ -495,7 +371,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
             visible = isVisible,
             onKeyEvent = { keyEvent ->
                 val activeVm = currentRuntime?.sharedViewModel ?: return@Window false
-                val controllerVolume = activeControllerState?.volume ?: 1f
+                val controllerVolume = activeVm.controllerState.value.volume
                 if (keyEvent.type == KeyEventType.KeyDown) {
                     when (keyEvent.key) {
                         Key.F11 -> {
@@ -610,41 +486,43 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                 }
             }
             val context = LocalPlatformContext.current
-            setSingletonImageLoaderFactory {
-                ImageLoader
-                    .Builder(context)
-                    .components {
-                        add(
-                            OkHttpNetworkFetcherFactory(
-                                callFactory = {
-                                    sharedDesktopOkHttpClient
-                                },
-                            ),
+            remember(context) {
+                SingletonImageLoader.setSafe {
+                    ImageLoader
+                        .Builder(context)
+                        .components {
+                            add(
+                                OkHttpNetworkFetcherFactory(
+                                    callFactory = {
+                                        sharedDesktopOkHttpClient
+                                    },
+                                ),
+                            )
+                        }
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .memoryCache {
+                            MemoryCache.Builder()
+                                .maxSizePercent(context, 0.12)
+                                .build()
+                        }
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .networkCachePolicy(CachePolicy.ENABLED)
+                        .diskCache(
+                            DiskCache
+                                .Builder()
+                                .directory(FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "image_cache")
+                                .maxSizeBytes(256L * 1024 * 1024)
+                                .build(),
                         )
-                    }
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .memoryCache {
-                        MemoryCache.Builder()
-                            .maxSizePercent(context, 0.25)
-                            .build()
-                    }
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .networkCachePolicy(CachePolicy.ENABLED)
-                    .diskCache(
-                        DiskCache
-                            .Builder()
-                            .directory(FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "image_cache")
-                            .maxSizeBytes(512L * 1024 * 1024)
-                            .build(),
-                    )
-                    .crossfade(false)
-                    .build()
+                        .crossfade(false)
+                        .build()
+                }
             }
             Column(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .background(Color(0xFF0B0B0E))
+                        .background(Color.Black)
                         .then(
                             if (!isVM) {
                                 Modifier.clip(RoundedCornerShape(12.dp))
@@ -686,23 +564,26 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                     )
                     ToastHost()
                 } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize().background(Color(0xFF0B0B0E)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(
-                                color = Color(0xFFA788FA),
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(36.dp),
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Text(
-                                text = "Starting Pulse Music...",
-                                color = Color.White.copy(alpha = 0.72f),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
+                    MaterialExpressiveTheme(colorScheme = ChocolateTruffleDarkColorScheme) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                ExpressiveLoadingSpinner(
+                                    modifier = Modifier.size(52.dp),
+                                    contained = true,
+                                    indicatorColor = MaterialTheme.colorScheme.primary,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                Text(
+                                    text = "Starting Pulse Music...",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
                         }
                     }
                 }
@@ -727,6 +608,201 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
  * The guard calls [request] when a second instance launches; the window collects
  * [requests] to bring itself back to the foreground and pick up any deep link.
  */
+private fun detectDesktopVirtualMachine(): Boolean {
+    val osName = System.getProperty("os.name", "")
+    if (!osName.contains("Windows", ignoreCase = true)) {
+        return false
+    }
+    if (System.getProperty("compose.window.no-transparent", "false").toBooleanStrictOrNull() == true) {
+        return true
+    }
+    val vmTokens = listOf("Parallels", "VirtualBox", "VMware", "QEMU", "KVM", "Xen", "Hyper-V", "Virtual")
+
+    val fromRegistry = runCatching {
+        val biosKey = "HARDWARE\\DESCRIPTION\\System\\BIOS"
+        val manufacturer = com.sun.jna.platform.win32.Advapi32Util.registryGetStringValue(
+            com.sun.jna.platform.win32.WinReg.HKEY_LOCAL_MACHINE,
+            biosKey,
+            "SystemManufacturer",
+        )
+        val product = com.sun.jna.platform.win32.Advapi32Util.registryGetStringValue(
+            com.sun.jna.platform.win32.WinReg.HKEY_LOCAL_MACHINE,
+            biosKey,
+            "SystemProductName",
+        )
+        "$manufacturer $product"
+    }.getOrNull()
+
+    if (!fromRegistry.isNullOrBlank()) {
+        return vmTokens.any { fromRegistry.contains(it, ignoreCase = true) }
+    }
+
+    val sysInfo = runCatching {
+        val p = ProcessBuilder("reg", "query", "HKLM\\HARDWARE\\DESCRIPTION\\System\\BIOS")
+            .redirectErrorStream(true)
+            .start()
+        val out = p.inputStream.bufferedReader().readText()
+        if (p.waitFor() == 0) out else ""
+    }.getOrDefault("")
+
+    return vmTokens.any { sysInfo.contains(it, ignoreCase = true) }
+}
+
+private fun buildDesktopRuntime(toastScope: CoroutineScope): DesktopAppRuntime {
+    if (org.koin.core.context.GlobalContext.getOrNull() == null) {
+        startKoin {
+            loadAllModules(
+                AppIdentity(
+                    applicationId = "com.pulse.music",
+                    versionName = BuildKonfig.versionName,
+                    platform = "${System.getProperty("os.name")} ${System.getProperty("os.version")}",
+                ),
+            )
+            loadKoinModules(viewModelModule)
+        }
+    }
+
+    val mediaPlayerHandler = getKoin().get<MediaPlayerHandler>()
+    mediaPlayerHandler.showToast = { type ->
+        toastScope.launch {
+            val message =
+                when (type) {
+                    ToastType.ExplicitContent -> {
+                        getString(Res.string.explicit_content_blocked)
+                    }
+
+                    is ToastType.PlayerError -> {
+                        getString(
+                            Res.string.time_out_check_internet_connection_or_change_piped_instance_in_settings,
+                            type.error,
+                        )
+                    }
+
+                    is ToastType.HearingHealthBreak -> {
+                        getString(Res.string.break_reminder_toast, type.minutes)
+                    }
+
+                    ToastType.SaferVolumeLimitActive -> {
+                        getString(Res.string.safer_volume_limit_toast)
+                    }
+                }
+            showToast(message)
+        }
+    }
+    mediaPlayerHandler.pushPlayerError = { error ->
+        Sentry.withScope {
+            Sentry.captureMessage("Player Error: ${error.message}, code: ${error.errorCode}, code name: ${error.errorCodeName}")
+        }
+    }
+
+    val desktopNotificationManager = getKoin().get<DesktopNotificationManager>()
+    runCatching { desktopNotificationManager.initialize() }
+
+    val dataStoreManager = getKoin().get<DataStoreManager>()
+    val commonRepository = getKoin().get<CommonRepository>()
+    CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+        kotlinx.coroutines.delay(10_000L)
+        runCatching {
+            val pushEnabled = dataStoreManager.getString(DataStoreManager.AI_PUSH_NOTIFICATIONS_ENABLED).first()
+            if (pushEnabled == DataStoreManager.FALSE) return@runCatching
+            val nowMs = System.currentTimeMillis()
+            val lastCheck = dataStoreManager.getString("last_trending_notif_time").first()?.toLongOrNull() ?: 0L
+            if (nowMs - lastCheck < 3 * 60 * 60 * 1000L) return@runCatching
+
+            val rec = commonRepository.pickPersonalizedNotificationTrack() ?: return@runCatching
+            val track = rec.track
+            val artist = track.artists?.joinToString(", ") { it.name }.orEmpty().ifBlank { rec.source }
+            val thumb =
+                track.thumbnails?.maxByOrNull { it.width.toLong() * it.height.toLong() }?.url
+                    ?: track.thumbnails?.lastOrNull()?.url
+
+            desktopNotificationManager.post(
+                id = "ai_rec_${track.videoId}",
+                title = "Recommended For You: ${track.title}",
+                message = "$artist • ${rec.reason}",
+            )
+            commonRepository.insertNotification(
+                NotificationEntity(
+                    channelId = track.videoId,
+                    thumbnail = thumb,
+                    name = track.title,
+                    type = NotificationEntity.TYPE_RECOMMENDATION,
+                    link = "pulsemusic://watch?v=${track.videoId}",
+                    description = "$artist • ${rec.reason}",
+                ),
+            )
+            dataStoreManager.putString("last_trending_notif_time", nowMs.toString())
+        }
+    }
+
+    val sharedViewModel = getKoin().get<SharedViewModel>()
+    DesktopDeepLinkHandler.listener = { intent ->
+        sharedViewModel.setIntent(intent)
+    }
+
+    return DesktopAppRuntime(
+        sharedViewModel = sharedViewModel,
+        mediaPlayerHandler = mediaPlayerHandler,
+        desktopNotificationManager = desktopNotificationManager,
+    )
+}
+
+@androidx.compose.runtime.Composable
+private fun androidx.compose.ui.window.ApplicationScope.DesktopTrayHost(
+    runtime: DesktopAppRuntime,
+    isVisible: Boolean,
+    appName: String,
+    openAppString: String,
+    quitAppString: String,
+    openMiniPlayer: String,
+    closeMiniPlayer: String,
+) {
+    val nowPlayingData by runtime.sharedViewModel.nowPlayingScreenData.collectAsState()
+    val nowPlayingTitle = nowPlayingData.nowPlayingTitle
+    val nowPlayingArtist = nowPlayingData.artistName
+    val hasTrack = nowPlayingTitle.isNotBlank()
+    val trayLabel: (String) -> String = { if (it.length > 40) it.take(39).trimEnd() + "…" else it }
+    Tray(
+        icon = painterResource(Res.drawable.circle_app_icon),
+        tooltip =
+            when {
+                hasTrack && nowPlayingArtist.isNotBlank() -> "$nowPlayingTitle — $nowPlayingArtist"
+                hasTrack -> nowPlayingTitle
+                else -> appName
+            },
+        primaryAction = {
+            DesktopRestoreSignal.request()
+        },
+    ) {
+        if (hasTrack) {
+            Item(trayLabel(nowPlayingTitle), isEnabled = false)
+            if (nowPlayingArtist.isNotBlank()) {
+                Item(trayLabel(nowPlayingArtist), isEnabled = false)
+            }
+            Divider()
+        }
+        if (!isVisible) {
+            Item(openAppString) {
+                DesktopRestoreSignal.request()
+            }
+        }
+        if (MiniPlayerManager.isOpen) {
+            Item(closeMiniPlayer) {
+                MiniPlayerManager.isOpen = false
+            }
+        } else {
+            Item(openMiniPlayer) {
+                MiniPlayerManager.isOpen = true
+            }
+        }
+        Divider()
+        Item(quitAppString) {
+            runtime.mediaPlayerHandler.release()
+            exitApplication()
+        }
+    }
+}
+
 private object DesktopRestoreSignal {
     private val _requests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val requests: SharedFlow<Unit> = _requests.asSharedFlow()

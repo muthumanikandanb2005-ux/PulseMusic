@@ -31,6 +31,7 @@ import com.pulse.music.viewModel.PlaylistUIState.Error
 import com.pulse.music.viewModel.PlaylistUIState.Loading
 import com.pulse.music.viewModel.PlaylistUIState.Success
 import com.pulse.music.viewModel.base.BaseViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
@@ -375,90 +376,101 @@ class PlaylistViewModel(
         playlistEntityJob?.cancel()
         playlistEntityJob =
             viewModelScope.launch {
-                val playlistEntity = playlistRepository.getPlaylist(id).firstOrNull()
-                if (playlistBrowse != null) {
-                    if (playlistEntity == null) {
-                        playlistRepository.insertAndReplacePlaylist(
-                            playlistBrowse.toPlaylistEntity(),
-                        )
-                        playlistRepository.getPlaylist(id).collectLatest { playlist ->
-                            _playlistEntity.value = playlist
+                try {
+                    val playlistEntity = playlistRepository.getPlaylist(id).firstOrNull()
+                    if (playlistBrowse != null) {
+                        if (playlistEntity == null) {
+                            playlistRepository.insertAndReplacePlaylist(
+                                playlistBrowse.toPlaylistEntity(),
+                            )
+                            playlistRepository.getPlaylist(id).collectLatest { playlist ->
+                                _playlistEntity.value = playlist
+                                playlistRepository.updatePlaylistInLibrary(
+                                    playlistId = id,
+                                    inLibrary = now(),
+                                )
+                            }
+                        } else {
+                            _playlistEntity.value = playlistEntity
                             playlistRepository.updatePlaylistInLibrary(
                                 playlistId = id,
                                 inLibrary = now(),
                             )
                         }
-                    } else {
+                        launch(Dispatchers.IO) {
+                            runCatching {
+                                playlistBrowse.tracks.forEach { tracks ->
+                                    songRepository
+                                        .insertSong(
+                                            tracks.toSongEntity().copy(
+                                                inLibrary = Config.REMOVED_SONG_DATE_TIME,
+                                            ),
+                                        ).firstOrNull()
+                                }
+                            }
+                        }
+                    } else if (playlistEntity != null) {
                         _playlistEntity.value = playlistEntity
                         playlistRepository.updatePlaylistInLibrary(
                             playlistId = id,
                             inLibrary = now(),
                         )
-                    }
-                    launch(Dispatchers.IO) {
-                        playlistBrowse.tracks.forEach { tracks ->
-                            songRepository
-                                .insertSong(
-                                    tracks.toSongEntity().copy(
-                                        inLibrary = Config.REMOVED_SONG_DATE_TIME,
+                        _uiState.value =
+                            Success(
+                                data =
+                                    PlaylistState(
+                                        id = playlistEntity.id,
+                                        title = playlistEntity.title,
+                                        isRadio = false,
+                                        author =
+                                            Author(
+                                                id = "",
+                                                name = playlistEntity.author ?: "",
+                                            ),
+                                        thumbnail = com.manikandan.domain.extension.upgradeArtworkUrl(playlistEntity.thumbnails),
+                                        description = playlistEntity.description,
+                                        trackCount = playlistEntity.trackCount,
+                                        year = playlistEntity.year ?: now().year.toString(),
                                     ),
-                                ).firstOrNull()
-                        }
-                    }
-                } else if (playlistEntity != null) {
-                    _playlistEntity.value = playlistEntity
-                    playlistRepository.updatePlaylistInLibrary(
-                        playlistId = id,
-                        inLibrary = now(),
-                    )
-                    _uiState.value =
-                        Success(
-                            data =
-                                PlaylistState(
-                                    id = playlistEntity.id,
-                                    title = playlistEntity.title,
-                                    isRadio = false,
-                                    author =
-                                        Author(
-                                            id = "",
-                                            name = playlistEntity.author ?: "",
-                                        ),
-                                    thumbnail = playlistEntity.thumbnails,
-                                    description = playlistEntity.description,
-                                    trackCount = playlistEntity.trackCount,
-                                    year = playlistEntity.year ?: now().year.toString(),
-                                ),
-                        )
-                    _tracksListState.value = ListState.LOADING
-                    playlistEntity.tracks?.let {
-                        songRepository
-                            .getSongsByListVideoId(it)
-                            .firstOrNull()
-                            ?.let { song ->
-                                _tracks.value = song.map { it.toTrack() }
-                            }
-                    }
-                    _tracksListState.value = ListState.PAGINATION_EXHAUST
-                    if (playlistEntity.downloadState != STATE_DOWNLOADED) {
-                        checkDownloadedPlaylist =
-                            launch {
-                                val listSong =
-                                    songRepository
-                                        .getSongsByListVideoId(
-                                            playlistEntity.tracks ?: emptyList(),
-                                        ).firstOrNull()
-                                Logger.d(tag, "List song: $listSong")
-                                if (!listSong.isNullOrEmpty() && listSong.size == playlistEntity.tracks?.size &&
-                                    listSong.all {
-                                        it.downloadState == STATE_DOWNLOADED
-                                    }
-                                ) {
-                                    updatePlaylistDownloadState(playlistEntity.id, STATE_DOWNLOADED)
+                            )
+                        _tracksListState.value = ListState.LOADING
+                        playlistEntity.tracks?.let {
+                            songRepository
+                                .getSongsByListVideoId(it)
+                                .firstOrNull()
+                                ?.let { song ->
+                                    _tracks.value = song.map { it.toTrack() }
                                 }
-                            }
+                        }
+                        _tracksListState.value = ListState.PAGINATION_EXHAUST
+                        if (playlistEntity.downloadState != STATE_DOWNLOADED) {
+                            checkDownloadedPlaylist =
+                                launch {
+                                    val listSong =
+                                        songRepository
+                                            .getSongsByListVideoId(
+                                                playlistEntity.tracks ?: emptyList(),
+                                            ).firstOrNull()
+                                    Logger.d(tag, "List song: $listSong")
+                                    if (!listSong.isNullOrEmpty() && listSong.size == playlistEntity.tracks?.size &&
+                                        listSong.all {
+                                            it.downloadState == STATE_DOWNLOADED
+                                        }
+                                    ) {
+                                        updatePlaylistDownloadState(playlistEntity.id, STATE_DOWNLOADED)
+                                    }
+                                }
+                        }
+                    } else {
+                        _uiState.value = Error(fallbackError ?: "Unable to load playlist")
                     }
-                } else {
-                    _uiState.value = Error(fallbackError ?: "Unable to load playlist")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.e(tag, "getPlaylistEntity error: ${e.message}")
+                    if (_uiState.value !is Success) {
+                        _uiState.value = Error(fallbackError ?: e.message ?: "Unable to load playlist")
+                    }
                 }
             }
     }

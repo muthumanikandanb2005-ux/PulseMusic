@@ -72,20 +72,27 @@ import kotlin.math.abs
  * so 60/120Hz animations never trigger relayout passes across Android or Desktop.
  */
 object PixelMotion {
-    // Standard Material 3 Emphasized easings (matching Pixel SystemUI & Launcher curves)
+    // Standard Material 3 & BoardUI motion curves (strong deceleration, zero overshoot, fast exits)
     val EmphasizedEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
     val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
     val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
+    val BoardEaseOut = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+    val BoardModalEasing = CubicBezierEasing(0.32f, 0.72f, 0.0f, 1.0f)
 
-    // Pixel Expressive Springs
+    // Pixel Expressive & BoardUI Springs
     val SpringFast = spring<Float>(
-        dampingRatio = 0.64f,
+        dampingRatio = 0.74f,
         stiffness = 1100f,
     )
 
+    val SpringSnappy = spring<Float>(
+        dampingRatio = 0.84f,
+        stiffness = 520f,
+    )
+
     val SpringDefault = spring<Float>(
-        dampingRatio = 0.78f,
-        stiffness = 440f,
+        dampingRatio = 0.82f,
+        stiffness = 460f,
     )
 
     val SpringBouncy = spring<Float>(
@@ -138,25 +145,25 @@ object PixelMotion {
     // -------------------------------------------------------------------------
 
     /**
-     * Pixel predictive-back / Material Shared Axis X forward navigation enter.
+     * Pixel predictive-back / BoardUI Shared Axis X forward navigation enter.
      */
     fun sharedAxisForwardEnter(): EnterTransition =
         slideInHorizontally(
-            animationSpec = tween(durationMillis = 220, easing = EmphasizedDecelerate),
-            initialOffsetX = { fullWidth -> (fullWidth * 0.08f).toInt() },
+            animationSpec = tween(durationMillis = 200, easing = BoardEaseOut),
+            initialOffsetX = { fullWidth -> (fullWidth * 0.06f).toInt() },
         ) + fadeIn(
-            animationSpec = tween(durationMillis = 150, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 140, easing = BoardEaseOut),
         )
 
     /**
-     * Pixel predictive-back / Material Shared Axis X forward navigation exit.
+     * Pixel predictive-back / BoardUI Shared Axis X forward navigation exit.
      */
     fun sharedAxisForwardExit(): ExitTransition =
         slideOutHorizontally(
-            animationSpec = tween(durationMillis = 180, easing = EmphasizedAccelerate),
-            targetOffsetX = { fullWidth -> -(fullWidth * 0.05f).toInt() },
+            animationSpec = tween(durationMillis = 140, easing = EmphasizedAccelerate),
+            targetOffsetX = { fullWidth -> -(fullWidth * 0.04f).toInt() },
         ) + fadeOut(
-            animationSpec = tween(durationMillis = 120, easing = EmphasizedAccelerate),
+            animationSpec = tween(durationMillis = 100, easing = EmphasizedAccelerate),
         )
 
     /**
@@ -164,10 +171,10 @@ object PixelMotion {
      */
     fun sharedAxisPopEnter(): EnterTransition =
         slideInHorizontally(
-            animationSpec = tween(durationMillis = 200, easing = EmphasizedDecelerate),
-            initialOffsetX = { fullWidth -> -(fullWidth * 0.06f).toInt() },
+            animationSpec = tween(durationMillis = 190, easing = BoardEaseOut),
+            initialOffsetX = { fullWidth -> -(fullWidth * 0.05f).toInt() },
         ) + fadeIn(
-            animationSpec = tween(durationMillis = 140, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 130, easing = BoardEaseOut),
         )
 
     /**
@@ -175,26 +182,26 @@ object PixelMotion {
      */
     fun sharedAxisPopExit(): ExitTransition =
         slideOutHorizontally(
-            animationSpec = tween(durationMillis = 190, easing = EmphasizedAccelerate),
-            targetOffsetX = { fullWidth -> (fullWidth * 0.12f).toInt() },
+            animationSpec = tween(durationMillis = 150, easing = EmphasizedAccelerate),
+            targetOffsetX = { fullWidth -> (fullWidth * 0.10f).toInt() },
         ) + fadeOut(
-            animationSpec = tween(durationMillis = 120, easing = EmphasizedAccelerate),
+            animationSpec = tween(durationMillis = 100, easing = EmphasizedAccelerate),
         )
 
     /**
-     * Pixel Material 3 Fade-Through for top-level bottom navigation & rail tabs.
+     * BoardUI / M3 Fade-Through for top-level bottom navigation & rail tabs.
      */
     fun fadeThroughEnter(): EnterTransition =
         fadeIn(
-            animationSpec = tween(durationMillis = 150, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 150, easing = BoardEaseOut),
         ) + scaleIn(
-            animationSpec = tween(durationMillis = 160, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 160, easing = BoardEaseOut),
             initialScale = 0.985f,
         )
 
     fun fadeThroughExit(): ExitTransition =
         fadeOut(
-            animationSpec = tween(durationMillis = 90, easing = EmphasizedAccelerate),
+            animationSpec = tween(durationMillis = 85, easing = EmphasizedAccelerate),
         )
 
     /**
@@ -202,26 +209,26 @@ object PixelMotion {
      */
     fun verticalExpandEnter(): EnterTransition =
         slideInVertically(
-            animationSpec = tween(durationMillis = 240, easing = EmphasizedDecelerate),
-            initialOffsetY = { fullHeight -> (fullHeight * 0.10f).toInt() },
+            animationSpec = tween(durationMillis = 230, easing = BoardModalEasing),
+            initialOffsetY = { fullHeight -> (fullHeight * 0.08f).toInt() },
         ) + scaleIn(
-            animationSpec = tween(durationMillis = 240, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 230, easing = BoardModalEasing),
             initialScale = 0.96f,
             transformOrigin = TransformOrigin(0.5f, 0.7f),
         ) + fadeIn(
-            animationSpec = tween(durationMillis = 150, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 150, easing = BoardModalEasing),
         )
 
     fun verticalExpandExit(): ExitTransition =
         slideOutVertically(
-            animationSpec = tween(durationMillis = 190, easing = EmphasizedAccelerate),
-            targetOffsetY = { fullHeight -> (fullHeight * 0.10f).toInt() },
+            animationSpec = tween(durationMillis = 165, easing = EmphasizedAccelerate),
+            targetOffsetY = { fullHeight -> (fullHeight * 0.08f).toInt() },
         ) + scaleOut(
-            animationSpec = tween(durationMillis = 190, easing = EmphasizedAccelerate),
+            animationSpec = tween(durationMillis = 165, easing = EmphasizedAccelerate),
             targetScale = 0.96f,
             transformOrigin = TransformOrigin(0.5f, 0.7f),
         ) + fadeOut(
-            animationSpec = tween(durationMillis = 120, easing = EmphasizedAccelerate),
+            animationSpec = tween(durationMillis = 110, easing = EmphasizedAccelerate),
         )
 
     /**

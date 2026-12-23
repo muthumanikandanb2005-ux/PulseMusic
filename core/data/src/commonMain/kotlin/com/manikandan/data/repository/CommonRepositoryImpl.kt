@@ -3,7 +3,9 @@ package com.manikandan.data.repository
 import com.manikandan.data.db.MusicDatabase
 import com.manikandan.data.db.datasource.LocalDataSource
 import com.manikandan.data.io.fileSystem
+import com.manikandan.data.service.AiRecommendationEngine
 import com.manikandan.domain.data.entities.NotificationEntity
+import com.manikandan.domain.data.model.ai.RecommendedTrack
 import com.manikandan.domain.data.model.cookie.CookieItem
 import com.manikandan.domain.data.type.RecentlyType
 import com.manikandan.domain.manager.DataStoreManager
@@ -41,7 +43,16 @@ internal class CommonRepositoryImpl(
     private val youTube: YouTube,
     private val spotify: Spotify,
     private val aiClient: AiClient,
+    private val dataStoreManager: DataStoreManager,
 ) : CommonRepository {
+    private val aiRecommendationEngine by lazy {
+        AiRecommendationEngine(
+            localDataSource = localDataSource,
+            youTube = youTube,
+            aiClient = aiClient,
+            dataStoreManager = dataStoreManager,
+        )
+    }
     @OptIn(ExperimentalTime::class)
     override fun init(
         cookiePath: String,
@@ -240,7 +251,8 @@ internal class CommonRepositoryImpl(
                                 DataStoreManager.AI_PROVIDER_GEMINI -> AIHost.GEMINI
                                 DataStoreManager.AI_PROVIDER_OPENAI -> AIHost.OPENAI
                                 DataStoreManager.AI_PROVIDER_CUSTOM_OPENAI -> AIHost.CUSTOM_OPENAI
-                                else -> AIHost.GEMINI // Default to Gemini if not set
+                                DataStoreManager.AI_PROVIDER_GROQ -> AIHost.GROQ
+                                else -> AIHost.GROQ
                             }
                     }
                 }
@@ -248,9 +260,9 @@ internal class CommonRepositoryImpl(
                 launch {
                     dataStoreManager.aiApiKey.collectLatest { apiKey ->
                         aiClient.apiKey =
-                            apiKey.ifEmpty {
-                                null
-                            }
+                            apiKey
+                                .trim()
+                                .takeIf { it.isNotEmpty() && it != DataStoreManager.DEFAULT_GEMINI_API_KEY }
                     }
                 }
             val aiCustomModelIdJob =
@@ -354,6 +366,20 @@ internal class CommonRepositoryImpl(
         withContext(Dispatchers.IO) {
             localDataSource.deleteNotification(id)
         }
+
+    override suspend fun getAiRecommendedTracks(
+        forceRefresh: Boolean,
+        limit: Int,
+        vibeHint: String?,
+    ): List<RecommendedTrack> =
+        aiRecommendationEngine.getRecommendations(
+            forceRefresh = forceRefresh,
+            limit = limit,
+            vibeHint = vibeHint,
+        )
+
+    override suspend fun pickPersonalizedNotificationTrack(): RecommendedTrack? =
+        aiRecommendationEngine.pickPersonalizedNotificationTrack()
 
     override suspend fun writeTextToFile(
         text: String,

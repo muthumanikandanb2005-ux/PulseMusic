@@ -3,14 +3,15 @@
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.manikandan.domain.data.entities.NotificationEntity
 import com.manikandan.domain.manager.DataStoreManager
+import com.manikandan.domain.repository.CommonRepository
 import com.manikandan.logger.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import kotlin.random.Random
 
 class TrendingMusicNotificationWorker(
     private val context: Context,
@@ -19,14 +20,21 @@ class TrendingMusicNotificationWorker(
     KoinComponent {
 
     private val dataStoreManager: DataStoreManager by inject()
+    private val commonRepository: CommonRepository by inject()
 
     override suspend fun doWork(): Result =
         withContext(Dispatchers.IO) {
             try {
-                Logger.i(TAG, "Starting Pulse Trending Music notification check...")
+                Logger.i(TAG, "Starting Pulse AI personalized recommendation notification check...")
 
                 if (!NotificationHandler.canPostNotification(context)) {
                     Logger.w(TAG, "Notification permission is not granted or disabled; skipping")
+                    return@withContext Result.success()
+                }
+
+                val pushEnabled = dataStoreManager.getString(DataStoreManager.AI_PUSH_NOTIFICATIONS_ENABLED).first()
+                if (pushEnabled == DataStoreManager.FALSE) {
+                    Logger.i(TAG, "Personalized recommendation push notifications disabled in Settings.")
                     return@withContext Result.success()
                 }
 
@@ -36,35 +44,44 @@ class TrendingMusicNotificationWorker(
 
                 // Don't post more frequently than once every 3 hours in background
                 if (nowMillis - lastCheck < 3 * 60 * 60 * 1000L) {
-                    Logger.i(TAG, "Trending notification was posted recently, skipping.")
+                    Logger.i(TAG, "Recommendation notification was posted recently, skipping.")
                     return@withContext Result.success()
                 }
 
-                val trendingHits = listOf(
-                    Triple("Illuminati", "Sushin Shyam", "tOM-nWPcR4U"),
-                    Triple("Tauba Tauba", "Karan Aujla", "LK7-_dgAVQE"),
-                    Triple("Espresso", "Sabrina Carpenter", "eVli-tstM5E"),
-                    Triple("Chuttamalle", "Shilpa Rao & Anirudh Ravichander", "m1qFz4s2qZ8"),
-                    Triple("Aasa Kooda", "Sai Abhyankkar", "4y_vA_kQJt8"),
-                    Triple("Hukum - Thalaivar Alappara", "Anirudh Ravichander", "1F3HM6353Qc"),
-                    Triple("Not Like Us", "Kendrick Lamar", "T6eK-2OQtew"),
-                    Triple("Millionaire", "Yo Yo Honey Singh", "XO8wew38VM8"),
-                    Triple("Starboy", "The Weeknd ft. Daft Punk", "34Na4j8AVgA"),
-                    Triple("Die With A Smile", "Lady Gaga & Bruno Mars", "kPa7bsKwL-8"),
-                    Triple("Birds of a Feather", "Billie Eilish", "d5j-Nvd7bVk"),
-                    Triple("Ordinary", "Alex Warren", "Vl80g-eA70c")
-                )
+                val recommendation = commonRepository.pickPersonalizedNotificationTrack()
+                if (recommendation == null) {
+                    Logger.i(TAG, "No personalized recommendation available right now.")
+                    return@withContext Result.success()
+                }
 
-                val selected = trendingHits[Random.nextInt(trendingHits.size)]
+                val track = recommendation.track
+                val artistName = track.artists?.joinToString(", ") { it.name }.orEmpty().ifBlank { recommendation.source }
+                val artworkUrl =
+                    track.thumbnails?.maxByOrNull { it.width.toLong() * it.height.toLong() }?.url
+                        ?: track.thumbnails?.lastOrNull()?.url
+
                 NotificationHandler.postTrendingSongNotification(
                     context = context,
-                    title = selected.first,
-                    artist = selected.second,
-                    videoId = selected.third,
+                    title = track.title,
+                    artist = artistName,
+                    videoId = track.videoId,
+                    reason = recommendation.reason,
+                    thumbnailUrl = artworkUrl,
+                )
+
+                commonRepository.insertNotification(
+                    NotificationEntity(
+                        channelId = track.videoId,
+                        thumbnail = artworkUrl,
+                        name = track.title,
+                        type = NotificationEntity.TYPE_RECOMMENDATION,
+                        link = "pulsemusic://watch?v=${track.videoId}",
+                        description = "$artistName • ${recommendation.reason}",
+                    ),
                 )
 
                 dataStoreManager.putString("last_trending_notif_time", nowMillis.toString())
-                Logger.i(TAG, "Posted trending notification for: ${selected.first}")
+                Logger.i(TAG, "Posted AI listening-history notification for: ${track.title} ($artistName)")
 
                 Result.success()
             } catch (e: Exception) {

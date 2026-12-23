@@ -21,4 +21,6 @@ interface AccountRepository {
         email: String,
         isUsed: Boolean,
     ): Flow<Int>
+
+    suspend fun clearSpotifySession() {}
 }

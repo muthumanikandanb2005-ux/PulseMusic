@@ -460,11 +460,18 @@ internal class PlaylistRepositoryImpl(
         return authed
     }
 
+    private fun cachePlaylistKey(playlistId: String): String =
+        playlistId.removePrefix("VL").replace(":", "_")
+
     private suspend fun loadCachedPlaylistBrowse(playlistId: String): Pair<PlaylistBrowse, String?>? =
         runCatching {
             val cleanId = playlistId.removePrefix("VL")
+            val cacheKeyId = cachePlaylistKey(playlistId)
             val raw =
-                dataStoreManager.getString("${CACHE_YT_PLAYLIST_BROWSE_PREFIX}$cleanId").firstOrNull()
+                (
+                    dataStoreManager.getString("${CACHE_YT_PLAYLIST_BROWSE_PREFIX}$cacheKeyId").firstOrNull()
+                        ?: dataStoreManager.getString("${CACHE_YT_PLAYLIST_BROWSE_PREFIX}$cleanId").firstOrNull()
+                    )
                     ?.takeIf { it.isNotBlank() }
                     ?: return@runCatching null
             val dto = cacheJson.decodeFromString<CachedPlaylistBrowseDto>(raw)
@@ -516,7 +523,7 @@ internal class PlaylistRepositoryImpl(
     ) {
         if (browse.tracks.isEmpty()) return
         runCatching {
-            val cleanId = playlistId.removePrefix("VL")
+            val cleanId = cachePlaylistKey(playlistId)
             val dto =
                 CachedPlaylistBrowseDto(
                     authorId = browse.author.id,
@@ -824,10 +831,17 @@ internal class PlaylistRepositoryImpl(
                 }
             }
             if (playlistId.startsWith("spotify:")) {
+                val cachedSpotify = loadCachedPlaylistBrowse(playlistId)
+                if (cachedSpotify != null) {
+                    emit(Resource.Success(cachedSpotify))
+                }
                 val spotifyBrowse = fetchSpotifyPlaylistBrowse(playlistId)
                 if (spotifyBrowse != null) {
-                    emit(Resource.Success<Pair<PlaylistBrowse, String?>>(Pair(spotifyBrowse, null)))
-                } else {
+                    saveCachedPlaylistBrowse(playlistId, spotifyBrowse, null)
+                    if (cachedSpotify == null || cachedSpotify.first != spotifyBrowse) {
+                        emit(Resource.Success<Pair<PlaylistBrowse, String?>>(Pair(spotifyBrowse, null)))
+                    }
+                } else if (cachedSpotify == null) {
                     emit(Resource.Error("Unable to load Spotify playlist"))
                 }
                 return@flow
@@ -1216,11 +1230,15 @@ internal class PlaylistRepositoryImpl(
 
     private suspend fun fetchSpotifyPlaylistBrowse(playlistId: String): PlaylistBrowse? {
         val cleanSpotifyId = playlistId
-            .removePrefix("spotify:playlist:")
+            .substringAfter("playlist/")
+            .substringAfterLast("playlist:")
             .removePrefix("spotify:")
             .substringBefore("?")
+            .substringBefore("/")
+            .substringAfterLast(":")
             .trim()
         val spdc = dataStoreManager.spdc.first()
+        seedSpotifySessionFromDataStore(spdc)
 
         if (cleanSpotifyId.equals("liked", ignoreCase = true)) {
             if (spdc.isBlank()) return null
@@ -1346,7 +1364,7 @@ internal class PlaylistRepositoryImpl(
             }
             val results = mutableListOf<PlaylistsResult>()
             val likedItems = likedRes?.getOrNull().orEmpty()
-            if (likedItems.isNotEmpty() || likedRes?.isSuccess == true) {
+            if (likedItems.isNotEmpty()) {
                 results.add(
                     PlaylistsResult(
                         author = "Spotify",

@@ -146,6 +146,10 @@ fun App(
     val isTranslucentBottomBar by viewModel.getTranslucentBottomBar().collectAsStateWithLifecycle(DataStoreManager.FALSE)
     val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.FALSE)
     val isHighPerformanceMode by viewModel.getHighPerformanceMode().collectAsStateWithLifecycle("true")
+    val skipStartupSplashPref by viewModel.getSkipStartupSplash().collectAsStateWithLifecycle(
+        if (getPlatform() == Platform.Desktop) "true" else "false",
+    )
+    val reduceAnimationsPref by viewModel.getReduceAnimations().collectAsStateWithLifecycle("false")
     val effectiveLiquidGlass = isLiquidGlassEnabled == TRUE && isHighPerformanceMode.equals("false", ignoreCase = true) 
     // Analytics only makes sense with local tracking on, so its tab follows that setting.
     val isLocalTrackingEnabled by viewModel.getLocalTrackingEnabled().collectAsStateWithLifecycle(DataStoreManager.TRUE)
@@ -293,24 +297,32 @@ fun App(
                             .getQueryParameter("list")
                             ?.let { playlistId ->
                                 viewModel.setIntent(null)
-                                if (playlistId.startsWith("OLAK5uy_")) {
-                                    navController.navigate(
-                                        AlbumDestination(
-                                            browseId = playlistId,
-                                        ),
-                                    )
-                                } else if (playlistId.startsWith("VL")) {
-                                    navController.navigate(
-                                        PlaylistDestination(
-                                            playlistId = playlistId,
-                                        ),
-                                    )
-                                } else {
-                                    navController.navigate(
-                                        PlaylistDestination(
-                                            playlistId = "VL$playlistId",
-                                        ),
-                                    )
+                                when {
+                                    playlistId.startsWith("spotify:") ->
+                                        navController.navigate(
+                                            PlaylistDestination(
+                                                playlistId = playlistId,
+                                                isYourYouTubePlaylist = false,
+                                            ),
+                                        )
+                                    playlistId.startsWith("OLAK5uy_") ->
+                                        navController.navigate(
+                                            AlbumDestination(
+                                                browseId = playlistId,
+                                            ),
+                                        )
+                                    playlistId.startsWith("VL") ->
+                                        navController.navigate(
+                                            PlaylistDestination(
+                                                playlistId = playlistId,
+                                            ),
+                                        )
+                                    else ->
+                                        navController.navigate(
+                                            PlaylistDestination(
+                                                playlistId = "VL$playlistId",
+                                            ),
+                                        )
                                 }
                             }
                     }
@@ -403,7 +415,9 @@ fun App(
     val screenInfo = getScreenSizeInfo()
     val isTablet = getPlatform() == Platform.Desktop || minOf(screenInfo.wDP, screenInfo.hDP) >= 600
     val isTabletLandscape = isTablet && currentOrientation() == Orientation.LANDSCAPE
-    var showStartupSplash by rememberSaveable { mutableStateOf(true) }
+    var showStartupSplash by rememberSaveable {
+        mutableStateOf(getPlatform() != Platform.Desktop)
+    }
 
     AppTheme(
         themeMode = themeMode,
@@ -413,6 +427,7 @@ fun App(
         // Desktop capsule player is glass by design. Same rule as MiniPlayer's useGlassSurface.
         liquidGlassEnabled = (effectiveLiquidGlass || getPlatform() == Platform.Desktop) && isHighPerformanceMode.equals("false", ignoreCase = true),
         highPerformanceMode = !isHighPerformanceMode.equals("false", ignoreCase = true),
+        reduceAnimations = reduceAnimationsPref.equals("true", ignoreCase = true),
     ) {
         // Backdrop base must match the theme: white page → white glass, dark/AMOLED → black glass.
         // Read inside AppTheme so MaterialTheme reflects the resolved scheme (light background is #FFFFFF).
@@ -555,6 +570,7 @@ fun App(
                                         // capsule ignored it was exactly the nested-flag split that kept
                                         // the capsule see-through.
                                         if ((isLiquidGlassEnabled == TRUE || getPlatform() == Platform.Desktop) &&
+                                            isHighPerformanceMode.equals("false", ignoreCase = true) &&
                                             isTablet &&
                                             !isInFullscreen
                                         ) {
@@ -822,7 +838,7 @@ fun App(
             },
         )
 
-        if (showStartupSplash) {
+        if (showStartupSplash && !skipStartupSplashPref.equals("true", ignoreCase = true)) {
             com.pulse.music.ui.component.PulseStartupSplash(
                 onDismiss = { showStartupSplash = false },
             )

@@ -279,35 +279,50 @@ private fun NowPlayingM3ExpressiveLayout(
         }
     }
 
-    // Multi-color ambient moving light transitions
-    val ambientTransition = rememberInfiniteTransition(label = "m3eAmbientMovement")
-    val ambT1 by ambientTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * kotlin.math.PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 11000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "m3eDriftAngle1",
-    )
-    val ambT2 by ambientTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * kotlin.math.PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "m3eDriftAngle2",
-    )
-    val ambPulseScale by ambientTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "m3ePulseScale",
-    )
+    val animateAmbient =
+        state.ambientModeEnabled &&
+            state.showHideMiddleLayout &&
+            !com.pulse.music.ui.theme.rememberReducedMotion()
+    val ambT1: Float
+    val ambT2: Float
+    val ambPulseScale: Float
+    if (animateAmbient) {
+        val ambientTransition = rememberInfiniteTransition(label = "m3eAmbientMovement")
+        ambT1 =
+            ambientTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 2f * kotlin.math.PI.toFloat(),
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 11000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "m3eDriftAngle1",
+            ).value
+        ambT2 =
+            ambientTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 2f * kotlin.math.PI.toFloat(),
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 8500, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "m3eDriftAngle2",
+            ).value
+        ambPulseScale =
+            ambientTransition.animateFloat(
+                initialValue = 0.88f,
+                targetValue = 1.14f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 6500, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "m3ePulseScale",
+            ).value
+    } else {
+        ambT1 = 0.6f
+        ambT2 = 2.4f
+        ambPulseScale = 1.0f
+    }
 
     Box {
         Column(
@@ -1179,6 +1194,15 @@ private fun RowScope.ExpressiveConnectedSlot(
 
 @Composable
 private fun M3ECrossfadingLabel() {
+    val labelColor = typo().bodyMedium.color
+    if (com.pulse.music.ui.theme.rememberReducedMotion()) {
+        Text(
+            text = stringResource(Res.string.crossfading),
+            style = typo().bodyMedium.copy(color = labelColor.copy(alpha = 0.85f)),
+            textAlign = TextAlign.Center,
+        )
+        return
+    }
     val sweepTransition = rememberInfiniteTransition(label = "m3eCrossfadeSweep")
     val crossfadeSweep by sweepTransition.animateFloat(
         initialValue = 0f,
@@ -1192,7 +1216,6 @@ private fun M3ECrossfadingLabel() {
     )
     val shimmerSpan = 140f
     val shimmerHead = crossfadeSweep * (shimmerSpan * 3f) - shimmerSpan
-    val labelColor = typo().bodyMedium.color
     Text(
         text = stringResource(Res.string.crossfading),
         style =

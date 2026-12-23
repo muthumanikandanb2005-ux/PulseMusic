@@ -419,7 +419,7 @@ private fun NowPlayingVibrantExpressiveLayout(
                         },
                 )
 
-                // Stationary circular album artwork / Canvas video (no rotation or horizontal pager scroll)
+                // Stationary circular album artwork (single active canvas decoder renders behind it)
                 Surface(
                     modifier = Modifier
                         .size(innerArtworkSize)
@@ -433,30 +433,22 @@ private fun NowPlayingVibrantExpressiveLayout(
                     color = colorScheme.surfaceContainerHigh,
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        if (hasCanvas && isCanvasVideo && canvasUrl != null) {
-                            MediaPlayerView(
-                                url = canvasUrl,
-                                cropToBounds = true,
+                        Crossfade(
+                            targetState = state.screenData.thumbnailURL,
+                            animationSpec = tween(260),
+                            label = "vibrantArtworkFade",
+                        ) { artworkUrl ->
+                            AsyncImage(
+                                model = ImageRequest.Builder(LocalPlatformContext.current)
+                                    .data(artworkUrl)
+                                    .crossfade(200)
+                                    .memoryCachePolicy(CachePolicy.ENABLED)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .build(),
+                                contentDescription = state.screenData.nowPlayingTitle,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )
-                        } else {
-                            Crossfade(
-                                targetState = state.screenData.thumbnailURL,
-                                animationSpec = tween(260),
-                                label = "vibrantArtworkFade",
-                            ) { artworkUrl ->
-                                AsyncImage(
-                                    model = ImageRequest.Builder(LocalPlatformContext.current)
-                                        .data(artworkUrl)
-                                        .crossfade(200)
-                                        .memoryCachePolicy(CachePolicy.ENABLED)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .build(),
-                                    contentDescription = state.screenData.nowPlayingTitle,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
                         }
                     }
                 }
@@ -835,7 +827,7 @@ private fun VibrantCircularScrubberRing(
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubProgress by remember { mutableFloatStateOf(externalProgress) }
     val ringHaptic = LocalHapticFeedback.current
-    val highPerf = com.pulse.music.ui.theme.LocalHighPerformanceMode.current
+    val highPerf = com.pulse.music.ui.theme.rememberReducedMotion()
 
     val animatedProgress by animateFloatAsState(
         targetValue = if (isScrubbing) scrubProgress else externalProgress,

@@ -1,5 +1,6 @@
 ﻿package com.pulse.music.ui.screen.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +51,7 @@ import com.pulse.music.ui.icon.PulseIcons
 import com.pulse.music.ui.navigation.destination.list.AlbumDestination
 import com.pulse.music.ui.navigation.destination.list.ArtistDestination
 import com.pulse.music.ui.navigation.destination.list.PlaylistDestination
+import com.pulse.music.ui.theme.rememberAppHeaderBlurEnabled
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.RecentlySongsViewModel
 import com.pulse.music.viewModel.SharedViewModel
@@ -75,7 +77,8 @@ fun RecentlySongsScreen(
     viewModel: RecentlySongsViewModel = koinViewModel(),
     sharedViewModel: SharedViewModel = koinInject(),
 ) {
-    val hazeState = rememberHazeState()
+    val enableHeaderBlur = rememberAppHeaderBlurEnabled()
+    val hazeState = rememberHazeState(blurEnabled = enableHeaderBlur)
 
     val selectionState = rememberSongSelectionState()
     val selectionViewModel: SongSelectionViewModel = koinViewModel()
@@ -234,9 +237,15 @@ fun RecentlySongsScreen(
             modifier =
                 Modifier
                     .align(Alignment.TopCenter)
-                    .hazeEffect(state = hazeState, style = HazeMaterials.ultraThin()) {
-                        blurEnabled = true
-                    },
+                    .then(
+                        if (enableHeaderBlur) {
+                            Modifier.hazeEffect(state = hazeState, style = HazeMaterials.ultraThin()) {
+                                blurEnabled = true
+                            }
+                        } else {
+                            Modifier.background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f))
+                        },
+                    ),
             title = {
                 Text(
                     text = stringResource(Res.string.recently_added),

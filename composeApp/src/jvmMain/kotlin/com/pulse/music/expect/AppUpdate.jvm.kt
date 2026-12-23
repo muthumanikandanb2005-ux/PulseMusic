@@ -1,18 +1,22 @@
 package com.pulse.music.expect
 
 import com.manikandan.domain.data.model.update.UpdateData
+import com.manikandan.domain.notification.DesktopNotificationManager
 import com.manikandan.logger.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.koin.mp.KoinPlatform.getKoin
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Collections
 import kotlin.system.exitProcess
 
 private const val TAG = "AppUpdateJvm"
+private val notifiedDesktopUpdateVersions: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
 private fun queryLatestDesktopAssetUrl(isMacOS: Boolean): Pair<String, Long>? {
     return try {
@@ -55,7 +59,7 @@ actual suspend fun downloadAndInstallAppUpdate(
     val isMacOS = osName.contains("Mac", ignoreCase = true)
     val osArch = System.getProperty("os.arch", "")
     val isArm64 = osArch.contains("aarch64", ignoreCase = true) || osArch.contains("arm64", ignoreCase = true)
-    val tag = if (update.tagName.isNotBlank()) update.tagName else "v4.2.11"
+    val tag = if (update.tagName.isNotBlank()) update.tagName else "v4.2.13"
 
     try {
         val asset =
@@ -232,4 +236,22 @@ private fun downloadWithRedirects(
         }
     }
     throw IOException("Too many redirects ($redirects)")
+}
+
+actual fun notifyAppUpdateAvailable(update: UpdateData) {
+    val cleanVersion = update.cleanVersion()
+    if (cleanVersion.isBlank() || !notifiedDesktopUpdateVersions.add(cleanVersion)) {
+        return
+    }
+    runCatching {
+        val notificationManager = getKoin().getOrNull<DesktopNotificationManager>() ?: return
+        val summary = update.formatNotificationSummary(maxLines = 3)
+        notificationManager.post(
+            id = "pulse_app_update_$cleanVersion",
+            title = "Pulse Music v$cleanVersion Available",
+            message = "${update.displayTitle()}\n$summary",
+        )
+    }.onFailure { e ->
+        Logger.w(TAG, "Failed to post desktop update notification: ${e.message}")
+    }
 }

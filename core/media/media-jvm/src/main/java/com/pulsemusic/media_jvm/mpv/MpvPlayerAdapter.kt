@@ -118,6 +118,18 @@ class MpvPlayerAdapter(
                 Logger.d(TAG, "Skip crossfade inside album: $skipCrossfadeInAlbum")
             }
         }
+
+        coroutineScope.launch {
+            dataStoreManager.getString(DataStoreManager.MEMORY_SAVER_MODE).collect { value ->
+                val memorySaver = value.equals("true", ignoreCase = true)
+                precacheEnabled = !memorySaver
+                if (memorySaver) {
+                    cancelPrecaching()
+                    clearAllPrecacheInternal()
+                    trimNativeMemory("memory_saver")
+                }
+            }
+        }
     }
 
     // ========== State Management ==========
@@ -3016,6 +3028,16 @@ class MpvPlayerAdapter(
             } else {
                 false
             }
+        }
+    }
+
+    /** Releases precached next-track handles and asks native memory allocators to trim free pages. */
+    fun releaseIdlePrecache() {
+        coroutineScope.launch {
+            cancelPrecaching()
+            clearAllPrecacheInternal()
+            MemoryTrimmer.resetThrottle()
+            MemoryTrimmer.trim("manual")
         }
     }
 

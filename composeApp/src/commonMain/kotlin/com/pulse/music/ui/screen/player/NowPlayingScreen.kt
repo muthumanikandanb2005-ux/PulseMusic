@@ -20,16 +20,26 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +54,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -51,6 +62,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -69,6 +81,7 @@ import com.pulse.music.Platform
 import com.pulse.music.extension.GradientAngle
 import com.pulse.music.extension.GradientOffset
 import com.pulse.music.extension.KeepScreenOn
+import com.pulse.music.extension.formatDuration
 import com.pulse.music.extension.getColorFromPalette
 import com.pulse.music.extension.getAmbientGlowColor
 import com.pulse.music.extension.getAmbientSecondaryColor
@@ -635,12 +648,12 @@ fun NowPlayingScreenContent(
             .map { it.current }
             .distinctUntilChanged()
             .collect { rawCurrentMs ->
-                // What the ear is hearing right now (+16ms display pipeline compensation to match LyricsView).
+                // What the ear is hearing right now (+55ms audio output + display pipeline compensation to match LyricsView).
                 if (rawCurrentMs <= 0L) {
                     currentLyricLineIndex = -1
                     return@collect
                 }
-                val nowMs = rawCurrentMs + 16L - lyricsOffsetMs
+                val nowMs = rawCurrentMs + 55L - lyricsOffsetMs
                 if (nowMs <= 0L || nowMs < firstStart) {
                     currentLyricLineIndex = -1
                 } else {
@@ -996,5 +1009,54 @@ fun NowPlayingScreenContent(
                 state = state,
                 actions = actions,
             )
+    }
+
+    val abLoopState by sharedViewModel.abLoopState.collectAsStateWithLifecycle()
+    val showAbLoopHud = abLoopState.isConfigured &&
+        (abLoopState.videoId.isBlank() || abLoopState.videoId == nowPlayingVideoId)
+    if (showAbLoopHud) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xE6140C04),
+                contentColor = Color(0xFFFDFBD4),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFC05800)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val startLabel = abLoopState.startMs?.let { formatDuration(it) } ?: "--:--"
+                    val endLabel = abLoopState.endMs?.let { formatDuration(it) } ?: "Set B"
+                    Text(
+                        text = if (abLoopState.isActive) "A $startLabel ⇄ B $endLabel" else "Loop A: $startLabel",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFFFDFBD4),
+                    )
+                    if (!abLoopState.isActive) {
+                        TextButton(
+                            onClick = { sharedViewModel.setAbLoopEnd() },
+                            modifier = Modifier.size(width = 62.dp, height = 30.dp),
+                        ) {
+                            Text("Set B", color = Color(0xFFE08334), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    TextButton(
+                        onClick = { sharedViewModel.clearAbLoop() },
+                        modifier = Modifier.size(width = 56.dp, height = 30.dp),
+                    ) {
+                        Text("Clear", color = Color(0xFFD6C7B2), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
     }
 }

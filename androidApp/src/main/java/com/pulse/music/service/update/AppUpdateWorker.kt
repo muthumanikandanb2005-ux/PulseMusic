@@ -3,6 +3,7 @@ package com.pulse.music.service.update
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.manikandan.domain.data.model.update.UpdateData
 import com.manikandan.domain.manager.DataStoreManager
 import com.manikandan.logger.Logger
 import com.pulse.music.service.test.notification.NotificationHandler
@@ -70,6 +71,8 @@ class AppUpdateWorker(
                 val currentVersion = VersionManager.getVersionName()
                 var remoteVersion = ""
                 var downloadUrl = ""
+                var releaseTitle = ""
+                var releaseNotes = ""
 
                 for (endpoint in endpoints.distinct()) {
                     try {
@@ -112,6 +115,26 @@ class AppUpdateWorker(
                                 if (remoteVersion.isBlank() || isNewerVersion(curVer, remoteVersion)) {
                                     remoteVersion = curVer
                                     downloadUrl = curUrl
+                                    val parsedTitle = json.optString("name", "").trim()
+                                    val parsedBody = json.optString("body", "").trim()
+                                    val changelogList = buildList {
+                                        val arr = json.optJSONArray("changelog")
+                                        if (arr != null) {
+                                            for (i in 0 until arr.length()) {
+                                                val item = arr.optString(i, "").trim()
+                                                if (item.isNotBlank()) add(item)
+                                            }
+                                        }
+                                    }
+                                    val metadata = UpdateData(
+                                        tagName = curVer,
+                                        releaseTime = json.optString("published_at", ""),
+                                        body = parsedBody,
+                                        title = parsedTitle,
+                                        changelog = changelogList,
+                                    )
+                                    releaseTitle = metadata.displayTitle()
+                                    releaseNotes = metadata.formatNotificationSummary(maxLines = 5)
                                     Logger.i(TAG, "Discovered newest release candidate $remoteVersion from $endpoint")
                                 }
                             }
@@ -140,6 +163,8 @@ class AppUpdateWorker(
                             context = applicationContext,
                             versionName = cleanRemote,
                             downloadUrl = downloadUrl,
+                            releaseTitle = releaseTitle,
+                            releaseNotes = releaseNotes,
                         )
                     }
 
@@ -168,7 +193,13 @@ class AppUpdateWorker(
 
                     if (apkFile.exists() && apkFile.length() > 1024 * 1024 && !alreadyNotifiedReady) {
                         NotificationHandler.createAppUpdateNotificationChannel(applicationContext)
-                        NotificationHandler.createAppUpdateNotification(applicationContext, remoteVersion, apkFile)
+                        NotificationHandler.createAppUpdateNotification(
+                            context = applicationContext,
+                            versionName = remoteVersion,
+                            apkFile = apkFile,
+                            releaseTitle = releaseTitle,
+                            releaseNotes = releaseNotes,
+                        )
                     }
                 } else {
                     Logger.i(TAG, "App is up to date.")

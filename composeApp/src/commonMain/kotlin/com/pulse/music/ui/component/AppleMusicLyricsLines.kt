@@ -203,8 +203,8 @@ fun Modifier.appleMusicLyricFocus(
             else -> (1f - distance * ALPHA_FALLOFF_PER_LINE).coerceAtLeast(MIN_LINE_ALPHA)
         }
 
-    val blurRadius by animateDpAsState(targetValue = targetBlur, animationSpec = tween(90, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "appleMusicLyricBlur")
-    val lineAlpha by animateFloatAsState(targetValue = targetAlpha, animationSpec = tween(90, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "appleMusicLyricAlpha")
+    val blurRadius by animateDpAsState(targetValue = targetBlur, animationSpec = tween(65, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "appleMusicLyricBlur")
+    val lineAlpha by animateFloatAsState(targetValue = targetAlpha, animationSpec = tween(65, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "appleMusicLyricAlpha")
 
     return this
         .graphicsLayer { alpha = lineAlpha }

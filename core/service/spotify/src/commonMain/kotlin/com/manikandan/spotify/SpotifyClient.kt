@@ -8,6 +8,7 @@ import com.manikandan.spotify.model.body.SpotifyClientBody
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.ProxyConfig
 import io.ktor.client.plugins.HttpSend
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.cache.HttpCache
 import io.ktor.client.plugins.compression.ContentEncoding
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -62,6 +63,11 @@ class SpotifyClient {
         HttpClient(getEngine()) {
             followRedirects = true
             expectSuccess = false
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10_000L
+                requestTimeoutMillis = 15_000L
+                socketTimeoutMillis = 15_000L
+            }
             install(HttpCache)
             install(HttpSend) {
                 maxSendCount = 100
@@ -128,9 +134,10 @@ class SpotifyClient {
 
     suspend fun getSpotifyServerTime(spdc: String) =
         spotifyClient.get("https://open.spotify.com/api/server-time") {
+            val cleanSpdc = cleanSpdcValue(spdc)
             userAgent(USER_AGENT)
-            if (spdc.isNotBlank()) {
-                header("Cookie", "sp_dc=$spdc")
+            if (cleanSpdc.isNotBlank()) {
+                header("Cookie", "sp_dc=$cleanSpdc")
             }
             header("App-platform", "WebPlayer")
             header("Spotify-App-Version", SpotApiVault.defaultAppVersion())
@@ -148,10 +155,11 @@ class SpotifyClient {
         totpVersion: Int,
         productType: String = "web-player",
     ) = spotifyClient.get("https://open.spotify.com/api/token") {
+        val cleanSpdc = cleanSpdcValue(spdc)
         userAgent(USER_AGENT)
         contentType(ContentType.Application.Json)
-        if (spdc.isNotBlank()) {
-            header("Cookie", "sp_dc=$spdc")
+        if (cleanSpdc.isNotBlank()) {
+            header("Cookie", "sp_dc=$cleanSpdc")
         }
         parameter("reason", reason)
         parameter("productType", productType)
@@ -280,9 +288,10 @@ class SpotifyClient {
 
     suspend fun getSpotifyOpenHomeHtml(spdc: String) =
         spotifyClient.get("https://open.spotify.com/") {
+            val cleanSpdc = cleanSpdcValue(spdc)
             userAgent(MODERN_CHROME_UA)
-            if (spdc.isNotBlank()) {
-                header("Cookie", "sp_dc=$spdc")
+            if (cleanSpdc.isNotBlank()) {
+                header("Cookie", "sp_dc=$cleanSpdc")
             }
             header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
             header("Accept-Language", "en-US,en;q=0.9")
@@ -374,6 +383,12 @@ class SpotifyClient {
             header(HttpHeaders.Authorization, "Bearer $token")
         }
 
+    suspend fun getSpotifyAlbumById(token: String, albumId: String) =
+        spotifyClient.get("https://api.spotify.com/v1/albums/$albumId") {
+            userAgent(MODERN_CHROME_UA)
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+
     suspend fun getSpotifyFeaturedPlaylists(token: String, limit: Int = 20) =
         spotifyClient.get("https://api.spotify.com/v1/browse/featured-playlists") {
             userAgent(MODERN_CHROME_UA)
@@ -411,6 +426,14 @@ class SpotifyClient {
     }
 
     companion object {
+        internal fun cleanSpdcValue(raw: String): String {
+            var v = raw.trim().trim('"', '\'')
+            while (v.startsWith("sp_dc=", ignoreCase = true)) {
+                v = v.substringAfter("=").trim().trim('"', '\'')
+            }
+            return v.substringBefore(";").trim().trim('"', '\'')
+        }
+
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
         const val MODERN_CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
     }

@@ -47,10 +47,14 @@ import com.manikandan.domain.mediaservice.handler.MediaPlayerHandler
 import com.pulsemusic.media_jvm.mpv.MpvPlayer
 import com.pulsemusic.media_jvm.mpv.MpvPlayerAdapter
 import com.pulsemusic.media_jvm.mpv.MpvVideoFrameSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
+
+private val mpvCleanupScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
 @Composable
 fun MediaPlayerViewWithUrl(
@@ -58,30 +62,53 @@ fun MediaPlayerViewWithUrl(
     modifier: Modifier,
     cropToBounds: Boolean = false,
 ) {
-    val scope = rememberCoroutineScope()
     var frameSource by remember { mutableStateOf<MpvVideoFrameSource?>(null) }
     var mpvPlayer by remember { mutableStateOf<MpvPlayer?>(null) }
 
-    DisposableEffect(url) {
-        // Creating the handle no longer touches Swing (the render target is a plain frame
-        // flow), so the blocking mpv_create/mpv_initialize pair runs on IO instead of the EDT.
-        scope.launch(Dispatchers.IO) {
-            // audioOnly = false attaches the software render context before the first loadfile,
-            // which render.h requires. Returns null when libmpv is missing; the Box below then
-            // simply renders nothing, and MpvPlayer.create() has already logged why.
-            val player = MpvPlayer.create(audioOnly = false)
-            if (player != null) {
-                mpvPlayer = player
-                // mpv loops natively, so no end-of-file listener is needed.
-                player.setLooping(true)
-                frameSource = player.videoFrames
-                player.loadFile(url, startPaused = false)
+    // Create ONE libmpv handle per MediaPlayerView slot and dispose cleanly off-thread with a
+    // cancellation guard so rapid track switches never orphan or release handles mid-creation.
+    DisposableEffect(Unit) {
+        var disposed = false
+        var createdPlayer: MpvPlayer? = null
+        val job =
+            mpvCleanupScope.launch {
+                val player = MpvPlayer.create(audioOnly = false)
+                if (player != null) {
+                    if (disposed) {
+                        player.release()
+                        return@launch
+                    }
+                    createdPlayer = player
+                    player.setLooping(true)
+                    withContext(Dispatchers.Main) {
+                        if (disposed) {
+                            mpvCleanupScope.launch { player.release() }
+                        } else {
+                            mpvPlayer = player
+                            frameSource = player.videoFrames
+                        }
+                    }
+                }
             }
-        }
         onDispose {
-            mpvPlayer?.release()
+            disposed = true
+            job.cancel()
+            val toRelease = mpvPlayer ?: createdPlayer
             frameSource = null
             mpvPlayer = null
+            if (toRelease != null) {
+                mpvCleanupScope.launch {
+                    runCatching { toRelease.release() }
+                }
+            }
+        }
+    }
+
+    // Reload URL on the existing idle-kept MpvPlayer instance cleanly on Dispatchers.IO.
+    LaunchedEffect(mpvPlayer, url) {
+        val player = mpvPlayer ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            player.loadFile(url, startPaused = false)
         }
     }
 
@@ -112,19 +139,6 @@ fun MediaPlayerViewWithUrl(
 
 /**
  * Draws the frames published by an [MpvVideoFrameSource] as a plain Compose [Image].
- *
- * Replaces the previous SwingPanel embedding. SwingPanel is a heavyweight AWT overlay: it sits
- * above every Compose node regardless of z-order, repositions one frame late while scrolling
- * (the flicker that exposed the transparent window behind it), and as an AWT component could
- * only have one parent — so two screens composing the player fought over the panel. An Image
- * participates in normal Compose rendering, and any number of screens can collect the same
- * source at once.
- *
- * The box reports its size to the source, so mpv scales frames to exactly this box — letterboxing
- * them by default, or cropping them to cover it when the caller asked for that (see
- * `MpvPlayer.setPanscan`). Either way the fit is decided before Compose sees the pixels, so
- * [ContentScale.Fit] only matters in the moment after a resize while the next correctly-sized
- * frame is still being rendered.
  */
 @Composable
 private fun MpvVideoFrames(
@@ -159,6 +173,29 @@ private fun MpvVideoFrames(
 }
 
 private val RICH_SYNC_TIMESTAMP_REGEX = Regex("""<\d{2}:\d{2}\.\d{2,3}>\s*""")
+
+/** Binary-searches sorted subtitle start timestamps for the active lyric line in O(log N) without allocating. */
+private fun findActiveSubtitleIndex(
+    startsMs: LongArray,
+    nowMs: Long,
+): Int {
+    if (startsMs.isEmpty() || nowMs <= 0L || nowMs <= startsMs[0]) return -1
+    var lo = 0
+    var hi = startsMs.lastIndex
+    var match = -1
+    while (lo <= hi) {
+        val mid = (lo + hi) ushr 1
+        if (startsMs[mid] <= nowMs) {
+            match = mid
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    if (match < 0) return -1
+    val endMs = if (match < startsMs.lastIndex) startsMs[match + 1] else startsMs[match] + 60_000L
+    return if (nowMs <= endMs) match else -1
+}
 
 private fun sanitizeLyricsLine(raw: String): String {
     return raw
@@ -199,43 +236,32 @@ fun MediaPlayerViewWithSubtitleJvm(
     var currentLineIndex by rememberSaveable { mutableIntStateOf(-1) }
     var currentTranslatedLineIndex by rememberSaveable { mutableIntStateOf(-1) }
 
-    LaunchedEffect(key1 = timelineState, key2 = lyricsOffsetMs) {
-        val lines = lyricsData?.lines ?: return@LaunchedEffect
-        val translatedLines = translatedLyricsData?.lines
+    val lineStartsMs =
+        remember(lyricsData) {
+            lyricsData?.lines?.map { it.startTimeMs.toLongOrNull() ?: 0L }?.toLongArray()
+        }
+    val translatedStartsMs =
+        remember(translatedLyricsData) {
+            translatedLyricsData?.lines?.map { it.startTimeMs.toLongOrNull() ?: 0L }?.toLongArray()
+        }
+
+    LaunchedEffect(key1 = timelineState, key2 = lyricsOffsetMs, key3 = lineStartsMs) {
+        val starts = lineStartsMs ?: return@LaunchedEffect
         // What the ear is hearing right now, rather than where the player is.
         val nowMs = timelineState.current - lyricsOffsetMs
         if (nowMs > 0L) {
-            lines.indices.forEach { i ->
-                val sentence = lines[i]
-                val startTimeMs = sentence.startTimeMs.toLong()
-                val endTimeMs =
-                    if (i < lines.size - 1) {
-                        lines[i + 1].startTimeMs.toLong()
-                    } else {
-                        startTimeMs + 60000
-                    }
-                if (nowMs in startTimeMs..endTimeMs) {
-                    currentLineIndex = i
-                }
-            }
-            translatedLines?.indices?.forEach { i ->
-                val sentence = translatedLines[i]
-                val startTimeMs = sentence.startTimeMs.toLong()
-                val endTimeMs =
-                    if (i < translatedLines.size - 1) {
-                        translatedLines[i + 1].startTimeMs.toLong()
-                    } else {
-                        startTimeMs + 60000
-                    }
-                if (nowMs in startTimeMs..endTimeMs) {
-                    currentTranslatedLineIndex = i
-                }
-            }
-            if (lines.isNotEmpty() &&
-                (nowMs in (0..(lines.getOrNull(0)?.startTimeMs ?: "0").toLong()))
-            ) {
+            if (starts.isNotEmpty() && nowMs <= starts[0]) {
                 currentLineIndex = -1
                 currentTranslatedLineIndex = -1
+            } else {
+                findActiveSubtitleIndex(starts, nowMs).let { idx ->
+                    if (idx >= 0) currentLineIndex = idx
+                }
+                translatedStartsMs?.let { trStarts ->
+                    findActiveSubtitleIndex(trStarts, nowMs).let { idx ->
+                        if (idx >= 0) currentTranslatedLineIndex = idx
+                    }
+                }
             }
         } else {
             currentLineIndex = -1

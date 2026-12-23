@@ -150,3 +150,8 @@ private fun downloadWithRedirects(
     }
     throw IOException("Too many redirects ($redirects)")
 }
+
+actual fun notifyAppUpdateAvailable(update: UpdateData) {
+    // Android system update notifications are posted via NotificationHandler in
+    // PulseMusicActivity and AppUpdateWorker so deduplication prefs stay unified.
+}

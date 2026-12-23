@@ -22,7 +22,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 class AiService(
-    private val aiHost: AIHost = AIHost.GEMINI,
+    private val aiHost: AIHost = AIHost.GROQ,
     private val apiKey: String,
     private val customModelId: String? = null,
     private val customBaseUrl: String? = null,
@@ -42,6 +42,17 @@ class AiService(
 
             AIHost.OPENAI -> {
                 OpenAI(token = apiKey)
+            }
+
+            AIHost.GROQ -> {
+                val baseUrl = customBaseUrl?.takeIf { it.isNotBlank() } ?: "https://api.groq.com/openai/v1/"
+                val config =
+                    OpenAIConfig(
+                        token = apiKey,
+                        host = OpenAIHost(baseUrl = baseUrl),
+                        headers = customHeaders ?: emptyMap(),
+                    )
+                OpenAI(config)
             }
 
             AIHost.CUSTOM_OPENAI -> {
@@ -64,6 +75,7 @@ class AiService(
             when (aiHost) {
                 AIHost.GEMINI -> ModelId("gemini-2.0-flash")
                 AIHost.OPENAI -> ModelId("gpt-4o")
+                AIHost.GROQ -> ModelId("openai/gpt-oss-20b")
                 AIHost.CUSTOM_OPENAI -> ModelId("gpt-4o")
             }
         }
@@ -93,7 +105,12 @@ class AiService(
         val request =
             chatCompletionRequest {
                 this.model = this@AiService.model
-                responseFormat = ChatResponseFormat.jsonSchema(aiResponseJsonSchema)
+                responseFormat =
+                    if (aiHost == AIHost.GROQ || aiHost == AIHost.CUSTOM_OPENAI) {
+                        ChatResponseFormat.JsonObject
+                    } else {
+                        ChatResponseFormat.jsonSchema(aiResponseJsonSchema)
+                    }
                 messages {
                     system {
                         content =
@@ -101,13 +118,13 @@ class AiService(
                             "\n" +
                             "TASK:\n" +
                             "- You will receive a JSON object where keys are line indices and values are lyrics text.\n" +
-                            "- FIRST, detect the dominant language of the input lyrics.\n" +
-                            "- If the detected language is the SAME as the target language code, return an EMPTY \"translations\" object. Do NOT translate. Do NOT paraphrase.\n" +
-                            "- Otherwise, translate ONLY the values to the target language.\n" +
-                            "- When translating: keep ALL keys exactly the same, output MUST have the EXACT same number of entries as the input, do NOT merge/split/add/remove any entries, and preserve the song's meaning, tone, and emotion.\n" +
+                            "- If target language is \"en\" (English), translate EVERY non-English line — including native scripts (Hindi, Tamil, Telugu, Korean, Japanese, Arabic, Spanish, etc.) AND romanized/transliterated non-English text (e.g. Tanglish, Hinglish, Romaji) — into natural, clear English.\n" +
+                            "- If the ENTIRE song is already idiomatic natural English (and target language is \"en\"), return an EMPTY \"translations\" object.\n" +
+                            "- For any other target language, if the input is already in that language return an EMPTY \"translations\" object.\n" +
+                            "- Otherwise, translate the lines cleanly, keeping ALL non-empty keys present, matching the exact key indices, without merging/splitting/removing lines, preserving song meaning, tone, and emotion.\n" +
                             "\n" +
                             "OUTPUT:\n" +
-                            "- A JSON object with the \"translations\" field containing the same keys mapped to translated values (or an empty object when the input is already in the target language)."
+                            "- A JSON object with the \"translations\" field mapping line index keys to translated strings."
                     }
                     user {
                         content {
@@ -169,6 +186,69 @@ class AiService(
         )
     }
 
+    suspend fun recommendSongs(
+        recentTracks: List<String>,
+        topArtists: List<String>,
+        likedTracks: List<String>,
+        preferredLanguage: String,
+        excludeTracks: List<String>,
+        count: Int = 12,
+        vibeHint: String? = null,
+    ): List<AiSongRecommendation> {
+        val prompt =
+            buildString {
+                appendLine("Recommend $count real, full-length studio songs tailored to this listener.")
+                if (!vibeHint.isNullOrBlank()) {
+                    appendLine("TARGET VIBE / ACTIVITY / MOOD: \"$vibeHint\" — every track must fit this mood/activity strongly while respecting the listener's taste.")
+                }
+                if (topArtists.isNotEmpty()) appendLine("Top artists: ${topArtists.take(12).joinToString(", ")}")
+                if (likedTracks.isNotEmpty()) appendLine("Liked tracks: ${likedTracks.take(15).joinToString("; ")}")
+                if (recentTracks.isNotEmpty()) appendLine("Recently played: ${recentTracks.take(15).joinToString("; ")}")
+                if (preferredLanguage.isNotBlank() && preferredLanguage != "auto") {
+                    appendLine("Preferred music language/region: $preferredLanguage")
+                }
+                if (excludeTracks.isNotEmpty()) {
+                    appendLine("Do NOT repeat these exact songs: ${excludeTracks.take(25).joinToString("; ")}")
+                }
+                appendLine(
+                    "Rules: Only return real, well-known or authentic artist tracks (no YouTube shorts, no trailers, no made-up song names). Match the listener's vibe, language balance, and genre.",
+                )
+            }
+
+        val request =
+            chatCompletionRequest {
+                this.model = this@AiService.model
+                this.temperature = 0.45
+                responseFormat = ChatResponseFormat.JsonObject
+                messages {
+                    system {
+                        content =
+                            "You are Pulse Music's personalized music curator.\n" +
+                            "Respond ONLY with valid JSON matching: " +
+                            "{\"picks\":[{\"title\":\"Song Title\",\"artist\":\"Primary Artist\",\"reason\":\"Short 4-7 word reason\"}]}.\n" +
+                            "Recommend real, playable full-length studio tracks."
+                    }
+                    user {
+                        content {
+                            text(prompt)
+                        }
+                    }
+                }
+            }
+
+        val completion: ChatCompletion = openAI.chatCompletion(request)
+        val raw = completion.choices.firstOrNull()?.message?.content.orEmpty()
+        val jsonBlock =
+            Regex("```json\\s*([\\s\\S]*?)```").find(raw)?.groupValues?.getOrNull(1)
+                ?: raw
+        val cleaned = jsonBlock.replace("```json", "").replace("```", "").trim()
+        val parsed = json.decodeFromString<AiRecommendationResponse>(cleaned)
+        return parsed.picks
+            .filter { it.title.isNotBlank() && it.artist.isNotBlank() }
+            .distinctBy { "${it.title.trim().lowercase()}_${it.artist.trim().lowercase()}" }
+            .take(count)
+    }
+
     companion object {
         private val translationJsonSchema: JsonObject =
             buildJsonObject {
@@ -199,8 +279,21 @@ data class TranslationResponse(
     val translations: Map<String, String> = emptyMap(),
 )
 
+@kotlinx.serialization.Serializable
+data class AiSongRecommendation(
+    val title: String = "",
+    val artist: String = "",
+    val reason: String = "",
+)
+
+@kotlinx.serialization.Serializable
+data class AiRecommendationResponse(
+    val picks: List<AiSongRecommendation> = emptyList(),
+)
+
 enum class AIHost {
     GEMINI,
     OPENAI,
+    GROQ,
     CUSTOM_OPENAI,
 }

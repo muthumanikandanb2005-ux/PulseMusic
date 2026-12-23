@@ -9,6 +9,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.encoding.Base64
@@ -40,6 +41,8 @@ internal class SpotApiBundleSession(
 
     private var lastHtmlWarmMark: TimeMark? = null
     private var lastEmbeddedAccessToken: String? = null
+    private var lastEmbeddedIsAnonymous: Boolean = false
+    private var lastWarmSpdcHash: Int = 0
 
     fun currentClientVersion(): String = clientVersion
 
@@ -50,50 +53,72 @@ internal class SpotApiBundleSession(
      * cookie is set), and bundle chunk links in one lightweight HTTP GET without downloading JS bundles.
      */
     suspend fun warmHtmlQuick(spdc: String = "", force: Boolean = false): BundleWarmResult = lock.withLock {
+        val cleanSpdc = SpotifyClient.cleanSpdcValue(spdc)
+        val spdcHash = cleanSpdc.hashCode()
         val htmlMark = lastHtmlWarmMark
-        if (!force && htmlMark != null && htmlMark.elapsedNow().inWholeMinutes < 15 && discoveredLinks.isNotEmpty()) {
+        if (!force &&
+            spdcHash == lastWarmSpdcHash &&
+            htmlMark != null &&
+            htmlMark.elapsedNow().inWholeMinutes < 15 &&
+            (discoveredLinks.isNotEmpty() || !lastEmbeddedAccessToken.isNullOrBlank())
+        ) {
             return@withLock BundleWarmResult(
                 clientVersion = clientVersion,
                 totpSecret = discoveredTotp,
                 embeddedAccessToken = lastEmbeddedAccessToken,
+                embeddedIsAnonymous = lastEmbeddedIsAnonymous,
             )
         }
-        val html = runCatching { client.getSpotifyOpenHomeHtml(spdc).bodyAsText() }.getOrNull()
-        var embeddedToken: String? = null
+        val html = runCatching { client.getSpotifyOpenHomeHtml(cleanSpdc).bodyAsText() }.getOrNull()
+        var tokenInfo: Pair<String, Boolean>? = null
         if (!html.isNullOrBlank()) {
             parseAppServerConfig(html)
-            embeddedToken = extractEmbeddedAccessToken(html)
+            tokenInfo = extractEmbeddedSessionTokenInfo(html)
             extractHtmlJsLinks(html).forEach { discoveredLinks.add(it) }
-            if (!embeddedToken.isNullOrBlank()) {
-                lastEmbeddedAccessToken = embeddedToken
+            lastWarmSpdcHash = spdcHash
+            if (tokenInfo != null) {
+                lastEmbeddedAccessToken = tokenInfo.first
+                lastEmbeddedIsAnonymous = tokenInfo.second
+            } else {
+                lastEmbeddedAccessToken = null
+                lastEmbeddedIsAnonymous = false
             }
         }
         lastHtmlWarmMark = TimeSource.Monotonic.markNow()
         BundleWarmResult(
             clientVersion = clientVersion,
             totpSecret = discoveredTotp,
-            embeddedAccessToken = embeddedToken,
+            embeddedAccessToken = tokenInfo?.first,
+            embeddedIsAnonymous = tokenInfo?.second ?: false,
         )
     }
 
     suspend fun warmIfNeeded(spdc: String = "", force: Boolean = false): BundleWarmResult = lock.withLock {
+        val cleanSpdc = SpotifyClient.cleanSpdcValue(spdc)
+        val spdcHash = cleanSpdc.hashCode()
         val mark = lastWarmMark
-        if (!force && mark != null && mark.elapsedNow().inWholeMinutes < 45 && discoveredTotp != null) {
+        if (!force && spdcHash == lastWarmSpdcHash && mark != null && mark.elapsedNow().inWholeMinutes < 45 && discoveredTotp != null) {
             return@withLock BundleWarmResult(
                 clientVersion = clientVersion,
                 totpSecret = discoveredTotp,
                 embeddedAccessToken = lastEmbeddedAccessToken,
+                embeddedIsAnonymous = lastEmbeddedIsAnonymous,
             )
         }
 
-        val html = runCatching { client.getSpotifyOpenHomeHtml(spdc).bodyAsText() }.getOrNull()
-        var embeddedToken: String? = null
+        val html = runCatching { client.getSpotifyOpenHomeHtml(cleanSpdc).bodyAsText() }.getOrNull()
+        var tokenInfo: Pair<String, Boolean>? = null
         if (!html.isNullOrBlank()) {
             parseAppServerConfig(html)
-            embeddedToken = extractEmbeddedAccessToken(html)
+            tokenInfo = extractEmbeddedSessionTokenInfo(html)
             extractHtmlJsLinks(html).forEach { discoveredLinks.add(it) }
-            if (!embeddedToken.isNullOrBlank()) {
-                lastEmbeddedAccessToken = embeddedToken
+            lastWarmSpdcHash = spdcHash
+            if (tokenInfo != null) {
+                lastEmbeddedAccessToken = tokenInfo.first
+                lastEmbeddedIsAnonymous = tokenInfo.second
+            } else {
+                lastEmbeddedAccessToken = null
+                lastEmbeddedIsAnonymous = false
             }
         }
         lastHtmlWarmMark = TimeSource.Monotonic.markNow()
@@ -117,7 +142,8 @@ internal class SpotApiBundleSession(
         BundleWarmResult(
             clientVersion = clientVersion,
             totpSecret = discoveredTotp,
-            embeddedAccessToken = embeddedToken,
+            embeddedAccessToken = tokenInfo?.first,
+            embeddedIsAnonymous = tokenInfo?.second ?: false,
         )
     }
 
@@ -155,9 +181,7 @@ internal class SpotApiBundleSession(
                     }
                     queryHashes[operationName]?.let { return it }
                 }
-                if (pending.size <= 12) {
-                    discoveryExhausted = true
-                }
+                discoveryExhausted = true
             }
         }
         return queryHashes[operationName] ?: SpotApiVault.fallbackQueryHash(operationName)
@@ -187,17 +211,21 @@ internal class SpotApiBundleSession(
         }
     }
 
-    private fun extractEmbeddedAccessToken(html: String): String? {
+    internal fun extractEmbeddedSessionTokenInfo(html: String): Pair<String, Boolean>? {
         val raw = SESSION_SCRIPT_REGEX.find(html)?.groupValues?.getOrNull(1)?.trim()
             ?: APP_CONFIG_REGEX.find(html)?.groupValues?.getOrNull(1)?.trim()?.let { encoded ->
                 runCatching { Base64.decode(encoded).decodeToString() }.getOrNull()
             }
-        val token = raw?.let {
-            runCatching {
-                json.parseToJsonElement(it).jsonObject["accessToken"]?.jsonPrimitive?.content
-            }.getOrNull()
-        } ?: ACCESS_TOKEN_FALLBACK_REGEX.find(html)?.groupValues?.getOrNull(1)
-        return token?.takeIf { it.isNotBlank() && it.length > 20 }
+        val parsedObj = raw?.let {
+            runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull()
+        }
+        val token = parsedObj?.get("accessToken")?.jsonPrimitive?.content
+            ?: ACCESS_TOKEN_FALLBACK_REGEX.find(html)?.groupValues?.getOrNull(1)
+        val validToken = token?.takeIf { it.isNotBlank() && it.length > 20 } ?: return null
+        val isAnonymous =
+            parsedObj?.get("isAnonymous")?.jsonPrimitive?.booleanOrNull
+                ?: html.contains(IS_ANONYMOUS_TRUE_REGEX)
+        return validToken to isAnonymous
     }
 
     private fun extractHtmlJsLinks(html: String): List<String> =
@@ -314,6 +342,7 @@ internal class SpotApiBundleSession(
         val clientVersion: String,
         val totpSecret: Pair<Int, List<Int>>?,
         val embeddedAccessToken: String?,
+        val embeddedIsAnonymous: Boolean = false,
     )
 
     companion object {
@@ -321,6 +350,7 @@ internal class SpotApiBundleSession(
         private val APP_CONFIG_REGEX = Regex("""<script id="appServerConfig" type="text/plain">([\s\S]*?)</script>""")
         private val SESSION_SCRIPT_REGEX = Regex("""<script id="session"[^>]*>([\s\S]*?)</script>""")
         private val ACCESS_TOKEN_FALLBACK_REGEX = Regex(""""accessToken"\s*:\s*"([^"]+)"""")
+        private val IS_ANONYMOUS_TRUE_REGEX = Regex(""""isAnonymous"\s*:\s*true\b""")
         private val JS_LINK_REGEX = Regex("""["'](https?://[^"']+\.js(?:\?[^"']*)?)["']""", RegexOption.IGNORE_CASE)
         private val QUERY_HASH_REGEX = Regex(""""([A-Za-z0-9_]+)"\s*,\s*"(?:query|mutation)"\s*,\s*"([0-9a-f]{64})"""")
         private val TOTP_SECRET_REGEX = Regex("""secret\s*:\s*(["'])([\s\S]*?)\1\s*,?\s*version\s*:\s*(\d+)""")

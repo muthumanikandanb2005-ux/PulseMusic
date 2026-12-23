@@ -154,6 +154,10 @@ compose.desktop {
             "-Xms64m",
             "-Xmx512m",
             "-XX:+TieredCompilation",
+            "-XX:MinHeapFreeRatio=15",
+            "-XX:MaxHeapFreeRatio=35",
+            "-XX:G1PeriodicGCInterval=30000",
+            "-XX:+G1PeriodicGCInvokesConcurrent",
             "-Dcompose.swing.render.on.graphics=true",
             "-Dcompose.interop.blending=true",
         )

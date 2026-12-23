@@ -171,6 +171,8 @@ interface MediaPlayerHandler {
     fun release()
 
     fun setDiscoveryRatio(ratio: Float)
+
+    fun optimizeMemory() {}
 }
 
 // State classes and enums - these would need to be defined in domain layer

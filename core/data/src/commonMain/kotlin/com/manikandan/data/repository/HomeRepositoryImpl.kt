@@ -1,10 +1,12 @@
 ﻿package com.manikandan.data.repository
 
+import com.manikandan.data.service.JioSaavnService
 import com.manikandan.data.parser.parseChart
 import com.manikandan.data.parser.parseGenreObject
 import com.manikandan.data.parser.parseMixedContent
 import com.manikandan.data.parser.parseMoodsMomentObject
 import com.manikandan.data.parser.parseNewRelease
+import com.manikandan.domain.data.model.browse.album.Track
 import com.manikandan.domain.data.model.browse.artist.ResultPlaylist
 import com.manikandan.domain.data.model.home.Content
 import com.manikandan.domain.data.model.home.HomeItem
@@ -17,6 +19,7 @@ import com.manikandan.domain.data.model.mood.MoodItem
 import com.manikandan.domain.data.model.mood.MoodSection
 import com.manikandan.domain.data.model.mood.genre.GenreObject
 import com.manikandan.domain.data.model.mood.moodmoments.MoodsMomentObject
+import com.manikandan.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.manikandan.domain.data.model.searchResult.songs.Album
 import com.manikandan.domain.data.model.searchResult.songs.Artist
 import com.manikandan.domain.data.model.searchResult.songs.Thumbnail
@@ -685,5 +688,12 @@ internal class HomeRepositoryImpl(
             }.onFailure { e ->
                 emit(Resource.Error<GenreObject>(e.message ?: "Network error"))
             }
+        }.flowOn(Dispatchers.IO)
+
+    override fun getJioSaavnTrendingFeed(
+        languageCode: String,
+    ): Flow<Triple<List<Track>, List<PlaylistsResult>, List<ItemArtist>>> =
+        flow {
+            emit(JioSaavnService.getTrendingLaunchFeed(languageCode))
         }.flowOn(Dispatchers.IO)
 }

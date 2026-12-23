@@ -4,6 +4,7 @@ import com.manikandan.ktorext.getEngine
 import com.manikandan.kotlinytmusicscraper.YouTube
 import com.manikandan.logger.Logger
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
@@ -27,6 +28,11 @@ object OnlinePlaylistFetcher {
         HttpClient(getEngine()) {
             followRedirects = true
             expectSuccess = false
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10_000L
+                requestTimeoutMillis = 15_000L
+                socketTimeoutMillis = 15_000L
+            }
         }
     }
 

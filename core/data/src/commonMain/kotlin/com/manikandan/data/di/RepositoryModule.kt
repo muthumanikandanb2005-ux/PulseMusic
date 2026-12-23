@@ -42,11 +42,11 @@ import org.koin.dsl.module
 val repositoryModule =
     module {
         single<AccountRepository> {
-            AccountRepositoryImpl(get(), get())
+            AccountRepositoryImpl(get(), get(), get())
         }
 
         single<AlbumRepository> {
-            AlbumRepositoryImpl(get(), get())
+            AlbumRepositoryImpl(get(), get(), get(), get())
         }
 
         single<ArtistRepository> {
@@ -54,7 +54,7 @@ val repositoryModule =
         }
 
         single<CommonRepository> {
-            CommonRepositoryImpl(get(named(SERVICE_SCOPE)), get(), get(), get(), get(), get()).apply {
+            CommonRepositoryImpl(get(named(SERVICE_SCOPE)), get(), get(), get(), get(), get(), get()).apply {
                 this.init("${fileDir()}/ytdlp-cookie.txt", get())
             }
         }
@@ -98,7 +98,7 @@ val repositoryModule =
         }
 
         single<SearchRepository> {
-            SearchRepositoryImpl(get(), get())
+            SearchRepositoryImpl(get(), get(), get())
         }
 
         single<SongRepository> {

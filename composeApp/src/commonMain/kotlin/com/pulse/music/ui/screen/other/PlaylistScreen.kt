@@ -92,7 +92,7 @@ import com.manikandan.logger.Logger
 import com.pulse.music.ui.component.SearchBarExit
 import com.pulse.music.ui.component.SearchBarEnter
 import com.pulse.music.ui.component.rememberHolderPainter
-import com.pulse.music.expect.ui.layerBackdrop
+import com.pulse.music.expect.ui.optionalLayerBackdrop
 import com.pulse.music.expect.ui.rememberBackdrop
 import com.pulse.music.expect.ui.toImageBitmap
 import com.pulse.music.extension.artworkScrimBrush
@@ -125,6 +125,8 @@ import com.pulse.music.ui.icon.Shuffle
 import com.pulse.music.ui.icon.PulseIcons
 import com.pulse.music.ui.navigation.destination.list.ArtistDestination
 import com.pulse.music.ui.theme.LocalIsDarkTheme
+import com.pulse.music.ui.theme.rememberAppHeaderBlurEnabled
+import com.pulse.music.ui.theme.rememberLayerBackdropEnabled
 import com.pulse.music.ui.theme.seed
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.ListState
@@ -306,9 +308,10 @@ fun PlaylistScreen(
         shouldHideTopBar = !firstItemVisible
     }
     val paletteState = rememberPaletteState()
+    val enableHeaderBlur = rememberAppHeaderBlurEnabled()
     val hazeState =
         rememberHazeState(
-            blurEnabled = true,
+            blurEnabled = enableHeaderBlur,
         )
     var bitmap by remember {
         mutableStateOf<ImageBitmap?>(null)
@@ -366,10 +369,6 @@ fun PlaylistScreen(
                 val data = state.data
                 Logger.d(tag, "data: $data")
                 if (data == null) return@Crossfade
-                val hazeState =
-                    rememberHazeState(
-                        blurEnabled = true,
-                    )
                 LazyColumn(
                     modifier =
                         Modifier
@@ -406,7 +405,12 @@ fun PlaylistScreen(
                                                         .height((screenInfo.hDP / 2).dp),
                                             ) {
                                                 // Inner Box — backdrop SOURCE (artwork + overlays only, NO glass)
-                                                Box(modifier = Modifier.fillMaxSize().layerBackdrop(artworkBackdrop)) {
+                                                Box(
+                                                    modifier =
+                                                        Modifier
+                                                            .fillMaxSize()
+                                                            .optionalLayerBackdrop(artworkBackdrop, rememberLayerBackdropEnabled()),
+                                                ) {
                                                     AsyncImage(
                                                         model =
                                                             ImageRequest
@@ -573,7 +577,7 @@ fun PlaylistScreen(
                                                     modifier =
                                                         Modifier
                                                             .fillMaxWidth()
-                                                            .layerBackdrop(headerBackdrop)
+                                                            .optionalLayerBackdrop(headerBackdrop, rememberLayerBackdropEnabled())
                                                             .windowInsetsPadding(WindowInsets.statusBars)
                                                             .padding(horizontal = 32.dp, vertical = 16.dp),
                                                 ) {
@@ -1176,12 +1180,18 @@ fun PlaylistScreen(
                         Modifier
                             .fillMaxWidth()
                             .onGloballyPositioned { searchBarHeightPx = it.size.height }
-                            .hazeEffect(hazeState) {
-                                blurEnabled = true
-                                blurRadius = 12.dp
-                                backgroundColor = mutedPaletteBg
-                                tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
-                            },
+                            .then(
+                                if (enableHeaderBlur) {
+                                    Modifier.hazeEffect(hazeState) {
+                                        blurEnabled = true
+                                        blurRadius = 12.dp
+                                        backgroundColor = mutedPaletteBg
+                                        tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                                    }
+                                } else {
+                                    Modifier.background(mutedPaletteBg.copy(alpha = 0.94f))
+                                },
+                            ),
                     ) {
                         Row(
                             modifier =
@@ -1248,11 +1258,15 @@ fun PlaylistScreen(
                         },
                         onOpenActions = { showSelectionSheet = true },
                         modifier =
-                            Modifier.hazeEffect(hazeState) {
-                                blurEnabled = true
-                                blurRadius = 12.dp
-                                backgroundColor = mutedPaletteBg
-                                tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                            if (enableHeaderBlur) {
+                                Modifier.hazeEffect(hazeState) {
+                                    blurEnabled = true
+                                    blurRadius = 12.dp
+                                    backgroundColor = mutedPaletteBg
+                                    tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                                }
+                            } else {
+                                Modifier.background(mutedPaletteBg.copy(alpha = 0.94f))
                             },
                     )
                 }
@@ -1383,11 +1397,15 @@ fun PlaylistScreen(
                                 containerColor = Color.Transparent,
                             ),
                         modifier =
-                            Modifier.hazeEffect(hazeState) {
-                                blurEnabled = true
-                                blurRadius = 12.dp
-                                backgroundColor = mutedPaletteBg
-                                tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                            if (enableHeaderBlur) {
+                                Modifier.hazeEffect(hazeState) {
+                                    blurEnabled = true
+                                    blurRadius = 12.dp
+                                    backgroundColor = mutedPaletteBg
+                                    tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                                }
+                            } else {
+                                Modifier.background(mutedPaletteBg.copy(alpha = 0.94f))
                             },
                     )
                 }

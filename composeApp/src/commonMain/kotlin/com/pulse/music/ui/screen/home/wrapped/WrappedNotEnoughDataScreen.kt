@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.pulse.music.ui.component.ExpressiveWavyProgressBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -180,17 +180,14 @@ private fun WrappedDaysProgress(
         // progress bar rather than two stacked boxes, so the track, the fill and the rounded ends
         // are one component's business. The stop indicator is off — this is distance remaining, not
         // a target the bar should mark.
-        LinearProgressIndicator(
+        ExpressiveWavyProgressBar(
             progress = { fraction },
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = TRACK_ALPHA),
-            strokeCap = StrokeCap.Round,
-            gapSize = 0.dp,
-            drawStopIndicator = {},
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(6.dp),
+                    .height(8.dp),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = TRACK_ALPHA),
         )
         Spacer(modifier = Modifier.height(9.dp))
         Text(

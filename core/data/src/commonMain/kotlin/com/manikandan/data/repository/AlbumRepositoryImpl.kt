@@ -8,14 +8,21 @@ import com.manikandan.domain.data.entities.AlbumEntity
 import com.manikandan.domain.data.entities.FollowedArtistSingleAndAlbum
 import com.manikandan.domain.data.model.browse.album.AlbumBrowse
 import com.manikandan.domain.data.model.searchResult.albums.AlbumsResult
+import com.manikandan.domain.data.model.searchResult.songs.Album
+import com.manikandan.domain.data.model.searchResult.songs.Artist
+import com.manikandan.domain.data.model.searchResult.songs.Thumbnail
+import com.manikandan.domain.extension.upgradeArtworkUrl
+import com.manikandan.domain.manager.DataStoreManager
 import com.manikandan.domain.repository.AlbumRepository
 import com.manikandan.domain.utils.Resource
 import com.manikandan.kotlinytmusicscraper.YouTube
 import com.manikandan.kotlinytmusicscraper.models.AlbumItem
 import com.manikandan.logger.Logger
+import com.manikandan.spotify.Spotify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
@@ -26,6 +33,8 @@ private const val TAG = "AlbumRepositoryImpl"
 internal class AlbumRepositoryImpl(
     private val localDataSource: LocalDataSource,
     private val youTube: YouTube,
+    private val spotify: Spotify = Spotify(),
+    private val dataStoreManager: DataStoreManager? = null,
 ) : AlbumRepository {
     override fun getAllAlbums(limit: Int): Flow<List<AlbumEntity>> =
         flow {
@@ -105,6 +114,73 @@ internal class AlbumRepositoryImpl(
     override fun getAlbumData(browseId: String): Flow<Resource<AlbumBrowse>> =
         flow {
             runCatching {
+                if (browseId.startsWith("spotify:")) {
+                    val cleanSpId =
+                        browseId
+                            .substringAfter("album/")
+                            .substringAfterLast("album:")
+                            .removePrefix("spotify:")
+                            .substringBefore("?")
+                            .substringBefore("/")
+                            .trim()
+                    val spdc = runCatching { dataStoreManager?.spdc?.firstOrNull() }.getOrNull().orEmpty()
+                    val spDetail = spotify.fetchAlbumByIdWithSpdc(spdc, cleanSpId).getOrNull()
+                    val tracks =
+                        spDetail?.tracks?.items?.mapNotNull { entry ->
+                            val t = entry?.track ?: return@mapNotNull null
+                            if (t.name.isBlank()) return@mapNotNull null
+                            val seconds = (t.durationMs / 1000).toInt()
+                            val imgUrl =
+                                upgradeArtworkUrl(
+                                    t.album?.images?.maxByOrNull { (it.width ?: 0).toLong() * (it.height ?: 0).toLong() }?.url
+                                        ?: spDetail.images.firstOrNull()?.url,
+                                )
+                            com.manikandan.domain.data.model.browse.album.Track(
+                                album = Album(id = cleanSpId, name = spDetail.name),
+                                artists = t.artists.map { Artist(id = it.id, name = it.name) },
+                                duration = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}",
+                                durationSeconds = seconds,
+                                isAvailable = true,
+                                isExplicit = false,
+                                likeStatus = null,
+                                thumbnails = imgUrl?.let { listOf(Thumbnail(640, it, 640)) } ?: emptyList(),
+                                title = t.name,
+                                videoId = "sp_track:${t.id.ifBlank { t.name.hashCode().toUInt() }}",
+                                videoType = "Song",
+                                category = "SONG",
+                                feedbackTokens = null,
+                                resultType = "Song",
+                                year = "",
+                            )
+                        }.orEmpty()
+                    if (spDetail != null && tracks.isNotEmpty()) {
+                        val coverThumbs =
+                            spDetail.images.mapNotNull { img ->
+                                upgradeArtworkUrl(img.url)?.let { u ->
+                                    Thumbnail(height = img.height ?: 640, width = img.width ?: 640, url = u)
+                                }
+                            }
+                        emit(
+                            Resource.Success(
+                                AlbumBrowse(
+                                    artists = listOf(Artist(id = spDetail.owner?.id ?: "", name = spDetail.owner?.displayName ?: "Spotify")),
+                                    audioPlaylistId = spDetail.id.ifBlank { browseId },
+                                    description = spDetail.description ?: "",
+                                    duration = "",
+                                    durationSeconds = tracks.sumOf { it.durationSeconds ?: 0 },
+                                    thumbnails = coverThumbs,
+                                    title = spDetail.name.ifBlank { "Spotify Album" },
+                                    trackCount = tracks.size,
+                                    tracks = tracks,
+                                    type = "Album",
+                                    year = "",
+                                    otherVersion = emptyList(),
+                                ),
+                            ),
+                        )
+                        return@flow
+                    }
+                }
                 val cleanBrowseId = browseId.removePrefix("VL")
                 youTube
                     .album(cleanBrowseId, withSongs = true)

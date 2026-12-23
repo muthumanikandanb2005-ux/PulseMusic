@@ -296,26 +296,36 @@ fun NowPlayingContentBitChord(
         }
 
         // Soft breathing ambient glow behind artwork matching album image (disabled during Canvas video)
-        val breatheTransition = rememberInfiniteTransition(label = "ArtworkAmbientBreathe")
-        val breatheScale by breatheTransition.animateFloat(
-            initialValue = 0.96f,
-            targetValue = 1.08f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(4000, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "BreatheScale",
-        )
-        val breatheAlpha by breatheTransition.animateFloat(
-            initialValue = 0.25f,
-            targetValue = 0.45f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(4000, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "BreatheAlpha",
-        )
         if (!hasCanvas && state.ambientModeEnabled) {
+            val reduced = com.pulse.music.ui.theme.rememberReducedMotion()
+            val breatheScale: Float
+            val breatheAlpha: Float
+            if (state.controllerState.isPlaying && !reduced) {
+                val breatheTransition = rememberInfiniteTransition(label = "ArtworkAmbientBreathe")
+                breatheScale =
+                    breatheTransition.animateFloat(
+                        initialValue = 0.96f,
+                        targetValue = 1.08f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(4000, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "BreatheScale",
+                    ).value
+                breatheAlpha =
+                    breatheTransition.animateFloat(
+                        initialValue = 0.25f,
+                        targetValue = 0.45f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(4000, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "BreatheAlpha",
+                    ).value
+            } else {
+                breatheScale = 1.02f
+                breatheAlpha = if (state.controllerState.isPlaying) 0.35f else 0.25f
+            }
             val fallbackA = Color(0xFFC05800)
             val fallbackB = Color(0xFF713600)
             val glowStop1 = if (animatedAmbientColor != Color.Black && animatedAmbientColor.isSpecified) animatedAmbientColor else fallbackA
@@ -849,7 +859,7 @@ private fun BitChordArtworkHero(
                                         AsyncImage(
                                             model = ImageRequest.Builder(LocalPlatformContext.current)
                                                 .data(fallbackArt)
-                                                .size(coil3.size.Size.ORIGINAL)
+                                                .size(1080, 1080)
                                                 .crossfade(100)
                                                 .build(),
                                             contentDescription = track?.title ?: "Artwork",
@@ -904,7 +914,7 @@ private fun BitChordArtworkHero(
                             .data(artworkUrl)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .memoryCachePolicy(CachePolicy.ENABLED)
-                            .size(coil3.size.Size.ORIGINAL)
+                            .size(1080, 1080)
                             .crossfade(100)
                             .build(),
                         contentDescription = track?.title ?: "Artwork",
@@ -1558,34 +1568,51 @@ fun BitChordMiniVisualizer(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "MiniVisualizer")
-    val h1 by transition.animateFloat(
-        initialValue = 4f,
-        targetValue = if (isPlaying) 14f else 4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(450, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "Bar1",
-    )
-    val h2 by transition.animateFloat(
-        initialValue = 12f,
-        targetValue = if (isPlaying) 5f else 4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(550, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "Bar2",
-    )
-    val h3 by transition.animateFloat(
-        initialValue = 6f,
-        targetValue = if (isPlaying) 15f else 4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "Bar3",
-    )
+    val reduced = com.pulse.music.ui.theme.rememberReducedMotion()
+    val h1: Float
+    val h2: Float
+    val h3: Float
+    if (isPlaying && !reduced) {
+        val transition = rememberInfiniteTransition(label = "MiniVisualizer")
+        h1 =
+            transition.animateFloat(
+                initialValue = 4f,
+                targetValue = 14f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(450, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "Bar1",
+            ).value
+        h2 =
+            transition.animateFloat(
+                initialValue = 12f,
+                targetValue = 5f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(550, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "Bar2",
+            ).value
+        h3 =
+            transition.animateFloat(
+                initialValue = 6f,
+                targetValue = 15f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(400, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "Bar3",
+            ).value
+    } else if (isPlaying) {
+        h1 = 9f
+        h2 = 13f
+        h3 = 7f
+    } else {
+        h1 = 4f
+        h2 = 4f
+        h3 = 4f
+    }
 
     Row(
         modifier = modifier.height(16.dp),
@@ -1625,25 +1652,35 @@ private fun BitChordInstagramGlowingLyrics(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "InstagramLyricsGlow")
-    val glowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.88f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "GlowAlpha",
-    )
-    val glowShift by infiniteTransition.animateFloat(
-        initialValue = -50f,
-        targetValue = 50f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(700, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "GlowShift",
-    )
+    val reduced = com.pulse.music.ui.theme.rememberReducedMotion()
+    val glowAlpha: Float
+    val glowShift: Float
+    if (!reduced) {
+        val infiniteTransition = rememberInfiniteTransition(label = "InstagramLyricsGlow")
+        glowAlpha =
+            infiniteTransition.animateFloat(
+                initialValue = 0.45f,
+                targetValue = 0.88f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(500, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "GlowAlpha",
+            ).value
+        glowShift =
+            infiniteTransition.animateFloat(
+                initialValue = -50f,
+                targetValue = 50f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(700, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "GlowShift",
+            ).value
+    } else {
+        glowAlpha = 0.65f
+        glowShift = 0f
+    }
 
     Box(
         modifier = modifier
@@ -1702,16 +1739,22 @@ private fun BitChordSpotifyLyricsCard(
     val hasLines = lyricsData.lyrics?.lines?.any { !it.words.isNullOrBlank() } == true
     if (!hasLines) return
 
-    val infiniteTransition = rememberInfiniteTransition(label = "SpotifyCardNeon")
-    val cardGlowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.70f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "CardGlowAlpha",
-    )
+    val reduced = com.pulse.music.ui.theme.rememberReducedMotion()
+    val cardGlowAlpha =
+        if (!reduced && state.controllerState.isPlaying) {
+            val infiniteTransition = rememberInfiniteTransition(label = "SpotifyCardNeon")
+            infiniteTransition.animateFloat(
+                initialValue = 0.35f,
+                targetValue = 0.70f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1000, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "CardGlowAlpha",
+            ).value
+        } else {
+            0.48f
+        }
 
     Surface(
         modifier = modifier

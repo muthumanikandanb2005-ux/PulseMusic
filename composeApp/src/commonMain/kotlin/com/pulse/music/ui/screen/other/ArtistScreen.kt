@@ -83,7 +83,7 @@ import com.manikandan.domain.mediaservice.handler.QueueData
 import com.manikandan.domain.utils.toSongEntity
 import com.pulse.music.Platform
 import com.pulse.music.expect.ui.MediaPlayerView
-import com.pulse.music.expect.ui.layerBackdrop
+import com.pulse.music.expect.ui.optionalLayerBackdrop
 import com.pulse.music.expect.ui.rememberBackdrop
 import com.pulse.music.expect.ui.toImageBitmap
 import com.pulse.music.extension.artworkScrimBrush
@@ -120,6 +120,9 @@ import com.pulse.music.ui.navigation.destination.list.AlbumDestination
 import com.pulse.music.ui.navigation.destination.list.ArtistDestination
 import com.pulse.music.ui.navigation.destination.list.MoreAlbumsDestination
 import com.pulse.music.ui.navigation.destination.list.PlaylistDestination
+import com.pulse.music.ui.theme.LocalHighPerformanceMode
+import com.pulse.music.ui.theme.rememberAppHeaderBlurEnabled
+import com.pulse.music.ui.theme.rememberLayerBackdropEnabled
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.ArtistScreenState
 import com.pulse.music.viewModel.ArtistViewModel
@@ -216,7 +219,8 @@ fun ArtistScreen(
     // color (hidden catalog). Falls back to white until the logo loads (or if none exists).
     val artistAccent = artistLogo?.bgColorHex?.hexToColorOrNull() ?: Color.White
 
-    val hazeState = rememberHazeState(blurEnabled = true)
+    val enableHeaderBlur = rememberAppHeaderBlurEnabled()
+    val hazeState = rememberHazeState(blurEnabled = enableHeaderBlur)
     val lazyState = rememberLazyListState()
     val firstItemVisible by remember {
         derivedStateOf { lazyState.firstVisibleItemIndex == 0 }
@@ -260,7 +264,9 @@ fun ArtistScreen(
                                 // (not a child) to avoid render feedback loop / RuntimeShader crash.
                                 val artworkBackdrop = rememberBackdrop(Color.Black)
                                 // Haze state for the bottom progressive-blur fade (source = media layer).
-                                val headerHaze = rememberHazeState(blurEnabled = true)
+                                val enableProgressiveHeaderBlur =
+                                    com.pulse.music.getPlatform() == com.pulse.music.Platform.Android && !LocalHighPerformanceMode.current
+                                val headerHaze = rememberHazeState(blurEnabled = enableProgressiveHeaderBlur)
                                 // Portrait fills a SQUARE frame, so the URL is clamped to a square
                                 // size there (logic from commit 5e596c5b). Landscape keeps YouTube's
                                 // own wide banner (e.g. w2880-h1200) instead: squaring the source
@@ -287,7 +293,13 @@ fun ArtistScreen(
                                             ),
                                 ) {
                                     // Inner Box — backdrop SOURCE (artwork + canvas + overlays, NO glass)
-                                    Box(modifier = Modifier.fillMaxSize().clipToBounds().layerBackdrop(artworkBackdrop)) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxSize()
+                                                .clipToBounds()
+                                                .optionalLayerBackdrop(artworkBackdrop, rememberLayerBackdropEnabled()),
+                                    ) {
                                         // Media layer (artwork + canvas) — Haze SOURCE for the bottom blur.
                                         Box(modifier = Modifier.fillMaxSize().hazeSource(headerHaze)) {
                                             AsyncImage(
@@ -347,7 +359,7 @@ fun ArtistScreen(
                                         // plain hazeEffect is used on Desktop elsewhere and is fine.
                                         // Dropping it costs Desktop only the blur: the colour scrim below
                                         // is a separate box and still fades the artwork edge.
-                                        if (getPlatform() == Platform.Android) {
+                                        if (enableProgressiveHeaderBlur) {
                                             Box(
                                                 modifier =
                                                     Modifier
@@ -601,11 +613,15 @@ fun ArtistScreen(
                                     containerColor = Color.Transparent,
                                 ),
                             modifier =
-                                Modifier.hazeEffect(hazeState) {
-                                    blurEnabled = true
-                                    blurRadius = 24.dp
-                                    backgroundColor = mutedPaletteBg
-                                    tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                                if (enableHeaderBlur) {
+                                    Modifier.hazeEffect(hazeState) {
+                                        blurEnabled = true
+                                        blurRadius = 24.dp
+                                        backgroundColor = mutedPaletteBg
+                                        tints = listOf(HazeTint(mutedPaletteBg.copy(alpha = 0.55f)))
+                                    }
+                                } else {
+                                    Modifier.background(mutedPaletteBg.copy(alpha = 0.94f))
                                 },
                         )
                     }

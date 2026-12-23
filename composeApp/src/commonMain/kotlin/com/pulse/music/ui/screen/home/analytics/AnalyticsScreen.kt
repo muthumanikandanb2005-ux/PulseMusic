@@ -84,7 +84,7 @@ import com.manikandan.domain.utils.connectArtists
 import com.manikandan.domain.utils.toArrayListTrack
 import com.manikandan.domain.utils.toTrack
 import com.pulse.music.expect.ui.PlatformBackdrop
-import com.pulse.music.expect.ui.layerBackdrop
+import com.pulse.music.expect.ui.optionalLayerBackdrop
 import com.pulse.music.expect.ui.rememberBackdrop
 import com.pulse.music.expect.ui.toImageBitmap
 import com.pulse.music.extension.getScreenSizeInfo
@@ -352,7 +352,7 @@ fun AnalyticsScreen(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .layerBackdrop(headerBackdrop),
+                    .optionalLayerBackdrop(headerBackdrop, com.pulse.music.ui.theme.rememberLayerBackdropEnabled()),
             // A LazyColumn puts NOTHING between its items. The old screen hid that by giving every
             // section header its own `.padding(top = 12.dp)`; the shared SectionHeader dropped it,
             // and every section went flush against the one above.

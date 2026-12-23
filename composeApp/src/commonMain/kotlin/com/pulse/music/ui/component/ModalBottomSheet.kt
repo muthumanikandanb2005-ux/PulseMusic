@@ -55,7 +55,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -106,6 +105,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -140,6 +140,7 @@ import com.pulse.music.ui.icon.Add
 import com.pulse.music.ui.icon.AddCircleOutline
 import com.pulse.music.ui.icon.AddPhotoAlternate
 import com.pulse.music.ui.icon.Album
+import com.pulse.music.ui.icon.AutoGraph
 import com.pulse.music.ui.icon.CheckCircle
 import com.pulse.music.ui.icon.ContentCopy
 import com.pulse.music.ui.icon.Delete
@@ -158,6 +159,7 @@ import com.pulse.music.ui.icon.PlayCircle
 import com.pulse.music.ui.icon.PlaylistAdd
 import com.pulse.music.ui.icon.QueueMusic
 import com.pulse.music.ui.icon.Remove
+import com.pulse.music.ui.icon.Repeat
 import com.pulse.music.ui.icon.Sensors
 import com.pulse.music.ui.icon.Share
 import com.pulse.music.ui.icon.PulseIcons
@@ -349,7 +351,10 @@ fun InfoPlayerBottomSheet(
                         )
                         Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (!downloadProgress.isDone && !downloadProgress.isError) {
-                                CircularProgressIndicator()
+                                ExpressiveLoadingSpinner(
+                                    modifier = Modifier.size(36.dp),
+                                    contained = true,
+                                )
                                 Spacer(Modifier.size(15.dp))
                             }
                             Crossfade(downloadProgress) {
@@ -1328,7 +1333,11 @@ fun QueueItemBottomSheet(
                                     ?.listTracks
                                     ?.size ?: 0
                             ) - 1
-                    items(listAction) { action ->
+                    items(
+                        items = listAction,
+                        key = { it.name },
+                        contentType = { "queue_action" },
+                    ) { action ->
                         val disable =
                             when (action) {
                                 QueueItemAction.UP -> !canMoveUp
@@ -1430,6 +1439,7 @@ fun NowPlayingBottomSheet(
     onDelete: (() -> Unit)? = null,
     onLibraryDelete: (() -> Unit)? = null,
     dataStoreManager: DataStoreManager = koinInject<DataStoreManager>(),
+    sharedViewModel: SharedViewModel = koinInject<SharedViewModel>(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
@@ -1936,6 +1946,71 @@ fun NowPlayingBottomSheet(
                     ) {
                         showShareMusicCard = true
                     }
+                    ActionButton(
+                        icon = PulseIcons.AutoGraph,
+                        text = null,
+                        textString = "Queue AI Similar Songs (Groq)",
+                    ) {
+                        sharedViewModel.queueAiSimilarTracks()
+                        hideModalBottomSheet()
+                    }
+                    if (setSleepTimerEnable) {
+                        val abLoopState by sharedViewModel.abLoopState.collectAsStateWithLifecycle()
+                        val surfaceColors = rememberSurfaceDarkColors()
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = PulseIcons.Repeat,
+                                contentDescription = "A-B Loop",
+                                tint = if (abLoopState.isActive) Color(0xFFC05800) else surfaceColors.content,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text =
+                                    when {
+                                        abLoopState.isActive ->
+                                            "Loop A⇄B"
+                                        abLoopState.startMs != null ->
+                                            "A Set · Tap B"
+                                        else ->
+                                            "A⇄B Chorus Loop"
+                                    },
+                                style = typo().labelSmall,
+                                color = surfaceColors.content,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = {
+                                    sharedViewModel.setAbLoopStart()
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text("Set A", style = typo().labelSmall, color = Color(0xFFE08334))
+                            }
+                            TextButton(
+                                onClick = {
+                                    sharedViewModel.setAbLoopEnd()
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text("Set B", style = typo().labelSmall, color = Color(0xFFE08334))
+                            }
+                            if (abLoopState.isConfigured) {
+                                TextButton(
+                                    onClick = { sharedViewModel.clearAbLoop() },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    Text("Off", style = typo().labelSmall, color = surfaceColors.subtitle)
+                                }
+                            }
+                        }
+                    }
                     EndOfModalBottomSheet()
                 }
             }
@@ -2137,7 +2212,38 @@ fun PlaybackSpeedPitchBottomSheet(
                     colors = CardDefaults.cardColors().copy(containerColor = rememberSurfaceDarkColors().handle),
                     shape = RoundedCornerShape(50),
                 ) {}
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val speedPresets =
+                        listOf(
+                            Triple("0.85x Chill", 0.85f, -2),
+                            Triple("1.0x Normal", 1.0f, 0),
+                            Triple("1.15x Boost", 1.15f, 1),
+                            Triple("1.25x Speed", 1.25f, 2),
+                        )
+                    speedPresets.forEach { (label, presetSpeed, presetPitch) ->
+                        val active = kotlin.math.abs(playbackSpeed - presetSpeed) < 0.04f && pitch == presetPitch
+                        Surface(
+                            onClick = { onSet(presetSpeed, presetPitch) },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) Color(0xFFC05800) else Color(0xFF1F1F1F),
+                            contentColor = Color.White,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = label,
+                                style = typo().labelSmall.copy(fontSize = 11.sp),
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
                 // Playback Speed row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2635,7 +2741,11 @@ fun AddToPlaylistModalBottomSheet(
                         Crossfade(isYouTubePlaylistClicked) { clicked ->
                             if (clicked) {
                                 LazyColumn {
-                                    items(listYouTubePlaylist) { playlist ->
+                                    items(
+                                        items = listYouTubePlaylist,
+                                        key = { it.browseId },
+                                        contentType = { "yt_playlist_row" },
+                                    ) { playlist ->
                                         Box(
                                             modifier =
                                                 Modifier
@@ -2667,7 +2777,11 @@ fun AddToPlaylistModalBottomSheet(
                                 }
                             } else {
                                 LazyColumn {
-                                    items(listLocalPlaylist) { playlist ->
+                                    items(
+                                        items = listLocalPlaylist,
+                                        key = { it.id },
+                                        contentType = { "local_playlist_row" },
+                                    ) { playlist ->
                                         Box(
                                             modifier =
                                                 Modifier
@@ -2770,7 +2884,12 @@ fun ArtistModalBottomSheet(
                     ) {}
                     Spacer(modifier = Modifier.height(5.dp))
                     LazyColumn {
-                        items(artists) { artist ->
+                        items(
+                            count = artists.size,
+                            key = { idx -> "${artists[idx].id ?: artists[idx].name}_$idx" },
+                            contentType = { "artist_row" },
+                        ) { index ->
+                            val artist = artists[index]
                             Box(
                                 modifier =
                                     Modifier
@@ -2952,7 +3071,13 @@ fun PlaylistBottomSheet(
                 }
                 val shareTitle = stringResource(Res.string.share)
                 ActionButton(icon = PulseIcons.Share, text = Res.string.share) {
-                    val url = "https://music.youtube.com/playlist?list=${playlistId.replaceFirst("VL", "")}"
+                    val url =
+                        if (playlistId.startsWith("spotify:")) {
+                            val cleanSpId = playlistId.removePrefix("spotify:playlist:").removePrefix("spotify:")
+                            "https://open.spotify.com/playlist/$cleanSpId"
+                        } else {
+                            "https://music.youtube.com/playlist?list=${playlistId.replaceFirst("VL", "")}"
+                        }
                     shareUrl(shareTitle, url)
                 }
                 EndOfModalBottomSheet()

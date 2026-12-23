@@ -69,6 +69,8 @@ internal class UpdateRepositoryImpl(
                             releaseTime = response.publishedAt ?: "",
                             body = response.body ?: "",
                             assets = updateAssets,
+                            title = response.name,
+                            changelog = response.changelog.orEmpty(),
                         )
 
                         if (bestUpdate == null || isNewerTag(current.tagName, bestUpdate.tagName)) {

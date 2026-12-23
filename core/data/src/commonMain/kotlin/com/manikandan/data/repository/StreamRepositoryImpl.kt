@@ -352,6 +352,26 @@ internal class StreamRepositoryImpl(
                     }
                 }
             }
+            val preferredSource = runCatching { dataStoreManager.primaryMusicSource.first() }.getOrDefault(DataStoreManager.MUSIC_SOURCE_AUTO)
+            if (preferredSource == DataStoreManager.MUSIC_SOURCE_JIOSAAVN && !isVideo && !effectiveVideoId.startsWith("saavn:")) {
+                val song = localDataSource.getSong(effectiveVideoId)
+                if (song != null && song.title.isNotBlank()) {
+                    val artist = song.artistName?.joinToString(", ")?.takeIf { it.isNotBlank() }
+                    val albumHint = song.albumName?.takeIf { it.isNotBlank() && !it.equals("Album", ignoreCase = true) }
+                    val jioStream =
+                        JioSaavnService.resolveStream(
+                            title = song.title,
+                            artist = artist,
+                            expectedDurationSec = song.durationSeconds,
+                            albumHint = albumHint,
+                        )
+                    if (jioStream != null) {
+                        insertFallbackAudioFormat(effectiveVideoId, jioStream, song.durationSeconds)
+                        emit(jioStream)
+                        return@flow
+                    }
+                }
+            }
             val itag =
                 if (isDownloading) {
                     QUALITY.itagOf(dataStoreManager.downloadQuality.first())

@@ -17,6 +17,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.pulse.music.Platform
+import com.pulse.music.getPlatform
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 import com.manikandan.domain.manager.DataStoreManager
@@ -70,6 +72,30 @@ val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
 
 /** True when High Performance Mode is enabled to maximize frame pacing and responsiveness (default ON). */
 val LocalHighPerformanceMode = staticCompositionLocalOf { true }
+
+/** True when decorative motion, infinite shimmers, and ambient pulses should be minimized. */
+val LocalReduceAnimations = staticCompositionLocalOf { false }
+
+/**
+ * Header haze blur is disabled on Android (hardware/battery heavy) and when High Performance Mode
+ * is active, falling back to an opaque-tinted surface bar.
+ */
+@Composable
+fun rememberAppHeaderBlurEnabled(): Boolean =
+    getPlatform() != Platform.Android && !LocalHighPerformanceMode.current
+
+/**
+ * True when offscreen layer-backdrop capture should run for glass surfaces. Disabled whenever
+ * Liquid Glass is off, and disabled on Desktop while High Performance Mode is active.
+ */
+@Composable
+fun rememberLayerBackdropEnabled(): Boolean =
+    LocalLiquidGlassEnabled.current &&
+        (getPlatform() != Platform.Desktop || !LocalHighPerformanceMode.current)
+
+/** True when infinite ambient/decorative motion should be simplified or paused. */
+@Composable
+fun rememberReducedMotion(): Boolean = LocalReduceAnimations.current || LocalHighPerformanceMode.current
 
 /**
  * The dark scheme to use for immersive screens while the app itself is on the light theme.
@@ -206,6 +232,7 @@ fun AppTheme(
     customThemeColor: Color? = null,
     liquidGlassEnabled: Boolean = true,
     highPerformanceMode: Boolean = true,
+    reduceAnimations: Boolean = false,
     content:
         @Composable()
         () -> Unit,
@@ -290,6 +317,7 @@ fun AppTheme(
                 LocalForcedDarkColorScheme provides forcedDarkScheme,
                 LocalLiquidGlassEnabled provides liquidGlassEnabled,
                 LocalHighPerformanceMode provides highPerformanceMode,
+                LocalReduceAnimations provides reduceAnimations,
                 content = content,
             )
         },

@@ -50,15 +50,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import com.pulse.music.ui.component.ExpressiveIndeterminateWavyBar
+import com.pulse.music.ui.component.ExpressiveLoadingSpinner
+import com.pulse.music.ui.component.ExpressiveWavyProgressBar
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -107,6 +108,7 @@ import coil3.request.crossfade
 import com.eygraber.uri.toKmpUri
 import com.manikandan.common.LIMIT_CACHE_SIZE
 import com.manikandan.common.QUALITY
+import com.manikandan.common.SponsorBlockType
 import com.manikandan.common.SUPPORTED_LANGUAGE
 import com.manikandan.common.SUPPORTED_LOCATION
 import com.manikandan.common.SUPPORTED_MUSIC_LANGUAGE
@@ -178,6 +180,7 @@ import com.pulse.music.ui.icon.Insights
 import com.pulse.music.ui.icon.LibraryMusic
 import com.pulse.music.ui.icon.LogoDev
 import com.pulse.music.ui.icon.Lyrics
+import com.pulse.music.ui.icon.Notifications
 import com.pulse.music.ui.icon.PauseCircle
 import com.pulse.music.ui.icon.PeopleAlt
 import com.pulse.music.ui.icon.PersonAdd
@@ -247,7 +250,16 @@ import org.koin.compose.viewmodel.koinViewModel
 import pulsemusic.composeapp.generated.resources.Res
 import pulsemusic.composeapp.generated.resources.about_us
 import pulsemusic.composeapp.generated.resources.app_name
+import pulsemusic.composeapp.generated.resources.audio_delay
+import pulsemusic.composeapp.generated.resources.audio_delay_description
+import pulsemusic.composeapp.generated.resources.audio_reverb
+import pulsemusic.composeapp.generated.resources.audio_reverb_description
+import pulsemusic.composeapp.generated.resources.auto_backup
+import pulsemusic.composeapp.generated.resources.auto_backup_description
+import pulsemusic.composeapp.generated.resources.auto_check_for_update
+import pulsemusic.composeapp.generated.resources.auto_check_for_update_description
 import pulsemusic.composeapp.generated.resources.cancel
+import pulsemusic.composeapp.generated.resources.categories_sponsor_block
 import pulsemusic.composeapp.generated.resources.change
 import pulsemusic.composeapp.generated.resources.change_language_warning
 import pulsemusic.composeapp.generated.resources.checking
@@ -259,15 +271,25 @@ import pulsemusic.composeapp.generated.resources.clear_thumbnail_cache
 import pulsemusic.composeapp.generated.resources.content_country
 import pulsemusic.composeapp.generated.resources.custom_color
 import pulsemusic.composeapp.generated.resources.description_and_licenses
+import pulsemusic.composeapp.generated.resources.discord_integration
 import pulsemusic.composeapp.generated.resources.dolby_atmos
 import pulsemusic.composeapp.generated.resources.dolby_atmos_description
 import pulsemusic.composeapp.generated.resources.dolby_atmos_unsupported
 import pulsemusic.composeapp.generated.resources.download_quality
+import pulsemusic.composeapp.generated.resources.enable_sponsor_block
+import pulsemusic.composeapp.generated.resources.endless_queue
 import pulsemusic.composeapp.generated.resources.equalizer
+import pulsemusic.composeapp.generated.resources.github
+import pulsemusic.composeapp.generated.resources.intro_login_to_lastfm
 import pulsemusic.composeapp.generated.resources.language
 import pulsemusic.composeapp.generated.resources.last_checked_at
+import pulsemusic.composeapp.generated.resources.lastfm_integration
 import pulsemusic.composeapp.generated.resources.limit_player_cache
+import pulsemusic.composeapp.generated.resources.log_in_to_discord
+import pulsemusic.composeapp.generated.resources.log_in_to_lastfm
 import pulsemusic.composeapp.generated.resources.log_out
+import pulsemusic.composeapp.generated.resources.log_out_from_discord
+import pulsemusic.composeapp.generated.resources.log_out_from_lastfm
 import pulsemusic.composeapp.generated.resources.lyrics_romanization
 import pulsemusic.composeapp.generated.resources.lyrics_romanization_description
 import pulsemusic.composeapp.generated.resources.lyrics_style
@@ -277,8 +299,14 @@ import pulsemusic.composeapp.generated.resources.now_playing_style
 import pulsemusic.composeapp.generated.resources.now_playing_style_apple_music
 import pulsemusic.composeapp.generated.resources.now_playing_style_m3_expressive
 import pulsemusic.composeapp.generated.resources.now_playing_style_spotify
+import pulsemusic.composeapp.generated.resources.play_explicit_content
+import pulsemusic.composeapp.generated.resources.play_explicit_content_description
 import pulsemusic.composeapp.generated.resources.quality
 import pulsemusic.composeapp.generated.resources.requires_android_12
+import pulsemusic.composeapp.generated.resources.rich_presence_info
+import pulsemusic.composeapp.generated.resources.skip_silent
+import pulsemusic.composeapp.generated.resources.sponsorBlock
+import pulsemusic.composeapp.generated.resources.update_channel
 import pulsemusic.composeapp.generated.resources.romanization_belarusian
 import pulsemusic.composeapp.generated.resources.romanization_bulgarian
 import pulsemusic.composeapp.generated.resources.romanization_chinese
@@ -390,9 +418,22 @@ fun SettingScreen(
     val lastfmLoggedIn by viewModel.lastfmLoggedIn.collectAsStateWithLifecycle()
     val lastfmUsername by viewModel.lastfmUsername.collectAsStateWithLifecycle()
     val lastfmScrobbleEnabled by viewModel.lastfmScrobbleEnabled.collectAsStateWithLifecycle()
+    val discordLoggedIn by viewModel.discordLoggedIn.collectAsStateWithLifecycle()
+    val richPresenceEnabled by viewModel.richPresenceEnabled.collectAsStateWithLifecycle()
     val crossfadeEnabled by viewModel.crossfadeEnabled.collectAsStateWithLifecycle()
     val crossfadeDuration by viewModel.crossfadeDuration.collectAsStateWithLifecycle()
     val crossfadeDjMode by viewModel.crossfadeDjMode.collectAsStateWithLifecycle()
+    val crossfadeSkipAlbum by viewModel.crossfadeSkipAlbum.collectAsStateWithLifecycle()
+    val endlessQueue by viewModel.endlessQueue.collectAsStateWithLifecycle()
+    val explicitContentEnabled by viewModel.explicitContentEnabled.collectAsStateWithLifecycle()
+    val sponsorBlockEnabled by viewModel.sponsorBlockEnabled.collectAsStateWithLifecycle()
+    val sponsorBlockCategories by viewModel.sponsorBlockCategories.collectAsStateWithLifecycle()
+    val delayEnabled by viewModel.delayEnabled.collectAsStateWithLifecycle()
+    val reverbEnabled by viewModel.reverbEnabled.collectAsStateWithLifecycle()
+    val autoBackupEnabled by viewModel.autoBackupEnabled.collectAsStateWithLifecycle()
+    val autoBackupFrequency by viewModel.autoBackupFrequency.collectAsStateWithLifecycle()
+    val autoCheckUpdate by viewModel.autoCheckUpdate.collectAsStateWithLifecycle()
+    val updateChannel by viewModel.updateChannel.collectAsStateWithLifecycle()
     val backupDownloaded by viewModel.backupDownloaded.collectAsStateWithLifecycle()
     val translationLanguage by viewModel.translationLanguage.collectAsStateWithLifecycle()
     val loggedInState by viewModel.loggedIn.collectAsStateWithLifecycle()
@@ -402,8 +443,13 @@ fun SettingScreen(
     val breakReminderMinutes by viewModel.breakReminderMinutes.collectAsStateWithLifecycle()
     val healthState by viewModel.listeningHealthState.collectAsStateWithLifecycle()
     val discoveryRatio by viewModel.discoveryRatio.collectAsStateWithLifecycle()
+    val aiProvider by viewModel.aiProvider.collectAsStateWithLifecycle()
+    val aiRecommendationsEnabled by viewModel.aiRecommendationsEnabled.collectAsStateWithLifecycle()
+    val aiPushNotificationsEnabled by viewModel.aiPushNotificationsEnabled.collectAsStateWithLifecycle()
 
     val isCheckingUpdate by sharedViewModel.isCheckingUpdate.collectAsStateWithLifecycle()
+    val availableUpdate by sharedViewModel.availableUpdate.collectAsStateWithLifecycle()
+    val updateDownloadState by sharedViewModel.updateDownloadState.collectAsStateWithLifecycle()
     val dataStoreManager: DataStoreManager = koinInject()
     val ytAccountName by remember { dataStoreManager.getString("AccountName") }.collectAsStateWithLifecycle(initialValue = null)
     val ytCookie by remember { dataStoreManager.cookie }.collectAsStateWithLifecycle(initialValue = "")
@@ -415,17 +461,17 @@ fun SettingScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val outputPrecision by viewModel.outputPrecision.collectAsStateWithLifecycle()
     val preferUsbDac by viewModel.preferUsbDac.collectAsStateWithLifecycle()
-    var fullScreenCover by rememberSaveable { mutableStateOf(true) }
     val legacyMesh by viewModel.legacyMesh.collectAsStateWithLifecycle()
     val playAnimOverCellular by viewModel.playAnimOverCellular.collectAsStateWithLifecycle()
-    val syncedLyricsPref by remember { dataStoreManager.getString("synced_lyrics") }.collectAsStateWithLifecycle(initialValue = "true")
     val blurLyricsPref by remember { dataStoreManager.getString("blur_lyrics") }.collectAsStateWithLifecycle(initialValue = "true")
-    val syncedLyricsEnabled = syncedLyricsPref != "false"
     val blurLyricsEnabled = blurLyricsPref != "false"
     val primaryMusicSource by remember { dataStoreManager.primaryMusicSource }.collectAsStateWithLifecycle(initialValue = DataStoreManager.MUSIC_SOURCE_AUTO)
     val highPerformanceMode by viewModel.highPerformanceMode.collectAsStateWithLifecycle()
+    val skipStartupSplash by viewModel.skipStartupSplash.collectAsStateWithLifecycle()
+    val memorySaverMode by viewModel.memorySaverMode.collectAsStateWithLifecycle()
+    val reduceAnimations by viewModel.reduceAnimations.collectAsStateWithLifecycle()
+    val restoreQueueOnStartup by viewModel.restoreQueueOnStartup.collectAsStateWithLifecycle()
     var filterNonMusicAudio by rememberSaveable { mutableStateOf(true) }
-    var workOutGenres by rememberSaveable { mutableStateOf(true) }
     val playNextOnSwipe by viewModel.playNextOnSwipe.collectAsStateWithLifecycle()
     val dontRepeatSongsSession by viewModel.dontRepeatSongsSession.collectAsStateWithLifecycle()
     val stopOnCloseRecents by viewModel.stopOnCloseRecents.collectAsStateWithLifecycle()
@@ -434,7 +480,6 @@ fun SettingScreen(
     val analyticsEnabled by viewModel.analyticsEnabled.collectAsStateWithLifecycle()
     val dailyAnalyticsEnabled by viewModel.dailyAnalyticsEnabled.collectAsStateWithLifecycle()
     var showImportPlaylistDialog by rememberSaveable { mutableStateOf(false) }
-    var smartAudioAlignment by rememberSaveable { mutableStateOf(true) }
 
     var showYouTubeAccountDialog by rememberSaveable { mutableStateOf(false) }
     var showSpotifyAccountDialog by rememberSaveable { mutableStateOf(false) }
@@ -541,21 +586,21 @@ fun SettingScreen(
     fun shouldShowCategory(category: SettingCategory): Boolean =
         isSearching || selectedCategory == SettingCategory.ALL || selectedCategory == category
 
-    val matchAccounts = matchesSearch("YouTube", "Sign in", "Login", "Logout", "Sign out", "Account & integrations", "Listen together", "Room Settings", "Spotify", "Last.fm", profileName, ytAccountName, spotifyAccountName)
-    val matchAudioQuality = matchesSearch("Sources", "On Wi-Fi", "On mobile data", "Dolby Atmos", "Audio Quality", "Studio EQ", "Equalizer", "Parametric", "Spatial 8D", "Cinematic", quality)
+    val matchAccounts = matchesSearch("YouTube", "Sign in", "Login", "Logout", "Sign out", "Account & integrations", "Listen together", "Room Settings", "Spotify", "Last.fm", "Discord", "Rich Presence", "Scrobble", profileName, ytAccountName, spotifyAccountName, lastfmUsername)
+    val matchAudioQuality = matchesSearch("Sources", "JioSaavn", "Streaming quality", "Audio quality", "Dolby Atmos", "Studio EQ", "Equalizer", "Parametric", "Spatial 8D", "Cinematic", "Delay", "Echo", "Reverb", "Output precision", "USB DAC", quality)
     val matchListenHealthy = matchesSearch("Listen Healthy", "Hearing Safety", "Ear Care", "Volume Limit", "Break Reminder", "Safe", "Health")
-    val matchPlayback = matchesSearch("Prefer music-only version", "Output precision", "Prefer USB DAC", "Loudness normalization", "Crossfade", "Automix", "Equalizer", "Playback")
-    val matchDiscovery = matchesSearch("Discovery", "Song Discovery", "Explore", "Familiar", "Radio", "Smart Mix", "Discover")
-    val matchMisc = matchesSearch("Miscellaneous", "Behavior", "Play next on swipe", "Don't repeat songs in current session", "Stop music on close from recents", "Hide volume bar", "Hide Song Status", "Analytics")
-    val matchAppearance = matchesSearch("Appearance", "Now playing style", "Liquid Glass", "Full-screen cover art", "Legacy mesh gradient", "Animated cover art", "Spotify Canvas", "Theme", "Ambient", "AMOLED", "White", "Accent")
-    val matchLyrics = matchesSearch("Lyrics", "Synced lyrics", "Blur unfocused lyrics", "Lyrics sources", "Translation language", "Romanization")
-    val matchPerformance = matchesSearch("High performance mode", "Performance", "Smoothness")
-    val matchDownloads = matchesSearch("Download quality", "Download over Wi-Fi only", "Export compatible downloads", "Downloads")
+    val matchPlayback = matchesSearch("Prefer music-only version", "Loudness normalization", "Crossfade", "Automix", "Album", "Endless queue", "Skip silent", "Explicit", "SponsorBlock", "Playback")
+    val matchDiscovery = matchesSearch("Discovery", "Song Discovery", "Explore", "Familiar", "Radio", "Smart Mix", "Discover", "AI", "Groq", "Gemini", "OpenAI", "Recommendations", "Push notifications", "Listening history")
+    val matchMisc = matchesSearch("Miscellaneous", "Behavior", "Play next on swipe", "Don't repeat songs in current session", "Restore queue", "Startup", "Stop music on close from recents", "Hide volume bar", "Hide Song Status", "Analytics")
+    val matchAppearance = matchesSearch("Appearance", "Now playing style", "Liquid Glass", "Legacy mesh gradient", "Animated cover art", "Spotify Canvas", "Theme", "Ambient", "AMOLED", "White", "Accent")
+    val matchLyrics = matchesSearch("Lyrics", "Blur unfocused lyrics", "Lyrics sources", "Translation language", "Romanization", "YouTube Captions", "Better Lyrics", "BiniLyrics", "LRCLIB")
+    val matchPerformance = matchesSearch("High performance mode", "Performance", "Smoothness", "Instant launch", "Startup splash", "Memory saver", "Low RAM", "Reduce animations", "Motion")
+    val matchDownloads = matchesSearch("Download quality", "Auto-download liked songs", "Export compatible downloads", "Downloads")
     val matchLocalMusic = matchesSearch("Local music", "Local music folder", "Filter non-music audio")
-    val matchStorage = matchesSearch("Storage", "Song cache limit", "Clear song cache", "Clear image cache")
-    val matchData = matchesSearch("Your Data", "Replay", "Daily Analytics", "Import playlist", "Work out genres", "Export data", "Import data")
+    val matchStorage = matchesSearch("Storage", "Song cache limit", "Clear song cache", "Clear image cache", "Optimize RAM", "Free memory", "Trim")
+    val matchData = matchesSearch("Your Data", "Replay", "Daily Analytics", "Import playlist", "Auto backup", "Export data", "Import data", "Analytics", "Crash")
     val matchLanguage = matchesSearch("Language", "App language", "Content country", language, location)
-    val matchAdvanced = matchesSearch("Advanced", "Smart audio alignment", "Equalizer", "Cinematic Audio", "About Pulse Music", "Check for updates", "Licenses", "Privacy")
+    val matchAdvanced = matchesSearch("Advanced", "Equalizer", "Cinematic Audio", "About Pulse Music", "Check for updates", "Automatic check", "Update channel", "Licenses", "Privacy")
 
     val hasVisibleMatch =
         (shouldShowCategory(SettingCategory.ACCOUNTS) && matchAccounts) ||
@@ -966,6 +1011,70 @@ fun SettingScreen(
                                     showChevron = true,
                                     onClick = { navController.navigate(ListenTogetherSettingsDestination) },
                                 )
+                                PulseSettingDivider()
+                                if (!discordLoggedIn) {
+                                    PulseSettingRow(
+                                        title = stringResource(Res.string.discord_integration),
+                                        subtitle = stringResource(Res.string.rich_presence_info),
+                                        leadingIcon = PulseIcons.Sensors,
+                                        trailingText = stringResource(Res.string.log_in_to_discord),
+                                        showChevron = true,
+                                        onClick = { navController.navigate(DiscordLoginDestination) },
+                                    )
+                                } else {
+                                    PulseSettingRow(
+                                        title = stringResource(Res.string.discord_integration),
+                                        subtitle = stringResource(Res.string.rich_presence_info),
+                                        leadingIcon = PulseIcons.Sensors,
+                                        switchState = (richPresenceEnabled to { viewModel.setDiscordRichPresenceEnabled(it) }),
+                                    )
+                                    PulseSettingDivider()
+                                    PulseSettingRow(
+                                        title = stringResource(Res.string.log_out_from_discord),
+                                        subtitle = "Clear your stored Discord RPC token",
+                                        leadingIcon = PulseIcons.Close,
+                                        iconContainerColor = Color(0x1AEF4444),
+                                        iconTintOverride = Color(0xFFEF4444),
+                                        onClick = {
+                                            viewModel.confirmLogOut("Discord Logout") {
+                                                viewModel.logOutDiscord()
+                                            }
+                                        },
+                                    )
+                                }
+                                if (viewModel.lastfmAvailable) {
+                                    PulseSettingDivider()
+                                    if (!lastfmLoggedIn) {
+                                        PulseSettingRow(
+                                            title = stringResource(Res.string.lastfm_integration),
+                                            subtitle = stringResource(Res.string.intro_login_to_lastfm),
+                                            leadingIcon = PulseIcons.GraphicEq,
+                                            trailingText = stringResource(Res.string.log_in_to_lastfm),
+                                            showChevron = true,
+                                            onClick = { navController.navigate(LastfmLoginDestination) },
+                                        )
+                                    } else {
+                                        PulseSettingRow(
+                                            title = if (lastfmUsername.isNotBlank()) "Last.fm: $lastfmUsername" else stringResource(Res.string.lastfm_integration),
+                                            subtitle = stringResource(Res.string.intro_login_to_lastfm),
+                                            leadingIcon = PulseIcons.GraphicEq,
+                                            switchState = (lastfmScrobbleEnabled to { viewModel.setLastfmScrobbleEnabled(it) }),
+                                        )
+                                        PulseSettingDivider()
+                                        PulseSettingRow(
+                                            title = stringResource(Res.string.log_out_from_lastfm),
+                                            subtitle = "Disconnect your Last.fm scrobbling session",
+                                            leadingIcon = PulseIcons.Close,
+                                            iconContainerColor = Color(0x1AEF4444),
+                                            iconTintOverride = Color(0xFFEF4444),
+                                            onClick = {
+                                                viewModel.confirmLogOut("Last.fm Logout") {
+                                                    viewModel.logOutLastfm()
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -978,22 +1087,30 @@ fun SettingScreen(
                                 PulseSettingRow(
                                     title = "Sources",
                                     subtitle = when (primaryMusicSource) {
-                                        DataStoreManager.MUSIC_SOURCE_SPOTIFY -> "Priority: Live Spotify & Local • YouTube fallback"
+                                        DataStoreManager.MUSIC_SOURCE_SPOTIFY -> "Priority: Live Spotify & Local • YouTube + JioSaavn fallback"
                                         DataStoreManager.MUSIC_SOURCE_YOUTUBE -> "Priority: YouTube Music HQ & Local • Spotify metadata"
-                                        else -> "Auto-blended Live Spotify & YouTube Music + Local"
+                                        DataStoreManager.MUSIC_SOURCE_JIOSAAVN -> "Priority: JioSaavn 320kbps AAC charts & streams • YT fallback"
+                                        else -> "Auto: YouTube + Spotify + JioSaavn + Local"
                                     },
                                     leadingIcon = PulseIcons.LogoDev,
                                     trailingText = when (primaryMusicSource) {
                                         DataStoreManager.MUSIC_SOURCE_SPOTIFY -> "Spotify"
                                         DataStoreManager.MUSIC_SOURCE_YOUTUBE -> "YouTube"
-                                        else -> "Auto"
+                                        DataStoreManager.MUSIC_SOURCE_JIOSAAVN -> "JioSaavn"
+                                        else -> "YT+SP+Jio"
                                     },
                                     showChevron = true,
                                     onClick = { showAudioSourcesDialog = true },
                                 )
                                 PulseSettingDivider()
                                 PulseSettingRow(
-                                    title = "On Wi-Fi",
+                                    title = "Streaming audio quality",
+                                    subtitle = if (getPlatform() == Platform.Desktop) {
+                                        "Maximum resolution & bitrate used on Desktop playback"
+                                    } else {
+                                        "Preferred streaming audio tier across Wi-Fi & mobile connections"
+                                    },
+                                    badgeText = "ACTIVE",
                                     leadingIcon = PulseIcons.Tune,
                                     trailingText = quality ?: "Lossless",
                                     showChevron = true,
@@ -1001,28 +1118,6 @@ fun SettingScreen(
                                         viewModel.setAlertData(
                                             SettingAlertState(
                                                 title = strQuality,
-                                                selectOne = SettingAlertState.SelectData(
-                                                    listSelect = QUALITY.items.map { (it.toString() == quality) to it.toString() },
-                                                ),
-                                                confirm = strChange to { state ->
-                                                    viewModel.changeQuality(state.selectOne?.getSelected())
-                                                },
-                                                dismiss = strCancel,
-                                            ),
-                                        )
-                                    },
-                                )
-                                PulseSettingDivider()
-                                PulseSettingRow(
-                                    title = "On mobile data",
-                                    badgeText = "IN USE",
-                                    leadingIcon = PulseIcons.Sensors,
-                                    trailingText = quality ?: "Lossless",
-                                    showChevron = true,
-                                    onClick = {
-                                        viewModel.setAlertData(
-                                            SettingAlertState(
-                                                title = "Mobile Streaming Quality",
                                                 selectOne = SettingAlertState.SelectData(
                                                     listSelect = QUALITY.items.map { (it.toString() == quality) to it.toString() },
                                                 ),
@@ -1114,6 +1209,30 @@ fun SettingScreen(
                                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
                                         PulseSettingDivider()
                                         DolbyAtmosSection(viewModel)
+                                    }
+                                }
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.audio_delay),
+                                    subtitle = stringResource(Res.string.audio_delay_description),
+                                    leadingIcon = PulseIcons.Tune,
+                                    switchState = (delayEnabled to { viewModel.setDelayEnabled(it) }),
+                                )
+                                AnimatedVisibility(visible = delayEnabled) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                        DelaySection(viewModel)
+                                    }
+                                }
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.audio_reverb),
+                                    subtitle = stringResource(Res.string.audio_reverb_description),
+                                    leadingIcon = PulseIcons.Tune,
+                                    switchState = (reverbEnabled to { viewModel.setReverbEnabled(it) }),
+                                )
+                                AnimatedVisibility(visible = reverbEnabled) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                        ReverbSection(viewModel)
                                     }
                                 }
                             }
@@ -1262,16 +1381,69 @@ fun SettingScreen(
                                 )
                                 PulseSettingDivider()
                                 PulseSettingRow(
-                                    title = "Smart audio alignment",
-                                    subtitle = "Analyze audio waveforms to match beat drops and transitions",
-                                    leadingIcon = PulseIcons.GraphicEq,
-                                    switchState = (smartAudioAlignment to {
-                                        smartAudioAlignment = it
-                                        coroutineScope.launch {
-                                            dataStoreManager.putString("smart_audio_align", if (it) "true" else "false")
-                                        }
-                                    }),
+                                    title = "Avoid crossfade inside albums",
+                                    subtitle = "Preserves gapless track transitions when listening to full albums",
+                                    leadingIcon = PulseIcons.Album,
+                                    switchState = (crossfadeSkipAlbum to { viewModel.setCrossfadeSkipAlbum(it) }),
                                 )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.endless_queue),
+                                    subtitle = "Automatically queue related tracks when reaching the end of playback",
+                                    leadingIcon = PulseIcons.QueueMusic,
+                                    switchState = (endlessQueue to { viewModel.setEndlessQueue(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.skip_silent),
+                                    subtitle = "Fast-forward past extended silence segments",
+                                    leadingIcon = PulseIcons.FastForward,
+                                    switchState = (skipSilent to { viewModel.setSkipSilent(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.play_explicit_content),
+                                    subtitle = stringResource(Res.string.play_explicit_content_description),
+                                    leadingIcon = PulseIcons.Error,
+                                    switchState = (explicitContentEnabled to { viewModel.setExplicitContentEnabled(it) }),
+                                )
+                                PulseSettingDivider()
+                                val isSponsorBlockOn = sponsorBlockEnabled == TRUE
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.enable_sponsor_block),
+                                    subtitle = "Automatically skip non-music intros, sponsors and promos on YouTube tracks",
+                                    leadingIcon = PulseIcons.FastForward,
+                                    switchState = (isSponsorBlockOn to { viewModel.setSponsorBlockEnabled(it) }),
+                                )
+                                if (isSponsorBlockOn) {
+                                    PulseSettingDivider()
+                                    val selectedSb = sponsorBlockCategories?.toSet() ?: emptySet()
+                                    PulseSettingRow(
+                                        title = stringResource(Res.string.sponsorBlock),
+                                        subtitle = stringResource(Res.string.categories_sponsor_block),
+                                        leadingIcon = PulseIcons.Tune,
+                                        trailingText = "${selectedSb.size} active",
+                                        showChevron = true,
+                                        onClick = {
+                                            val allTypes = SponsorBlockType.toList()
+                                            viewModel.setAlertData(
+                                                SettingAlertState(
+                                                    title = "SponsorBlock Categories",
+                                                    multipleSelect = SettingAlertState.SelectData(
+                                                        listSelect = allTypes.map { type ->
+                                                            selectedSb.contains(type.value) to type.value
+                                                        },
+                                                    ),
+                                                    confirm = strChange to { state ->
+                                                        val picked = ArrayList(state.multipleSelect?.getListSelected().orEmpty())
+                                                        viewModel.setSponsorBlockCategories(picked)
+                                                    },
+                                                    dismiss = strCancel,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -1297,6 +1469,88 @@ fun SettingScreen(
                                 )
                             }
                         }
+
+                        item(key = "card_ai_recommendations") {
+                            PulseSettingsHeader(title = "AI ENGINE & RECOMMENDATIONS")
+                            PulseSettingsCard {
+                                val aiProviders = listOf(
+                                    DataStoreManager.AI_PROVIDER_GROQ to "Groq AI (Built-in Fast)",
+                                    DataStoreManager.AI_PROVIDER_GEMINI to "Google Gemini",
+                                    DataStoreManager.AI_PROVIDER_OPENAI to "OpenAI",
+                                    DataStoreManager.AI_PROVIDER_CUSTOM_OPENAI to "Custom OpenAI Endpoint",
+                                )
+                                val currentProviderLabel =
+                                    aiProviders.firstOrNull { it.first == aiProvider }?.second
+                                        ?: "Groq AI (Built-in Fast)"
+                                PulseSettingRow(
+                                    title = "AI Provider",
+                                    subtitle = "Powers personalized song curation & lyrics translation ($currentProviderLabel)",
+                                    badgeText = if (aiProvider == DataStoreManager.AI_PROVIDER_GROQ) "ACTIVE" else null,
+                                    leadingIcon = PulseIcons.AutoGraph,
+                                    trailingText = when (aiProvider) {
+                                        DataStoreManager.AI_PROVIDER_GEMINI -> "Gemini"
+                                        DataStoreManager.AI_PROVIDER_OPENAI -> "OpenAI"
+                                        DataStoreManager.AI_PROVIDER_CUSTOM_OPENAI -> "Custom"
+                                        else -> "Groq"
+                                    },
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = "Select AI Provider",
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = aiProviders.map { (k, label) -> (k == aiProvider) to label },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    val pickedLabel = state.selectOne?.getSelected() ?: ""
+                                                    val pickedKey = aiProviders.firstOrNull { it.second == pickedLabel }?.first
+                                                        ?: DataStoreManager.AI_PROVIDER_GROQ
+                                                    viewModel.setAIProvider(pickedKey)
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Custom AI API key",
+                                    subtitle = "Optional override key (leave blank to use the built-in Groq AI key)",
+                                    leadingIcon = PulseIcons.Tune,
+                                    showChevron = true,
+                                    onClick = {
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = "Custom AI API Key",
+                                                message = "Enter a personal API key or clear it to use the built-in Groq key.",
+                                                textField = SettingAlertState.TextFieldData(
+                                                    label = "API Key (optional)",
+                                                    value = "",
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    viewModel.setAIApiKey(state.textField?.value?.trim().orEmpty())
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
+                                    },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "AI song recommendations",
+                                    subtitle = "Curate playable studio tracks on Home based on your listening history",
+                                    leadingIcon = PulseIcons.LibraryMusic,
+                                    switchState = (aiRecommendationsEnabled to { viewModel.setAiRecommendationsEnabled(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Listening history push notifications",
+                                    subtitle = "Send smart song recommendation alerts matched to what you listen to",
+                                    leadingIcon = PulseIcons.Notifications,
+                                    switchState = (aiPushNotificationsEnabled to { viewModel.setAiPushNotificationsEnabled(it) }),
+                                )
+                            }
+                        }
                     }
 
                     if (shouldShowCategory(SettingCategory.PLAYBACK) && matchMisc) {
@@ -1318,11 +1572,20 @@ fun SettingScreen(
                                 )
                                 PulseSettingDivider()
                                 PulseSettingRow(
-                                    title = "Stop music on close from recents",
-                                    subtitle = "Stops playback when swiped away from recent apps",
-                                    leadingIcon = PulseIcons.PauseCircle,
-                                    switchState = (stopOnCloseRecents to { viewModel.setStopOnCloseRecents(it) }),
+                                    title = "Restore queue on startup",
+                                    subtitle = "Resume your last queue & track position when relaunching the app",
+                                    leadingIcon = PulseIcons.QueueMusic,
+                                    switchState = (restoreQueueOnStartup to { viewModel.setRestoreQueueOnStartup(it) }),
                                 )
+                                if (getPlatform() != Platform.Desktop) {
+                                    PulseSettingDivider()
+                                    PulseSettingRow(
+                                        title = "Stop music on close from recents",
+                                        subtitle = "Stops playback when swiped away from recent apps",
+                                        leadingIcon = PulseIcons.PauseCircle,
+                                        switchState = (stopOnCloseRecents to { viewModel.setStopOnCloseRecents(it) }),
+                                    )
+                                }
                                 PulseSettingDivider()
                                 PulseSettingRow(
                                     title = "Hide volume bar",
@@ -1439,25 +1702,15 @@ fun SettingScreen(
                                         )
                                     },
                                 )
-                                PulseSettingDivider()
-                                PulseSettingRow(
-                                    title = "Liquid Glass",
-                                    subtitle = "Real refracting glass on the floating nav bar (Android 12+)",
-                                    leadingIcon = PulseIcons.TipsAndUpdates,
-                                    switchState = (enableLiquidGlass to { viewModel.setEnableLiquidGlass(it) }),
-                                )
-                                PulseSettingDivider()
-                                PulseSettingRow(
-                                    title = "Full-screen cover art",
-                                    subtitle = "Runs the cover to the edges of the player",
-                                    leadingIcon = PulseIcons.Fullscreen,
-                                    switchState = (fullScreenCover to {
-                                        fullScreenCover = it
-                                        coroutineScope.launch {
-                                            dataStoreManager.putString("fullscreen_cover", if (it) "true" else "false")
-                                        }
-                                    }),
-                                )
+                                if (getPlatform() != Platform.Desktop) {
+                                    PulseSettingDivider()
+                                    PulseSettingRow(
+                                        title = "Liquid Glass",
+                                        subtitle = "Real refracting glass on the floating nav bar (requires High Performance Mode off)",
+                                        leadingIcon = PulseIcons.TipsAndUpdates,
+                                        switchState = (enableLiquidGlass to { viewModel.setEnableLiquidGlass(it) }),
+                                    )
+                                }
                                 PulseSettingDivider()
                                 PulseSettingRow(
                                     title = "Legacy mesh gradient",
@@ -1497,9 +1750,30 @@ fun SettingScreen(
                             PulseSettingsCard {
                                 PulseSettingRow(
                                     title = "High performance mode",
-                                    subtitle = "On by default for silky 120fps scrolling and zero blur frame drops",
+                                    subtitle = "On by default for silky frame pacing and zero blur frame drops",
                                     leadingIcon = PulseIcons.Speed,
                                     switchState = (highPerformanceMode to { viewModel.setHighPerformanceMode(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Instant launch (Skip startup splash)",
+                                    subtitle = "Opens straight to your music library with zero startup delay",
+                                    leadingIcon = PulseIcons.FastForward,
+                                    switchState = (skipStartupSplash to { viewModel.setSkipStartupSplash(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Memory saver mode",
+                                    subtitle = "Disables next-track player precaching and aggressively trims native RAM",
+                                    leadingIcon = PulseIcons.AutoGraph,
+                                    switchState = (memorySaverMode to { viewModel.setMemorySaverMode(it) }),
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Reduce animations & motion",
+                                    subtitle = "Pauses background shimmers, glowing blurs and ambient transitions",
+                                    leadingIcon = PulseIcons.Tune,
+                                    switchState = (reduceAnimations to { viewModel.setReduceAnimations(it) }),
                                 )
                             }
                         }
@@ -1534,17 +1808,6 @@ fun SettingScreen(
                                 )
                                 PulseSettingDivider()
                                 PulseSettingRow(
-                                    title = "Synced lyrics",
-                                    subtitle = "Highlights each word line as it is sung with instant timestamp alignment",
-                                    leadingIcon = PulseIcons.Lyrics,
-                                    switchState = (syncedLyricsEnabled to {
-                                        coroutineScope.launch {
-                                            dataStoreManager.putString("synced_lyrics", if (it) "true" else "false")
-                                        }
-                                    }),
-                                )
-                                PulseSettingDivider()
-                                PulseSettingRow(
                                     title = "Blur unfocused lyrics",
                                     subtitle = "Keeps the spotlight centered on the active lyric line",
                                     leadingIcon = PulseIcons.Tune,
@@ -1557,38 +1820,40 @@ fun SettingScreen(
                                 PulseSettingDivider()
                                 PulseSettingRow(
                                     title = "Lyrics sources",
-                                    subtitle = "BiniLyrics (Synced), Lyrica (AI Synced), LRCLIB, YouTube Captions",
+                                    subtitle = when (mainLyricsProvider) {
+                                        DataStoreManager.LYRICA -> "Lyrica (AI Synced)"
+                                        DataStoreManager.LRCLIB -> "LRCLIB"
+                                        DataStoreManager.YOUTUBE -> "YouTube Captions"
+                                        DataStoreManager.BETTER_LYRICS -> "Better Lyrics"
+                                        else -> "BiniLyrics (Rich Synced)"
+                                    },
                                     leadingIcon = PulseIcons.Help,
                                     showChevron = true,
                                     onClick = {
                                         val providers = listOf(
-                                            "BiniLyrics (lrc.red - High Priority Rich Synced)",
-                                            "Lyrica (Multi-Provider AI Synced)",
-                                            "LRCLIB",
-                                            "YouTube Captions",
-                                            "Genius / Musixmatch",
+                                            DataStoreManager.BINI_LYRICS to "BiniLyrics (High Priority Rich Synced)",
+                                            DataStoreManager.LYRICA to "Lyrica (Multi-Provider AI Synced)",
+                                            DataStoreManager.LRCLIB to "LRCLIB",
+                                            DataStoreManager.YOUTUBE to "YouTube Captions",
+                                            DataStoreManager.BETTER_LYRICS to "Better Lyrics",
                                         )
                                         viewModel.setAlertData(
                                             SettingAlertState(
                                                 title = "Main Lyrics Provider",
                                                 selectOne = SettingAlertState.SelectData(
-                                                    listSelect = providers.map { providerName ->
-                                                        val isSelected = when {
-                                                            providerName.contains("BiniLyrics") -> mainLyricsProvider == DataStoreManager.BINI_LYRICS || (mainLyricsProvider != DataStoreManager.LYRICA && mainLyricsProvider != DataStoreManager.LRCLIB)
-                                                            providerName.contains("Lyrica") -> mainLyricsProvider == DataStoreManager.LYRICA
-                                                            providerName.contains("LRCLIB") -> mainLyricsProvider == DataStoreManager.LRCLIB
-                                                            else -> false
-                                                        }
-                                                        isSelected to providerName
+                                                    listSelect = providers.map { (key, label) ->
+                                                        val isSelected =
+                                                            key == mainLyricsProvider ||
+                                                                (key == DataStoreManager.BINI_LYRICS &&
+                                                                    providers.none { it.first == mainLyricsProvider })
+                                                        isSelected to label
                                                     },
                                                 ),
                                                 confirm = strChange to { state ->
-                                                    val selectedText = state.selectOne?.getSelected() ?: ""
-                                                    val chosen = when {
-                                                        selectedText.contains("Lyrica") -> DataStoreManager.LYRICA
-                                                        selectedText.contains("BiniLyrics") -> DataStoreManager.BINI_LYRICS
-                                                        else -> DataStoreManager.LRCLIB
-                                                    }
+                                                    val selectedLabel = state.selectOne?.getSelected() ?: ""
+                                                    val chosen =
+                                                        providers.firstOrNull { it.second == selectedLabel }?.first
+                                                            ?: DataStoreManager.BINI_LYRICS
                                                     viewModel.setLyricsProvider(chosen)
                                                 },
                                                 dismiss = strCancel,
@@ -1652,9 +1917,9 @@ fun SettingScreen(
                                 )
                                 PulseSettingDivider()
                                 PulseSettingRow(
-                                    title = "Download over Wi-Fi only",
-                                    badgeText = "BLOCKING",
-                                    leadingIcon = PulseIcons.Sensors,
+                                    title = "Auto-download liked songs",
+                                    subtitle = "Automatically queues liked songs for offline download",
+                                    leadingIcon = PulseIcons.Download,
                                     switchState = (autoDownloadLikedSongs to { viewModel.setAutoDownloadLikedSongs(it) }),
                                 )
                                 PulseSettingDivider()
@@ -1761,6 +2026,14 @@ fun SettingScreen(
                                         sharedViewModel.makeToast("Image cache cleared")
                                     },
                                 )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = "Optimize RAM now",
+                                    subtitle = "Releases idle precached audio buffers, artwork bitmap memory & allocator pages",
+                                    leadingIcon = PulseIcons.Speed,
+                                    showChevron = true,
+                                    onClick = { viewModel.optimizeRamNow(platformContext) },
+                                )
                             }
                         }
                     }
@@ -1808,16 +2081,43 @@ fun SettingScreen(
                                 )
                                 PulseSettingDivider()
                                 PulseSettingRow(
-                                    title = "Work out genres",
-                                    subtitle = "Looks up artist genres via Last.fm (only artist name is sent)",
-                                    leadingIcon = PulseIcons.PushPin,
-                                    switchState = (workOutGenres to {
-                                        workOutGenres = it
-                                        coroutineScope.launch {
-                                            dataStoreManager.putString("workout_genres", if (it) "true" else "false")
-                                        }
-                                    }),
+                                    title = stringResource(Res.string.auto_backup),
+                                    subtitle = stringResource(Res.string.auto_backup_description),
+                                    leadingIcon = PulseIcons.Sync,
+                                    switchState = (autoBackupEnabled to { viewModel.setAutoBackupEnabled(it) }),
                                 )
+                                if (autoBackupEnabled) {
+                                    PulseSettingDivider()
+                                    val frequencies = listOf(
+                                        DataStoreManager.AUTO_BACKUP_FREQUENCY_DAILY to "Daily",
+                                        DataStoreManager.AUTO_BACKUP_FREQUENCY_WEEKLY to "Weekly",
+                                        DataStoreManager.AUTO_BACKUP_FREQUENCY_MONTHLY to "Monthly",
+                                    )
+                                    PulseSettingRow(
+                                        title = "Backup frequency",
+                                        subtitle = "How often automatic backups are saved",
+                                        leadingIcon = PulseIcons.History,
+                                        trailingText = frequencies.firstOrNull { it.first == autoBackupFrequency }?.second ?: "Daily",
+                                        showChevron = true,
+                                        onClick = {
+                                            viewModel.setAlertData(
+                                                SettingAlertState(
+                                                    title = "Auto Backup Frequency",
+                                                    selectOne = SettingAlertState.SelectData(
+                                                        listSelect = frequencies.map { (key, label) -> (key == autoBackupFrequency) to label },
+                                                    ),
+                                                    confirm = strChange to { state ->
+                                                        val picked = state.selectOne?.getSelected()
+                                                        frequencies.firstOrNull { it.second == picked }?.first?.let {
+                                                            viewModel.setAutoBackupFrequency(it)
+                                                        }
+                                                    },
+                                                    dismiss = strCancel,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
                                 PulseSettingDivider()
                                 PulseSettingRow(
                                     title = "Export data",
@@ -1919,12 +2219,109 @@ fun SettingScreen(
                                     title = "Check for updates",
                                     subtitle = checkForUpdateSubtitle,
                                     leadingIcon = PulseIcons.Update,
+                                    trailingText = when {
+                                        isCheckingUpdate -> "Checking"
+                                        availableUpdate != null -> availableUpdate?.tagName
+                                        else -> null
+                                    },
+                                    showChevron = !isCheckingUpdate,
+                                    onClick = {
+                                        val pending = availableUpdate
+                                        if (pending != null) {
+                                            sharedViewModel.setShowUpdateDialog(true)
+                                        } else {
+                                            coroutineScope.launch {
+                                                sharedViewModel.makeToast("Checking for updates...")
+                                                sharedViewModel.checkForAppUpdate(silent = false)
+                                            }
+                                        }
+                                    },
+                                    bottomContent =
+                                        when {
+                                            isCheckingUpdate -> {
+                                                {
+                                                    ExpressiveIndeterminateWavyBar(
+                                                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                                                    )
+                                                }
+                                            }
+                                            updateDownloadState is SharedViewModel.UpdateDownloadState.Downloading -> {
+                                                val dl = updateDownloadState as SharedViewModel.UpdateDownloadState.Downloading
+                                                {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        if (dl.totalBytes > 0L || dl.progress > 0f) {
+                                                            ExpressiveWavyProgressBar(
+                                                                progress = { dl.progress },
+                                                                modifier = Modifier.fillMaxWidth().height(8.dp),
+                                                            )
+                                                        } else {
+                                                            ExpressiveIndeterminateWavyBar(
+                                                                modifier = Modifier.fillMaxWidth().height(8.dp),
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = "Downloading update ${(dl.progress * 100).toInt().coerceIn(0, 100)}%",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            updateDownloadState is SharedViewModel.UpdateDownloadState.ReadyToInstall -> {
+                                                {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        ExpressiveLoadingSpinner(
+                                                            modifier = Modifier.size(22.dp),
+                                                            contained = false,
+                                                        )
+                                                        Text(
+                                                            text = "Installing update & restarting...",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            else -> null
+                                        },
+                                )
+                                PulseSettingDivider()
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.auto_check_for_update),
+                                    subtitle = stringResource(Res.string.auto_check_for_update_description),
+                                    leadingIcon = PulseIcons.Sync,
+                                    switchState = (autoCheckUpdate to { viewModel.setAutoCheckUpdate(it) }),
+                                )
+                                PulseSettingDivider()
+                                val channels = listOf(
+                                    DataStoreManager.GITHUB to stringResource(Res.string.github),
+                                    DataStoreManager.GITHUB_FOSS_NIGHTLY to "GitHub Nightly",
+                                )
+                                PulseSettingRow(
+                                    title = stringResource(Res.string.update_channel),
+                                    subtitle = channels.firstOrNull { it.first == updateChannel }?.second ?: "GitHub Release",
+                                    leadingIcon = PulseIcons.Update,
+                                    trailingText = if (updateChannel == DataStoreManager.GITHUB_FOSS_NIGHTLY) "Nightly" else "Stable",
                                     showChevron = true,
                                     onClick = {
-                                        coroutineScope.launch {
-                                            sharedViewModel.makeToast("Checking for updates...")
-                                            sharedViewModel.checkForAppUpdate(silent = false)
-                                        }
+                                        viewModel.setAlertData(
+                                            SettingAlertState(
+                                                title = "Update Channel",
+                                                selectOne = SettingAlertState.SelectData(
+                                                    listSelect = channels.map { (key, label) -> (key == updateChannel) to label },
+                                                ),
+                                                confirm = strChange to { state ->
+                                                    val picked = state.selectOne?.getSelected()
+                                                    channels.firstOrNull { it.second == picked }?.first?.let {
+                                                        viewModel.setUpdateChannel(it)
+                                                    }
+                                                },
+                                                dismiss = strCancel,
+                                            ),
+                                        )
                                     },
                                 )
                                 WindowsTrustSealSettingsRow(
@@ -2274,7 +2671,11 @@ fun SettingScreen(
                     LazyColumn(
                         Modifier.padding(vertical = 6.dp).heightIn(0.dp, 500.dp),
                     ) {
-                        items(alertState.selectOne.listSelect) { item ->
+                        items(
+                            items = alertState.selectOne.listSelect,
+                            key = { it.second },
+                            contentType = { "select_one_row" },
+                        ) { item ->
                             val onSelect = {
                                 viewModel.setAlertData(
                                     alertState.copy(
@@ -2309,7 +2710,11 @@ fun SettingScreen(
                     }
                 } else if (alertState.multipleSelect != null) {
                     LazyColumn(Modifier.padding(vertical = 6.dp)) {
-                        items(alertState.multipleSelect.listSelect) { item ->
+                        items(
+                            items = alertState.multipleSelect.listSelect,
+                            key = { it.second },
+                            contentType = { "multi_select_row" },
+                        ) { item ->
                             val onCheck = {
                                 viewModel.setAlertData(
                                     alertState.copy(
@@ -2426,8 +2831,13 @@ fun SettingScreen(
         val sourceOptions = listOf(
             Triple(
                 DataStoreManager.MUSIC_SOURCE_AUTO,
-                "Auto (Spotify & YouTube Music)",
-                "Blends live top artists, charts & streams from connected sources",
+                "Auto (YouTube + Spotify + JioSaavn)",
+                "Blends live top artists, charts, AI picks & streams across all 3 sources",
+            ),
+            Triple(
+                DataStoreManager.MUSIC_SOURCE_JIOSAAVN,
+                "JioSaavn Priority",
+                "Prioritizes JioSaavn 320kbps AAC streams, top charts, playlists & artists",
             ),
             Triple(
                 DataStoreManager.MUSIC_SOURCE_YOUTUBE,
@@ -2657,6 +3067,30 @@ fun SettingScreen(
                             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
                                 PulseSettingDivider()
                                 DolbyAtmosSection(viewModel)
+                            }
+                        }
+                        PulseSettingDivider()
+                        PulseSettingRow(
+                            title = stringResource(Res.string.audio_delay),
+                            subtitle = stringResource(Res.string.audio_delay_description),
+                            leadingIcon = PulseIcons.Tune,
+                            switchState = (delayEnabled to { viewModel.setDelayEnabled(it) }),
+                        )
+                        AnimatedVisibility(visible = delayEnabled) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                DelaySection(viewModel)
+                            }
+                        }
+                        PulseSettingDivider()
+                        PulseSettingRow(
+                            title = stringResource(Res.string.audio_reverb),
+                            subtitle = stringResource(Res.string.audio_reverb_description),
+                            leadingIcon = PulseIcons.Tune,
+                            switchState = (reverbEnabled to { viewModel.setReverbEnabled(it) }),
+                        )
+                        AnimatedVisibility(visible = reverbEnabled) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                ReverbSection(viewModel)
                             }
                         }
                     }

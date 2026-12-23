@@ -293,24 +293,22 @@ internal class LocalPlaylistRepositoryImpl(
                     downloadState = DownloadState.STATE_NOT_DOWNLOADED,
                     syncState = Syncing,
                 )
-            runBlocking { localDataSource.insertLocalPlaylist(localPlaylistEntity) }
+            localDataSource.insertLocalPlaylist(localPlaylistEntity)
             val localPlaylistId =
                 localDataSource.getLocalPlaylistByYoutubePlaylistId(playlist.id)?.id
                     ?: throw Exception(errorMessage)
             tracks.forEachIndexed { i, track ->
-                runBlocking {
-                    localDataSource.insertSong(
-                        track.toSongEntity(),
-                    )
-                    localDataSource.insertPairSongLocalPlaylist(
-                        PairSongLocalPlaylist(
-                            playlistId = localPlaylistId,
-                            songId = track.videoId,
-                            position = i,
-                            inPlaylist = now(),
-                        ),
-                    )
-                }
+                localDataSource.insertSong(
+                    track.toSongEntity(),
+                )
+                localDataSource.insertPairSongLocalPlaylist(
+                    PairSongLocalPlaylist(
+                        playlistId = localPlaylistId,
+                        songId = track.videoId,
+                        position = i,
+                        inPlaylist = now(),
+                    ),
+                )
             }
             val ytPlaylistId = playlist.id
             val id = ytPlaylistId.verifyYouTubePlaylistId()
@@ -616,13 +614,11 @@ internal class LocalPlaylistRepositoryImpl(
                     position = nextPosition,
                     inPlaylist = now(),
                 )
-            runBlocking {
-                localDataSource.insertPairSongLocalPlaylist(nextPair)
-                localDataSource.updateLocalPlaylistTracks(
-                    localPlaylist.tracks?.plus(song.videoId) ?: mutableListOf(song.videoId),
-                    id,
-                )
-            }
+            localDataSource.insertPairSongLocalPlaylist(nextPair)
+            localDataSource.updateLocalPlaylistTracks(
+                localPlaylist.tracks?.plus(song.videoId) ?: mutableListOf(song.videoId),
+                id,
+            )
             // Emit success message
             emit(LocalResource.Success(successMessage))
 

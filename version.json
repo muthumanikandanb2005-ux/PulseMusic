@@ -1,64 +1,65 @@
 {
-  "version": "4.2.12",
-  "versionCode": 132,
-  "downloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Universal.apk",
-  "download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Universal.apk",
-  "mirrorDownloadUrl": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.12/PulseMusic-Universal.apk",
-  "mirror_download_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.12/PulseMusic-Universal.apk",
-  "url": "https://api.github.com/repos/muthumanikandanb2005-ux/PulseMusic/releases/tags/v4.2.12",
-  "mirror_url": "https://api.github.com/repos/muthumanikandanb2005-ux/Pulse-Music/releases/tags/v4.2.12",
-  "html_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/tag/v4.2.12",
-  "mirror_html_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/tag/v4.2.12",
-  "tag_name": "v4.2.12",
-  "name": "Pulse Music v4.2.12 - Continuous Long-Track Playback Recovery, Search Bar Overlay & Settings Cursor Fixes",
+  "version": "4.2.13",
+  "versionCode": 133,
+  "downloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.13/PulseMusic-Universal.apk",
+  "download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.13/PulseMusic-Universal.apk",
+  "mirrorDownloadUrl": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.13/PulseMusic-Universal.apk",
+  "mirror_download_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.13/PulseMusic-Universal.apk",
+  "url": "https://api.github.com/repos/muthumanikandanb2005-ux/PulseMusic/releases/tags/v4.2.13",
+  "mirror_url": "https://api.github.com/repos/muthumanikandanb2005-ux/Pulse-Music/releases/tags/v4.2.13",
+  "html_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/tag/v4.2.13",
+  "mirror_html_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/tag/v4.2.13",
+  "tag_name": "v4.2.13",
+  "name": "Pulse Music v4.2.13 - Canvas Video Fix, Material 3 Expressive OTA & Rich Update Notifications",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-12-08T14:18:39Z",
-  "body": "# Pulse Music v4.2.12 - Continuous Long-Track Playback Recovery, Search Bar Overlay & Settings Cursor Fixes\n\nOfficial multi-platform release and global OTA update for **Android**, **Desktop (Windows)**, **Orion Store**, **F-Droid**, **Obtainium**, and **Web**.\n\n---\n\n### Continuous Long-Track Streaming & Playback Recovery (Android & Desktop)\n- **Chunked YouTube Transport & Keep-Alive**: Splits `googlevideo.com` media streams into bounded 512 KB HTTP Range chunks with 15s HTTP/2 ping intervals, a 60s connection pool, extended load retries (including URL refresh on `403`/`410`/`429`), and truncated cache self-healing so 5+ minute tracks no longer stall or stop after 3-4 minutes.\n- **Premature EOF & Silent-Freeze Watchdogs**: Automatically detects early stream termination and silent position freezes on both ExoPlayer (`CrossfadeExoPlayerAdapter`) and Desktop libmpv (`MpvPlayerAdapter`), re-resolves a fresh stream URL, and resumes seamlessly at the exact timestamp.\n- **Desktop libmpv Resiliency**: Added `reconnect_on_network_error=1`, `reconnect_on_http_error=4xx,5xx`, `rw_timeout=20000000`, larger audio demuxer readahead (`45s` / `48 MB`), and native `start` seeking in `MpvPlayer.loadFile`.\n\n### Search Bar Overlay & Layout Fixes\n- **Main Search Screen (`SearchScreen`)**: Eliminated duplicate overlapping search bar scrim transitions (`AnimatedContent`), moved focus directly onto `SearchBarDefaults.InputField`, unpinned the trapped Search History sticky header, added status-bar fallback height, and padded empty/error cards clear of the search bar and filter chips.\n- **Playlist Search Bars**: Removed clipped sub-56dp fixed heights in `PlaylistScreen`, `LocalPlaylistScreen`, and `LibraryDynamicPlaylistScreen`.\n\n### Settings Search Bar Cursor Fix\n- **Stable Cursor & Baseline Alignment**: Updated `PulseSettingsSearchBar` to preserve cursor `TextRange` and IME composition across dynamic section filtering via `TextFieldValue`, unified input/placeholder typography (`14.5sp` / `20sp`), and centered text cleanly in `decorationBox`.\n",
+  "published_at": "2026-12-23T10:56:37Z",
+  "body": "# Pulse Music v4.2.13 - Canvas Video Fix, Material 3 Expressive OTA & Rich Update Notifications\n\nOfficial multi-platform release and global OTA update for **Android**, **Desktop (Windows)**, **Orion Store**, **F-Droid**, **Obtainium**, and **Web**.\n\n---\n\n### Canvas Video Playback & Track-Switch Smoothness\n- **Android (`Media3`)**: Removed the `alpha = 0f` visibility gate on `PlayerSurface`, attached `playerListener` before preparation, routed `.m3u8` HLS canvas streams directly via `HlsMediaSource`, and switched tracks with `setMediaSource(source, true)` to prevent freezes.\n- **Desktop (`libmpv`) & Decoder Stability**: Reused single `MpvPlayer` slots with off-thread disposal, removed the duplicate second canvas decoder in the player disc, and stabilized `inFlightCanvasVideoId` lookups.\n\n### Material 3 Expressive OTA & Progress UI + Rich Update Notifications\n- **Material 3 Expressive Components**: Upgraded `HomeUpdateNotificationCard`, `AppUpdateDialog`, progress bars (`ExpressiveWavyProgressBar`, `ExpressiveIndeterminateWavyBar`, `ExpressiveCircularWavySpinner`), and `ContainedLoadingIndicator` / `LoadingIndicator` spinners across the app.\n- **Update Notes Everywhere**: Android system notifications (`NotificationHandler`, `AppUpdateWorker`), Desktop native notifications, Notification History (`NotificationScreen`), Home OTA card, and the OTA dialog now show full **What's new** changelog highlights.\n\n### Lyrics Sync, JioSaavn Source & Groq AI Recommendations\n- **Lyrics Calibration & Translation**: Added `+55ms` audio DAC sync compensation, `RICH_SYNCED` priority (`BetterLyrics`, `BiniLyrics`, `Lyrica`, `LRCLIB`, `Spotify`), and English translations via Lyrica + Groq AI.\n- **Discovery & Playback**: Integrated JioSaavn source (`YT + Spotify + JioSaavn`), Groq AI recommendation shelves, A-B Chorus Looper, Speed/Vibe presets, and `/boardui` Home fluidity polish.\n",
   "changelog": [
-    "Continuous Long-Track Streaming: Fixed mid-song (~3-4 min) playback freezes & early cutoffs via 512 KB range chunking, OkHttp keep-alive & retry hardening, premature-EOF recovery, and silent-stall watchdogs",
-    "Desktop libmpv Resiliency: Added network/HTTP reconnect flags, 20s rw_timeout, larger demuxer readahead, and native start-offset seeking on recovery",
-    "Search Bar Overlay Fixes: Removed duplicate scrim transitions, fixed Search History sticky overlap & state card clearance in SearchScreen, and fixed playlist search bar clipping",
-    "Settings Search Cursor Fix: Fixed cursor placement, baseline alignment, and IME composition stability in PulseSettingsSearchBar"
+    "Canvas Video Smoothness: Fixed Android Media3 TextureView visibility gate, HLS (.m3u8) streaming, codec reuse on track switch, Desktop libmpv reuse, and lookup stability",
+    "Material 3 Expressive UI: Upgraded OTA cards, dialogs, progress bars (LinearWavyProgressIndicator / CircularWavyProgressIndicator), and morphing polygon loading indicators",
+    "Rich Update Notifications: OTA notifications across Android, Desktop, Home, Update Dialog, and Notification History now display full What's New release details",
+    "Lyrics Sync & Translation: Calibrated +55ms DAC pipeline sync, top priority to rich synced lyrics, and Lyrica + Groq AI English translation",
+    "JioSaavn + Groq AI Discovery: Added JioSaavn streaming alongside YouTube & Spotify, plus personalized Groq AI song recommendations & alerts"
   ],
   "assets": [
     {
       "name": "PulseMusic-Universal.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Universal.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.13/PulseMusic-Universal.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 58306470
+      "size": 58390414
     },
     {
       "name": "PulseMusic-arm64-v8a.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-arm64-v8a.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.13/PulseMusic-arm64-v8a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 30437350
+      "size": 30521286
     },
     {
       "name": "PulseMusic-armeabi-v7a.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-armeabi-v7a.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.13/PulseMusic-armeabi-v7a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 30401485
+      "size": 30485418
     },
     {
       "name": "PulseMusic-x86_64.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-x86_64.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.13/PulseMusic-x86_64.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 31902833
+      "size": 31986768
     },
     {
       "name": "PulseMusic-Windows-x64-Setup.exe",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Windows-x64-Setup.exe",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.13/PulseMusic-Windows-x64-Setup.exe",
       "content_type": "application/vnd.microsoft.portable-executable",
-      "size": 216810512
+      "size": 217143304
     },
     {
       "name": "PulseMusic-Windows-x64-Setup.zip",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Windows-x64-Setup.zip",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.13/PulseMusic-Windows-x64-Setup.zip",
       "content_type": "application/zip",
-      "size": 216359736
+      "size": 216691796
     }
   ],
-  "windowsDownloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Windows-x64-Setup.exe",
-  "windows_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.12/PulseMusic-Windows-x64-Setup.exe"
+  "windowsDownloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.13/PulseMusic-Windows-x64-Setup.exe",
+  "windows_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.13/PulseMusic-Windows-x64-Setup.exe"
 }

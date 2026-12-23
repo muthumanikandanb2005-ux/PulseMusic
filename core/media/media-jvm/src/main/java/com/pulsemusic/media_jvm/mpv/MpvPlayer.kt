@@ -290,13 +290,13 @@ class MpvPlayer private constructor(
             // VLC "--network-caching=10000" / ":network-caching=15000".
             option("cache", "yes")
             option("cache-secs", networkCacheSeconds.toString())
-            // Generous demuxer readahead prevents transient network stalls while multitasking.
-            option("demuxer-readahead-secs", if (audioOnly) "45" else "60")
+            // Balanced readahead prevents transient network stalls without multi-hundred-MB native RSS.
+            option("demuxer-readahead-secs", if (audioOnly) "25" else "30")
             option("demuxer-hysteresis-secs", "1")
 
-            // Sized to allow uninterrupted high bitrate audio and video without buffer stalls
-            val demuxerBytes = if (audioOnly) 48 * 1024 * 1024 else 192 * 1024 * 1024
-            val demuxerBackBytes = if (audioOnly) 12 * 1024 * 1024 else 32 * 1024 * 1024
+            // Sized to keep concurrent primary + crossfade + precache handles memory-efficient.
+            val demuxerBytes = if (audioOnly) 12 * 1024 * 1024 else 48 * 1024 * 1024
+            val demuxerBackBytes = if (audioOnly) 4 * 1024 * 1024 else 12 * 1024 * 1024
             option("demuxer-max-bytes", demuxerBytes.toString())
             option("demuxer-max-back-bytes", demuxerBackBytes.toString())
 

@@ -255,6 +255,8 @@ internal class MediaServiceHandlerImpl(
 
     @Volatile
     private var isEndlessQueueCached: Boolean = true
+    @kotlin.concurrent.Volatile
+    private var dontRepeatSessionCached: Boolean = false
     @Volatile
     private var isExplicitContentEnabledCached: Boolean = true
     @Volatile
@@ -548,6 +550,11 @@ internal class MediaServiceHandlerImpl(
         coroutineScope.launch {
             dataStoreManager.explicitContentEnabled.collect {
                 isExplicitContentEnabledCached = (it != FALSE)
+            }
+        }
+        backgroundScope.launch {
+            dataStoreManager.getString(DataStoreManager.DONT_REPEAT_SESSION).collect {
+                dontRepeatSessionCached = it.equals("true", ignoreCase = true)
             }
         }
         backgroundScope.launch {
@@ -1880,7 +1887,12 @@ internal class MediaServiceHandlerImpl(
                         val unqueuedTracks = discoveryTracks.filter { it.videoId !in currentQueueIds }
                         // 2. Must not be in sessionSeenVideoIds (never repeat played/skipped songs)
                         val unseenTracks = unqueuedTracks.filter { it.videoId !in sessionSeenVideoIds }
-                        val pool = if (unseenTracks.isNotEmpty()) unseenTracks else unqueuedTracks
+                        val pool =
+                            when {
+                                unseenTracks.isNotEmpty() -> unseenTracks
+                                dontRepeatSessionCached -> emptyList()
+                                else -> unqueuedTracks
+                            }
 
                         // 3. Must strictly match the same language as current playing context
                         val languageMatched = pool.filter { TrackLanguageFilter.isCompatibleLanguage(it, refTracks) }
@@ -2600,6 +2612,10 @@ internal class MediaServiceHandlerImpl(
     private suspend fun restoreSavedQueue(playWhenReady: Boolean): Boolean =
         restoreQueueMutex.withLock {
             if (!playWhenReady) {
+                val restorePref = dataStoreManager.getString(DataStoreManager.RESTORE_QUEUE_ON_STARTUP).firstOrNull()
+                if (restorePref == "false") {
+                    return@withLock false
+                }
                 playRequestedDuringRestore = false
                 player.playWhenReady = false
                 player.pause()

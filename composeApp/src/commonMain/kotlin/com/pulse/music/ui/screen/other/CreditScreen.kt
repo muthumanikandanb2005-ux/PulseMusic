@@ -3,6 +3,7 @@ package com.pulse.music.ui.screen.other
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.MarqueeAnimationMode
+import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -51,6 +52,7 @@ import com.pulse.music.ui.component.RippleIconButton
 import com.pulse.music.ui.icon.ArrowBackIosNew
 import com.pulse.music.ui.icon.CheckCircle
 import com.pulse.music.ui.icon.PulseIcons
+import com.pulse.music.ui.theme.rememberAppHeaderBlurEnabled
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.utils.VersionManager
 import dev.chrisbanes.haze.hazeEffect
@@ -68,7 +70,8 @@ fun CreditScreen(
     paddingValues: PaddingValues,
     navController: NavController,
 ) {
-    val hazeState = rememberHazeState()
+    val enableHeaderBlur = rememberAppHeaderBlurEnabled()
+    val hazeState = rememberHazeState(blurEnabled = enableHeaderBlur)
     Column(
         modifier =
             Modifier
@@ -185,10 +188,13 @@ fun CreditScreen(
     }
     TopAppBar(
         modifier =
-            Modifier
-                .hazeEffect(state = hazeState, style = HazeMaterials.ultraThin()) {
+            if (enableHeaderBlur) {
+                Modifier.hazeEffect(state = hazeState, style = HazeMaterials.ultraThin()) {
                     blurEnabled = true
-                },
+                }
+            } else {
+                Modifier.background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f))
+            },
         title = {
             Text(
                 text = stringResource(Res.string.app_name),

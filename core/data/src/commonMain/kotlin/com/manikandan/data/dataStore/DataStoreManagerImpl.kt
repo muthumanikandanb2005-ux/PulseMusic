@@ -16,7 +16,7 @@ import com.manikandan.domain.data.player.CinematicAudioEffect
 import com.manikandan.domain.data.player.DolbyAtmosProfile
 import com.manikandan.domain.data.player.ReverbPreset
 import com.manikandan.domain.manager.DataStoreManager
-import com.manikandan.domain.manager.DataStoreManager.Values.AI_PROVIDER_GEMINI
+import com.manikandan.domain.manager.DataStoreManager.Values.AI_PROVIDER_GROQ
 import com.manikandan.domain.manager.DataStoreManager.Values.FALSE
 import com.manikandan.domain.manager.DataStoreManager.Values.GITHUB
 import com.manikandan.domain.manager.DataStoreManager.Values.LOCAL_PLAYLIST_FILTER_OLDER_FIRST
@@ -586,7 +586,7 @@ internal class DataStoreManagerImpl(
 
     override val enableTranslateLyric =
         settingsDataStore.data.map { preferences ->
-            preferences[USE_TRANSLATION_LANGUAGE] ?: FALSE
+            preferences[USE_TRANSLATION_LANGUAGE] ?: TRUE
         }
 
     override suspend fun setEnableTranslateLyric(enable: Boolean) {
@@ -618,13 +618,8 @@ internal class DataStoreManagerImpl(
 
     override val translationLanguage =
         settingsDataStore.data.map { preferences ->
-            val languageValue = language.first()
-            preferences[TRANSLATION_LANGUAGE] ?: if (languageValue.length >= 2) {
-                languageValue
-                    .substring(0..1)
-            } else {
-                "en"
-            }
+            val stored = preferences[TRANSLATION_LANGUAGE]?.trim()
+            if (!stored.isNullOrBlank()) stored else "en"
         }
 
     override suspend fun setTranslationLanguage(language: String) {
@@ -1629,7 +1624,7 @@ internal class DataStoreManagerImpl(
 
     override val aiProvider: Flow<String> =
         settingsDataStore.data.map { preferences ->
-            preferences[AI_PROVIDER] ?: AI_PROVIDER_GEMINI
+            preferences[AI_PROVIDER] ?: AI_PROVIDER_GROQ
         }
 
     override suspend fun setAIApiKey(apiKey: String) {
@@ -1642,12 +1637,7 @@ internal class DataStoreManagerImpl(
 
     override val aiApiKey: Flow<String> =
         settingsDataStore.data.map { preferences ->
-            val stored = preferences[AI_API_KEY]
-            if (stored.isNullOrEmpty()) {
-                DataStoreManager.DEFAULT_GEMINI_API_KEY
-            } else {
-                stored
-            }
+            preferences[AI_API_KEY] ?: ""
         }
 
     override val useAITranslation: Flow<String> =

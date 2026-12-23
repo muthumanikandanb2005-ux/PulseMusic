@@ -622,10 +622,10 @@ internal class LyricsCanvasRepositoryImpl(
 
     private fun cleanTrackTitleForLyrics(title: String): String {
         val cleaned = title
-            .replace(Regex("(?i)\\[[^\\]]*(?:official|audio|video|lyric|visualizer|remaster|hd|4k|mv|music video|full song)[^\\]]*\\]"), "")
-            .replace(Regex("(?i)\\([^\\)]*(?:official|audio|video|lyric|visualizer|remaster|hd|4k|mv|music video|full song)[^\\)]*\\)"), "")
+            .replace(Regex("(?i)\\[[^\\]]*(?:official|audio|video|lyric|visualizer|remaster|hd|4k|mv|music video|full song|slowed|reverb|lofi|8d|remix)[^\\]]*\\]"), "")
+            .replace(Regex("(?i)\\([^\\)]*(?:official|audio|video|lyric|visualizer|remaster|hd|4k|mv|music video|full song|slowed|reverb|lofi|8d|remix)[^\\)]*\\)"), "")
             .replace(Regex("(?i)\\|.*$"), "")
-            .replace(Regex("(?i)-\\s*(?:official|audio|video|lyric|visualizer|remaster|hd|4k|mv).*$"), "")
+            .replace(Regex("(?i)-\\s*(?:official|audio|video|lyric|visualizer|remaster|hd|4k|mv|slowed|reverb|lofi|remix).*$"), "")
             .replace(Regex("\\((feat\\.|ft.|cùng với|con|mukana|com|avec|合作音乐人: )[^)]*\\)", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\[(feat\\.|ft.|cùng với|con|mukana|com|avec|合作音乐人: )[^\\]]*\\]", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\s+"), " ")

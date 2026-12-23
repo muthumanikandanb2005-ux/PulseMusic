@@ -4,8 +4,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -13,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.manikandan.domain.repository.ImportProgress
-import com.pulse.music.ui.theme.typo
 import org.jetbrains.compose.resources.stringResource
 import pulsemusic.composeapp.generated.resources.Res
 import pulsemusic.composeapp.generated.resources.import_data
@@ -30,8 +30,15 @@ fun ImportProgressDialog(
     onDismiss: () -> Unit,
 ) {
     val finished = progress is ImportProgress.Success || progress is ImportProgress.Error
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+
     AlertDialog(
         onDismissRequest = { if (finished) onDismiss() },
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = colors.surfaceContainerHigh,
+        titleContentColor = colors.onSurface,
+        textContentColor = colors.onSurfaceVariant,
         properties =
             DialogProperties(
                 dismissOnBackPress = finished,
@@ -43,32 +50,37 @@ fun ImportProgressDialog(
                     stringResource(
                         if (progress is ImportProgress.Error) Res.string.import_failed else Res.string.import_data,
                     ),
-                style = typo().titleSmall,
+                style = typography.headlineSmall,
+                color = colors.onSurface,
             )
         },
         text = {
-            Column {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 when (progress) {
                     is ImportProgress.Preparing -> {
                         Text(
                             text = stringResource(Res.string.import_reading_file),
-                            style = typo().bodyMedium,
+                            style = typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
                         )
-                        Spacer(Modifier.height(12.dp))
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(14.dp))
+                        ExpressiveIndeterminateWavyBar(
+                            modifier = Modifier.fillMaxWidth().height(10.dp),
+                        )
                     }
 
                     is ImportProgress.Importing -> {
                         Text(
                             text = stringResource(Res.string.import_progress_songs, progress.processed, progress.total),
-                            style = typo().bodyMedium,
+                            style = typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
                         )
-                        Spacer(Modifier.height(12.dp))
-                        LinearProgressIndicator(
+                        Spacer(Modifier.height(14.dp))
+                        ExpressiveWavyProgressBar(
                             progress = {
                                 if (progress.total > 0) progress.processed.toFloat() / progress.total else 0f
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().height(10.dp),
                         )
                     }
 
@@ -80,13 +92,15 @@ fun ImportProgressDialog(
                                     progress.result.playlistsCreated,
                                     progress.result.songsImported,
                                 ),
-                            style = typo().bodyMedium,
+                            style = typography.bodyMedium,
+                            color = colors.onSurface,
                         )
                         if (progress.result.skippedEntries > 0) {
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = stringResource(Res.string.import_result_skipped, progress.result.skippedEntries),
-                                style = typo().bodySmall,
+                                style = typography.bodySmall,
+                                color = colors.onSurfaceVariant,
                             )
                         }
                     }
@@ -94,7 +108,8 @@ fun ImportProgressDialog(
                     is ImportProgress.Error -> {
                         Text(
                             text = progress.message,
-                            style = typo().bodyMedium,
+                            style = typography.bodyMedium,
+                            color = colors.error,
                         )
                     }
                 }
@@ -102,8 +117,15 @@ fun ImportProgressDialog(
         },
         confirmButton = {
             if (finished) {
-                TextButton(onClick = onDismiss) {
-                    Text(text = stringResource(Res.string.ok))
+                TextButton(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.ok),
+                        style = typography.labelLarge,
+                        color = colors.primary,
+                    )
                 }
             }
         },

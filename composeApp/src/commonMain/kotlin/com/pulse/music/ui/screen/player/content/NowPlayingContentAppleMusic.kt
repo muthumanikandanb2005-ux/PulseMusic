@@ -76,10 +76,11 @@ import com.pulse.music.Platform
 import com.pulse.music.expect.ui.DeviceVolumeController
 import com.pulse.music.expect.ui.MediaPlayerView
 import com.pulse.music.expect.ui.MediaPlayerViewWithSubtitle
-import com.pulse.music.expect.ui.layerBackdrop
+import com.pulse.music.expect.ui.optionalLayerBackdrop
 import com.pulse.music.expect.ui.rememberBackdrop
 import com.pulse.music.expect.ui.rememberDeviceVolumeController
 import com.pulse.music.expect.ui.toImageBitmap
+import com.pulse.music.ui.theme.rememberLayerBackdropEnabled
 import com.pulse.music.extension.getScreenSizeInfo
 import com.pulse.music.extension.smoothScrimBrush
 import com.pulse.music.getPlatform
@@ -190,7 +191,12 @@ fun NowPlayingContentAppleMusic(
     val panelBackdrop = rememberBackdrop(Color.Black)
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        Box(modifier = Modifier.matchParentSize().layerBackdrop(panelBackdrop)) {
+        Box(
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .optionalLayerBackdrop(panelBackdrop, rememberLayerBackdropEnabled()),
+        ) {
             AppleMusicArtworkBackdrop(state = state, actions = actions, seedColor = seedColor)
             // Flat black only for a CANVAS (it fills the screen). A video letterboxes, so a black page
             // turns the bars above and below it into dead black slabs — keep the artwork-tinted
@@ -586,7 +592,7 @@ private fun AppleMusicMainView(
                                             .data(com.manikandan.domain.extension.upgradeArtworkUrl(state.screenData.thumbnailURL))
                                             .diskCachePolicy(CachePolicy.ENABLED)
                                             .diskCacheKey(com.manikandan.domain.extension.upgradeArtworkUrl(state.screenData.thumbnailURL))
-                                            .size(coil3.size.Size.ORIGINAL)
+                                            .size(192, 192)
                                             .crossfade(100)
                                             .build(),
                                     placeholder = rememberHolderPainter(),
@@ -685,7 +691,13 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
     // exactly this reason (isLyricsBlurSupported), and Crop + fillMaxSize means the artwork is
     // scaled far past its own resolution — at this blur that costs nothing visually.
     if (!backdropUrl.isNullOrBlank() && !state.legacyMesh) {
-        val blurRadius = if (state.highPerformanceMode) 20.dp else BACKDROP_BLUR_RADIUS
+        val artworkModifier =
+            if (state.highPerformanceMode) {
+                // Skip full-screen Gaussian blur in High Performance Mode while still decoding for palette extraction.
+                Modifier.fillMaxSize().alpha(0.42f)
+            } else {
+                Modifier.fillMaxSize().blur(BACKDROP_BLUR_RADIUS, BlurredEdgeTreatment.Unbounded)
+            }
         AsyncImage(
             model =
                 ImageRequest
@@ -703,7 +715,7 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
                 val fallback = backdropUrl?.replace("maxresdefault", "hqdefault")
                 if (fallback != null && fallback != backdropUrl) backdropUrl = fallback
             },
-            modifier = Modifier.fillMaxSize().blur(blurRadius, BlurredEdgeTreatment.Unbounded),
+            modifier = artworkModifier,
         )
     }
     // The tint still rides on top, but as a translucent wash rather than the whole background:
@@ -1012,7 +1024,7 @@ private fun AppleMusicArtworkPage(
                             .data(staticThumb)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .diskCacheKey(staticThumb + "ORIG")
-                            .size(coil3.size.Size.ORIGINAL)
+                            .size(1080, 1080)
                             .crossfade(100)
                             .build(),
                     contentDescription = pageTrack.title,

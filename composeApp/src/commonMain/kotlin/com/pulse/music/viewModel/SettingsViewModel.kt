@@ -30,6 +30,7 @@ import com.manikandan.domain.utils.LocalResource
 import com.manikandan.logger.LogLevel
 import com.manikandan.logger.Logger
 import com.pulse.music.Platform
+import com.pulse.music.expect.ui.createWebViewCookieManager
 import com.pulse.music.getPlatform
 import com.pulse.music.viewModel.base.BaseViewModel
 import kotlinx.coroutines.Dispatchers
@@ -174,10 +175,14 @@ class SettingsViewModel(
     val customUpdateEndpoint: StateFlow<String> = _customUpdateEndpoint
     private var _updateChannel: MutableStateFlow<String> = MutableStateFlow(DataStoreManager.GITHUB)
     val updateChannel: StateFlow<String> = _updateChannel
-    private val _aiProvider = MutableStateFlow<String>(DataStoreManager.AI_PROVIDER_OPENAI)
+    private val _aiProvider = MutableStateFlow<String>(DataStoreManager.AI_PROVIDER_GROQ)
     val aiProvider: StateFlow<String> = _aiProvider
-    private val _isHasApiKey = MutableStateFlow<Boolean>(false)
+    private val _isHasApiKey = MutableStateFlow<Boolean>(true)
     val isHasApiKey: StateFlow<Boolean> = _isHasApiKey
+    private val _aiRecommendationsEnabled = MutableStateFlow(true)
+    val aiRecommendationsEnabled: StateFlow<Boolean> = _aiRecommendationsEnabled.asStateFlow()
+    private val _aiPushNotificationsEnabled = MutableStateFlow(true)
+    val aiPushNotificationsEnabled: StateFlow<Boolean> = _aiPushNotificationsEnabled.asStateFlow()
     private val _useAITranslation = MutableStateFlow<Boolean>(false)
     val useAITranslation: StateFlow<Boolean> = _useAITranslation
     private val _customModelId = MutableStateFlow<String>("")
@@ -270,6 +275,21 @@ class SettingsViewModel(
 
     private val _autoBackupLastTime = MutableStateFlow<Long>(0L)
     val autoBackupLastTime: StateFlow<Long> = _autoBackupLastTime
+
+    private val _endlessQueue = MutableStateFlow(true)
+    val endlessQueue: StateFlow<Boolean> = _endlessQueue.asStateFlow()
+
+    private val _skipStartupSplash = MutableStateFlow(getPlatform() == Platform.Desktop)
+    val skipStartupSplash: StateFlow<Boolean> = _skipStartupSplash.asStateFlow()
+
+    private val _memorySaverMode = MutableStateFlow(false)
+    val memorySaverMode: StateFlow<Boolean> = _memorySaverMode.asStateFlow()
+
+    private val _reduceAnimations = MutableStateFlow(false)
+    val reduceAnimations: StateFlow<Boolean> = _reduceAnimations.asStateFlow()
+
+    private val _restoreQueueOnStartup = MutableStateFlow(true)
+    val restoreQueueOnStartup: StateFlow<Boolean> = _restoreQueueOnStartup.asStateFlow()
 
     private var _alertData: MutableStateFlow<SettingAlertState?> = MutableStateFlow(null)
     val alertData: StateFlow<SettingAlertState?> = _alertData
@@ -385,6 +405,13 @@ class SettingsViewModel(
         getAutoBackupFrequency()
         getAutoBackupMaxFiles()
         getAutoBackupLastTime()
+        getEndlessQueue()
+        getSkipStartupSplash()
+        getMemorySaverMode()
+        getReduceAnimations()
+        getRestoreQueueOnStartup()
+        getAiRecommendationsEnabled()
+        getAiPushNotificationsEnabled()
         viewModelScope.launch {
             calculateDataFraction(
                 cacheRepository,
@@ -880,19 +907,17 @@ class SettingsViewModel(
     private fun getAIApiKey() {
         viewModelScope.launch {
             dataStoreManager.aiApiKey.collect { aiApiKey ->
-                _isHasApiKey.value = aiApiKey.isNotEmpty() || DEFAULT_GEMINI_API_KEY.isNotEmpty()
+                _isHasApiKey.value =
+                    aiApiKey.isNotEmpty() ||
+                    _aiProvider.value == DataStoreManager.AI_PROVIDER_GROQ ||
+                    DEFAULT_GEMINI_API_KEY.isNotEmpty()
             }
         }
     }
 
     fun setAIApiKey(apiKey: String) {
         viewModelScope.launch {
-            dataStoreManager.setAIApiKey(apiKey)
-            // An empty key IS the sign-out here — isHasApiKey is derived from aiApiKey.isNotEmpty()
-            // — so AI translation, which is gated on it, has to come off with it.
-            if (apiKey.isEmpty()) {
-                dataStoreManager.setUseAITranslation(false)
-            }
+            dataStoreManager.setAIApiKey(apiKey.trim())
             getAIApiKey()
         }
     }
@@ -1321,7 +1346,7 @@ class SettingsViewModel(
     fun setSponsorBlockCategories(list: ArrayList<String>) {
         log("setSponsorBlockCategories: $list", LogLevel.WARN)
         viewModelScope.launch {
-            runBlocking(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
                 dataStoreManager.setSponsorBlockCategories(list)
             }
             getSponsorBlockCategories()
@@ -1642,10 +1667,8 @@ class SettingsViewModel(
         val currentAuthUser = dataStoreManager.authUser.first()
         val currentLoggedIn = dataStoreManager.loggedIn.first() == DataStoreManager.TRUE
         try {
-            runBlocking {
-                dataStoreManager.setCookie(cookie, "")
-                dataStoreManager.setLoggedIn(true)
-            }
+            dataStoreManager.setCookie(cookie, "")
+            dataStoreManager.setLoggedIn(true)
             return accountRepository
                 .getAccountInfo(
                     cookie,
@@ -1708,19 +1731,15 @@ class SettingsViewModel(
                     true
                 } ?: run {
                 Logger.w("getAllGoogleAccount", "addAccount: Account info is null")
-                runBlocking {
-                    dataStoreManager.setCookie(currentCookie, currentPageId, currentAuthUser)
-                    dataStoreManager.setLoggedIn(currentLoggedIn)
-                }
+                dataStoreManager.setCookie(currentCookie, currentPageId, currentAuthUser)
+                dataStoreManager.setLoggedIn(currentLoggedIn)
                 false
             }
         } catch (e: Exception) {
             e.printStackTrace()
             Logger.e("getAllGoogleAccount", "addAccount: ${e.message}")
-            runBlocking {
-                dataStoreManager.setCookie(currentCookie, currentPageId, currentAuthUser)
-                dataStoreManager.setLoggedIn(currentLoggedIn)
-            }
+            dataStoreManager.setCookie(currentCookie, currentPageId, currentAuthUser)
+            dataStoreManager.setLoggedIn(currentLoggedIn)
             return false
         }
     }
@@ -1833,6 +1852,8 @@ class SettingsViewModel(
                 dataStoreManager.setSpotifyClientTokenExpires(0)
                 dataStoreManager.setSpotifyPersonalToken("")
                 dataStoreManager.setSpotifyPersonalTokenExpires(0)
+                runCatching { createWebViewCookieManager().removeAllCookies() }
+                runCatching { accountRepository.clearSpotifySession() }
                 delay(500)
             }
             getSpotifyLogIn()
@@ -2500,6 +2521,97 @@ class SettingsViewModel(
         }
     }
 
+    fun getEndlessQueue() {
+        viewModelScope.launch {
+            dataStoreManager.endlessQueue.collect { value ->
+                _endlessQueue.emit(value == DataStoreManager.TRUE)
+            }
+        }
+    }
+
+    fun setEndlessQueue(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setEndlessQueue(enabled)
+            _endlessQueue.emit(enabled)
+        }
+    }
+
+    fun getSkipStartupSplash() {
+        viewModelScope.launch {
+            dataStoreManager.getString(DataStoreManager.SKIP_STARTUP_SPLASH).collect { value ->
+                val resolved =
+                    if (value.isNullOrBlank()) {
+                        getPlatform() == Platform.Desktop
+                    } else {
+                        value.equals("true", ignoreCase = true)
+                    }
+                _skipStartupSplash.emit(resolved)
+            }
+        }
+    }
+
+    fun setSkipStartupSplash(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.putString(DataStoreManager.SKIP_STARTUP_SPLASH, if (enabled) "true" else "false")
+            _skipStartupSplash.emit(enabled)
+        }
+    }
+
+    fun getMemorySaverMode() {
+        viewModelScope.launch {
+            dataStoreManager.getString(DataStoreManager.MEMORY_SAVER_MODE).collect { value ->
+                _memorySaverMode.emit(value.equals("true", ignoreCase = true))
+            }
+        }
+    }
+
+    fun setMemorySaverMode(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.putString(DataStoreManager.MEMORY_SAVER_MODE, if (enabled) "true" else "false")
+            _memorySaverMode.emit(enabled)
+        }
+    }
+
+    fun getReduceAnimations() {
+        viewModelScope.launch {
+            dataStoreManager.getString(DataStoreManager.REDUCE_ANIMATIONS).collect { value ->
+                _reduceAnimations.emit(value.equals("true", ignoreCase = true))
+            }
+        }
+    }
+
+    fun setReduceAnimations(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.putString(DataStoreManager.REDUCE_ANIMATIONS, if (enabled) "true" else "false")
+            _reduceAnimations.emit(enabled)
+        }
+    }
+
+    fun getRestoreQueueOnStartup() {
+        viewModelScope.launch {
+            dataStoreManager.getString(DataStoreManager.RESTORE_QUEUE_ON_STARTUP).collect { value ->
+                _restoreQueueOnStartup.emit(value != "false")
+            }
+        }
+    }
+
+    fun setRestoreQueueOnStartup(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.putString(DataStoreManager.RESTORE_QUEUE_ON_STARTUP, if (enabled) "true" else "false")
+            _restoreQueueOnStartup.emit(enabled)
+        }
+    }
+
+    @ExperimentalCoilApi
+    fun optimizeRamNow(platformContext: PlatformContext) {
+        viewModelScope.launch {
+            mediaPlayerHandler.optimizeMemory()
+            releaseIdlePlayerAndTrimMemory(platformContext)
+            getThumbCacheSize(platformContext)
+            makeToast("RAM optimized and idle buffers released")
+        }
+    }
+
     // Daily Analytics On / Off
     private val _dailyAnalyticsEnabled = MutableStateFlow(true)
     val dailyAnalyticsEnabled: StateFlow<Boolean> = _dailyAnalyticsEnabled.asStateFlow()
@@ -2524,6 +2636,42 @@ class SettingsViewModel(
         viewModelScope.launch {
             analyticsRepository.deleteAllPlaybackEvents()
             onCleared()
+        }
+    }
+
+    fun getAiRecommendationsEnabled() {
+        viewModelScope.launch {
+            dataStoreManager.getString(DataStoreManager.AI_RECOMMENDATIONS_ENABLED).collect { value ->
+                _aiRecommendationsEnabled.emit(value != DataStoreManager.FALSE)
+            }
+        }
+    }
+
+    fun setAiRecommendationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.putString(
+                DataStoreManager.AI_RECOMMENDATIONS_ENABLED,
+                if (enabled) DataStoreManager.TRUE else DataStoreManager.FALSE,
+            )
+            _aiRecommendationsEnabled.emit(enabled)
+        }
+    }
+
+    fun getAiPushNotificationsEnabled() {
+        viewModelScope.launch {
+            dataStoreManager.getString(DataStoreManager.AI_PUSH_NOTIFICATIONS_ENABLED).collect { value ->
+                _aiPushNotificationsEnabled.emit(value != DataStoreManager.FALSE)
+            }
+        }
+    }
+
+    fun setAiPushNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.putString(
+                DataStoreManager.AI_PUSH_NOTIFICATIONS_ENABLED,
+                if (enabled) DataStoreManager.TRUE else DataStoreManager.FALSE,
+            )
+            _aiPushNotificationsEnabled.emit(enabled)
         }
     }
 }
@@ -2592,6 +2740,8 @@ expect fun getPackageName(): String
 expect fun getFileDir(): String
 
 expect fun changeLanguageNative(code: String)
+
+expect suspend fun releaseIdlePlayerAndTrimMemory(platformContext: PlatformContext)
 
 /** Number of equalizer bands, matching the ISO centres the desktop backend installs. */
 const val EQUALIZER_BAND_COUNT = 10

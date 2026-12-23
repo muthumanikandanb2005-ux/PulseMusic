@@ -1,5 +1,6 @@
 package com.pulse.music.ui.screen.login
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +39,7 @@ import com.pulse.music.ui.component.RippleIconButton
 import com.pulse.music.ui.icon.ArrowBackIosNew
 import com.pulse.music.ui.icon.LogoDev
 import com.pulse.music.ui.icon.PulseIcons
+import com.pulse.music.ui.theme.rememberAppHeaderBlurEnabled
 import com.pulse.music.ui.theme.typo
 import com.pulse.music.viewModel.LogInViewModel
 import com.pulse.music.viewModel.SettingsViewModel
@@ -65,7 +67,8 @@ fun LoginScreen(
     hideBottomNavigation: () -> Unit,
     showBottomNavigation: () -> Unit,
 ) {
-    val hazeState = rememberHazeState()
+    val enableHeaderBlur = rememberAppHeaderBlurEnabled()
+    val hazeState = rememberHazeState(blurEnabled = enableHeaderBlur)
     val coroutineScope = rememberCoroutineScope()
     var devLoginSheet by rememberSaveable {
         mutableStateOf(false)
@@ -164,9 +167,17 @@ fun LoginScreen(
             modifier =
                 Modifier
                     .align(Alignment.TopCenter)
-                    .hazeEffect(state = hazeState, style = HazeMaterials.ultraThin()) {
-                        blurEnabled = true
-                    },
+                    .then(
+                        if (enableHeaderBlur) {
+                            Modifier.hazeEffect(state = hazeState, style = HazeMaterials.ultraThin()) {
+                                blurEnabled = true
+                            }
+                        } else {
+                            Modifier.background(
+                                androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f),
+                            )
+                        },
+                    ),
             title = {
                 Text(
                     text = "YouTube Login",

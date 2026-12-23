@@ -46,7 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.pulse.music.expect.ui.layerBackdrop
+import com.pulse.music.expect.ui.optionalLayerBackdrop
 import com.pulse.music.expect.ui.rememberBackdrop
 import com.pulse.music.extension.angledGradientBackground
 import com.pulse.music.extension.artworkScrimBrush
@@ -95,6 +95,8 @@ fun ListenTogetherSettingsScreen(
     val usingCustom by viewModel.usingCustomServer.collectAsStateWithLifecycle()
     val serverUrl by viewModel.serverUrl.collectAsStateWithLifecycle()
     val autoJoins by viewModel.autoApproveJoins.collectAsStateWithLifecycle()
+    val autoSuggestions by viewModel.autoApproveSuggestions.collectAsStateWithLifecycle()
+    val followHostVol by viewModel.followHostVolume.collectAsStateWithLifecycle()
     val blocked by viewModel.blockedNames.collectAsStateWithLifecycle()
 
     var draftUrl by remember(serverUrl) { mutableStateOf(serverUrl) }
@@ -116,7 +118,11 @@ fun ListenTogetherSettingsScreen(
             } else {
                 MaterialTheme.colorScheme.primary.rgbFactor(0.3f)
             }
-        Box(Modifier.matchParentSize().layerBackdrop(backdrop)) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .optionalLayerBackdrop(backdrop, com.pulse.music.ui.theme.rememberLayerBackdropEnabled()),
+        ) {
             Box(Modifier.matchParentSize().background(bg))
             Box(
                 Modifier
@@ -227,6 +233,18 @@ fun ListenTogetherSettingsScreen(
                         subtitle = stringResource(Res.string.lt_auto_approve_joins_desc),
                         checked = autoJoins,
                         onCheckedChange = { viewModel.setAutoApproveJoins(it) },
+                    )
+                    ToggleRow(
+                        title = "Auto-approve track suggestions",
+                        subtitle = "Automatically add listener song suggestions to the room queue",
+                        checked = autoSuggestions,
+                        onCheckedChange = { viewModel.setAutoApproveSuggestions(it) },
+                    )
+                    ToggleRow(
+                        title = "Sync room playback volume",
+                        subtitle = "Match volume level changes sent by the room host",
+                        checked = followHostVol,
+                        onCheckedChange = { viewModel.setFollowHostVolume(it) },
                     )
                 }
 

@@ -1,5 +1,7 @@
 package com.pulse.music.viewModel
 
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
 import com.eygraber.uri.Uri
 import com.manikandan.common.DB_NAME
 import com.manikandan.common.SETTINGS_FILENAME
@@ -10,7 +12,6 @@ import com.manikandan.logger.Logger
 import com.pulse.music.extension.zipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import multiplatform.network.cmptoast.ToastGravity
 import multiplatform.network.cmptoast.showToast
@@ -127,4 +128,10 @@ actual fun changeLanguageNative(code: String) {
             },
         ),
     )
+}
+
+actual suspend fun releaseIdlePlayerAndTrimMemory(platformContext: PlatformContext) {
+    withContext(Dispatchers.Main) {
+        runCatching { SingletonImageLoader.get(platformContext).memoryCache?.clear() }
+    }
 }
