@@ -42,6 +42,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -147,26 +148,42 @@ fun MediaPlayerView(
             HlsMediaSource.Factory(upstreamFactory).setAllowChunklessPreparation(true)
         }
 
-    // Create MediaItem + explicit MediaSource so HLS (.m3u8) bypasses SimpleCache cleanly.
+    // Create MediaItem + explicit MediaSource so HLS (.m3u8) and ephemeral YouTube googlevideo
+    // streams bypass SimpleCache cleanly while permanent canvas assets benefit from caching.
+    val isHlsUrl = url.contains(".m3u8", ignoreCase = true)
+    val bypassCache = isHlsUrl || url.contains("googlevideo.com", ignoreCase = true)
     val mediaItem =
         remember(url) {
             val builder = MediaItem.Builder().setUri(url)
-            if (url.contains(".m3u8", ignoreCase = true)) {
+            if (isHlsUrl) {
                 builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-            } else if (url.contains(".mp4", ignoreCase = true)) {
+            } else if (
+                url.contains(".mp4", ignoreCase = true) ||
+                url.contains("mime=video%2Fmp4", ignoreCase = true) ||
+                url.contains("mime=video/mp4", ignoreCase = true)
+            ) {
                 builder.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MP4)
             }
             builder.build()
         }
-    val isHlsUrl = url.contains(".m3u8", ignoreCase = true)
     val latestMediaItem by rememberUpdatedState(mediaItem)
     val latestUrl by rememberUpdatedState(url)
 
     // Initialize ExoPlayer ONCE for the lifetime of this MediaPlayerView slot.
+    // Audio focus & audio track decoding are explicitly disabled so silent background canvas
+    // playback never competes with MAIN_PLAYER's audio pipeline or stalls on muxed audio tracks.
     val exoPlayer =
         remember {
             ExoPlayer
                 .Builder(context)
+                .setAudioAttributes(
+                    AudioAttributes
+                        .Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build(),
+                    false,
+                ).setHandleAudioBecomingNoisy(false)
                 .setLoadControl(
                     DefaultLoadControl
                         .Builder()
@@ -178,6 +195,11 @@ fun MediaPlayerView(
                 .apply {
                     volume = 0f // Canvas video is a silent looping visual background
                     videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                    trackSelectionParameters =
+                        trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                            .build()
                 }
         }
 
@@ -198,6 +220,15 @@ fun MediaPlayerView(
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     super.onIsPlayingChanged(isPlaying)
                     keepScreenOn = isPlaying
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    super.onPlaybackStateChanged(playbackState)
+                    if (playbackState == Player.STATE_ENDED) {
+                        exoPlayer.seekTo(0L)
+                        exoPlayer.playWhenReady = true
+                        exoPlayer.play()
+                    }
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -239,10 +270,10 @@ fun MediaPlayerView(
     // Switch media cleanly via setMediaSource(resetPosition=true) without stop() teardown.
     LaunchedEffect(mediaItem) {
         val source: MediaSource =
-            if (isHlsUrl) {
-                hlsSourceFactory.createMediaSource(mediaItem)
-            } else {
-                cachedSourceFactory.createMediaSource(mediaItem)
+            when {
+                isHlsUrl -> hlsSourceFactory.createMediaSource(mediaItem)
+                bypassCache -> directSourceFactory.createMediaSource(mediaItem)
+                else -> cachedSourceFactory.createMediaSource(mediaItem)
             }
         exoPlayer.setMediaSource(source, true)
         exoPlayer.repeatMode = Player.REPEAT_MODE_ONE
@@ -256,10 +287,18 @@ fun MediaPlayerView(
     }
 
     val presentationState = rememberPresentationState(exoPlayer)
+    val videoSizeDp = presentationState.videoSizeDp
+    val hasValidVideoSize =
+        videoSizeDp != null &&
+            !videoSizeDp.width.isNaN() &&
+            !videoSizeDp.height.isNaN() &&
+            videoSizeDp.width > 0f &&
+            videoSizeDp.height > 0f
 
     if (cropToBounds) {
         // Center scale-to-cover (ContentScale.Crop) into whatever frame the caller gives us.
-        // Keep PlayerSurface always visible (alpha = 1f) so Android TextureView attaches & draws reliably.
+        // Guard resizeWithContentScale until videoSizeDp is resolved so TextureView stays
+        // non-zero on frame 0 and attaches reliably to MediaCodec.
         Box(
             modifier = modifier.graphicsLayer { clip = true },
             contentAlignment = Alignment.Center,
@@ -270,9 +309,15 @@ fun MediaPlayerView(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .resizeWithContentScale(
-                            contentScale = ContentScale.Crop,
-                            sourceSizeDp = presentationState.videoSizeDp,
+                        .then(
+                            if (hasValidVideoSize) {
+                                Modifier.resizeWithContentScale(
+                                    contentScale = ContentScale.Crop,
+                                    sourceSizeDp = videoSizeDp,
+                                )
+                            } else {
+                                Modifier
+                            },
                         ),
             )
         }

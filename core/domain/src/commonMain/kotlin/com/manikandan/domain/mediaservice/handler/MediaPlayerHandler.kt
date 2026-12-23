@@ -48,6 +48,8 @@ interface MediaPlayerHandler {
 
     fun resetSongAndQueue()
 
+    fun ensureSessionActive() {}
+
     // Sleep timer
     fun sleepStart(minutes: Int)
 

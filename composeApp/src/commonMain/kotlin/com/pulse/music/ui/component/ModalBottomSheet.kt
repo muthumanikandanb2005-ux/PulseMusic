@@ -1576,9 +1576,9 @@ fun NowPlayingBottomSheet(
         var selected by remember {
             mutableIntStateOf(
                 when (uiState.mainLyricsProvider) {
-                    DataStoreManager.LYRICA -> 2
+                    DataStoreManager.BINI_LYRICS -> 1
                     DataStoreManager.LRCLIB -> 3
-                    else -> 1 // Default to BINI_LYRICS (High Priority Rich Synced)
+                    else -> 2 // Default to LYRICA (Multi-Provider AI Synced)
                 }
             )
         }

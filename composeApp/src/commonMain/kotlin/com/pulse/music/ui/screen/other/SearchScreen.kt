@@ -3,8 +3,13 @@
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,7 +17,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,26 +46,24 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SearchBar
-import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,14 +77,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -161,11 +166,6 @@ import com.pulse.music.viewModel.SearchViewModel
 import com.pulse.music.viewModel.SharedViewModel
 import com.pulse.music.viewModel.SongSelectionViewModel
 import com.pulse.music.viewModel.toStringRes
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import dev.chrisbanes.haze.materials.HazeMaterials
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -188,7 +188,7 @@ import pulsemusic.composeapp.generated.resources.song
 import pulsemusic.composeapp.generated.resources.videos
 import pulsemusic.composeapp.generated.resources.what_do_you_want_to_listen_to
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalHazeMaterialsApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     searchViewModel: SearchViewModel = koinInject(),
@@ -197,6 +197,7 @@ fun SearchScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val searchScreenState by searchViewModel.searchScreenState.collectAsStateWithLifecycle()
     val uiState by searchViewModel.searchScreenUIState.collectAsStateWithLifecycle()
     val searchHistory by searchViewModel.searchHistory.collectAsStateWithLifecycle()
@@ -205,6 +206,14 @@ fun SearchScreen(
 
     var searchUIType by rememberSaveable { mutableStateOf(SearchUIType.EMPTY) }
     var searchText by rememberSaveable { mutableStateOf("") }
+    var textFieldValue by remember {
+        mutableStateOf(TextFieldValue(text = searchText, selection = TextRange(searchText.length)))
+    }
+    LaunchedEffect(searchText) {
+        if (textFieldValue.text != searchText) {
+            textFieldValue = TextFieldValue(text = searchText, selection = TextRange(searchText.length))
+        }
+    }
     var isSearchSubmitted by rememberSaveable { mutableStateOf(false) }
     var isExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -212,41 +221,14 @@ fun SearchScreen(
 
     var isFocused by rememberSaveable { mutableStateOf(false) }
 
-    // The bar floats OVER the content (a Box, not a Column) so there is something behind it to
-    // blur — same arrangement HomeScreen uses. Each branch owns a scroll state, hoisted here so
-    // the bar can tell whether the branch currently on screen is scrolled away from the top.
-    // Two columns only on a phone held upright. Anywhere wider — tablet, landscape, desktop — two
-    // columns stretch each tile to half the window, and since the tile keeps a 2:1 ratio it grows
-    // absurdly tall with it.
     val screenInfo = getScreenSizeInfo()
     val isMobilePortrait = getPlatform() != Platform.Desktop && screenInfo.wDP < screenInfo.hDP
     val moodGridColumns = if (isMobilePortrait) 2 else 4
 
-    val enableHeaderBlur = getPlatform() != Platform.Android && !com.pulse.music.ui.theme.LocalHighPerformanceMode.current
-    val hazeState = rememberHazeState(blurEnabled = enableHeaderBlur)
     val suggestionsState = rememberLazyListState()
     val historyState = rememberLazyListState()
     val moodGridState = rememberLazyGridState()
     val resultsState = rememberLazyListState()
-    var searchBarHeightPx by remember { mutableIntStateOf(0) }
-    val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val fallbackSearchBarHeight = statusBarTopPadding + if (searchUIType == SearchUIType.SEARCH_RESULTS) 128.dp else 80.dp
-    val measuredSearchBarHeight = with(LocalDensity.current) { searchBarHeightPx.toDp() }
-    val searchBarHeight = if (searchBarHeightPx > 0) measuredSearchBarHeight else fallbackSearchBarHeight
-    val isContentAtTop by remember {
-        derivedStateOf {
-            when (searchUIType) {
-                SearchUIType.EMPTY ->
-                    moodGridState.firstVisibleItemIndex == 0 && moodGridState.firstVisibleItemScrollOffset == 0
-                SearchUIType.SEARCH_HISTORY ->
-                    historyState.firstVisibleItemIndex == 0 && historyState.firstVisibleItemScrollOffset == 0
-                SearchUIType.SEARCH_SUGGESTIONS ->
-                    suggestionsState.firstVisibleItemIndex == 0 && suggestionsState.firstVisibleItemScrollOffset == 0
-                SearchUIType.SEARCH_RESULTS ->
-                    resultsState.firstVisibleItemIndex == 0 && resultsState.firstVisibleItemScrollOffset == 0
-            }
-        }
-    }
 
     val searchForString = stringResource(Res.string.search_for)
     val songString = stringResource(Res.string.song).lowercase()
@@ -350,7 +332,6 @@ fun SearchScreen(
     //On search icon click while on search screen, open keyboard. Mobile-only feature
     if (getPlatform() != Platform.Desktop) {
         val reloadDestination by sharedViewModel.reloadDestination.collectAsStateWithLifecycle()
-        val keyboardController = LocalSoftwareKeyboardController.current
         LaunchedEffect(reloadDestination) {
             if (reloadDestination == SearchDestination::class) {
                 if (!selectionState.isActive && searchUIType == SearchUIType.EMPTY) {
@@ -413,35 +394,283 @@ fun SearchScreen(
         )
     }
 
-    Box(
+    val submitQuery: (String) -> Unit = { rawQuery ->
+        val trimmed = rawQuery.trim()
+        val deepLink = trimmed.toAppDeepLinkOrNull()
+        if (deepLink != null) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+            sharedViewModel.setIntent(GenericIntent(data = deepLink))
+        } else if (trimmed.isNotEmpty()) {
+            isSearchSubmitted = true
+            isExpanded = false
+            focusManager.clearFocus()
+            keyboardController?.hide()
+            searchViewModel.insertSearchHistory(trimmed)
+            runSearch(trimmed, searchScreenState.searchType)
+        }
+    }
+
+    // Structural BoardUI Column layout: the pinned Search header sits strictly ABOVE the content
+    // viewport so the search pill and filter chips never overlay song results, suggestions, or history.
+    Column(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(Color.Transparent),
+                .background(MaterialTheme.colorScheme.background),
     ) {
-        // Content scrolls under the bar (it is the haze source), so it needs top padding
-        // equal to the bar's measured height to keep its first item clear of it.
-        AnimatedContent(
-            targetState = searchUIType,
-            transitionSpec = { PixelMotion.fadeThroughContentTransform() },
-            modifier =
-                if (enableHeaderBlur) {
-                    Modifier.fillMaxSize().hazeSource(hazeState)
-                } else {
-                    Modifier.fillMaxSize()
-                },
-            label = "searchUiTypeTransition",
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            when (it) {
-                SearchUIType.SEARCH_SUGGESTIONS -> {
-                    LazyColumn(
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(top = 10.dp, bottom = 10.dp),
+            ) {
+                AnimatedVisibility(
+                    visible = selectionState.isActive,
+                    enter = expandVertically(tween(180, easing = FastOutSlowInEasing)) + fadeIn(tween(150)),
+                    exit = shrinkVertically(tween(140)) + fadeOut(tween(100)),
+                ) {
+                    SongSelectionTopAppBar(
+                        state = selectionState,
+                        onSelectAll = {
+                            val visible =
+                                when (searchScreenState.searchType) {
+                                    SearchType.SONGS -> searchScreenState.searchSongsResult.map { it.videoId }
+                                    SearchType.VIDEOS -> searchScreenState.searchVideosResult.map { it.videoId }
+                                    SearchType.ALL ->
+                                        searchScreenState.searchAllResult.mapNotNull {
+                                            (it as? SongsResult)?.videoId ?: (it as? VideosResult)?.videoId
+                                        }
+                                    else -> emptyList()
+                                }
+                            selectionState.toggleSelectAll(visible)
+                        },
+                        onOpenActions = { showSelectionSheet = true },
+                        containerColor = Color.Transparent,
+                        windowInsets = WindowInsets(0),
+                    )
+                }
+
+                // BoardUI-styled Cursor-Preserving Pill Search Bar
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border =
+                        BorderStroke(
+                            width = 1.dp,
+                            color =
+                                if (isFocused) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                },
+                        ),
+                    modifier =
                         Modifier
+                            .fillMaxWidth()
                             .padding(horizontal = 16.dp)
-                            .pixelVerticalOverscroll(),
-                        state = suggestionsState,
-                        contentPadding = PaddingValues(top = searchBarHeight + 6.dp, bottom = 120.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .heightIn(min = 50.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                focusRequester.requestFocus()
+                                keyboardController?.show()
+                            },
+                ) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Icon(
+                            imageVector = PulseIcons.Search,
+                            contentDescription = "Search",
+                            tint = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (textFieldValue.text.isEmpty()) {
+                                AnimatedContent(
+                                    targetState = currentPlaceholderIndex,
+                                    transitionSpec = {
+                                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                    },
+                                    label = "placeholder_animation",
+                                ) { index ->
+                                    Text(
+                                        text = placeholderTexts[index],
+                                        style =
+                                            PixelTypography.chipLabel(MaterialTheme.colorScheme.onSurfaceVariant).copy(
+                                                fontSize = 15.sp,
+                                                lineHeight = 20.sp,
+                                            ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            BasicTextField(
+                                value = textFieldValue,
+                                onValueChange = { updated ->
+                                    textFieldValue = updated
+                                    if (searchText != updated.text) {
+                                        searchText = updated.text
+                                    }
+                                },
+                                singleLine = true,
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                textStyle =
+                                    PixelTypography.chipLabel(MaterialTheme.colorScheme.onSurface).copy(
+                                        fontSize = 15.sp,
+                                        lineHeight = 20.sp,
+                                    ),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { submitQuery(textFieldValue.text) }),
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequester)
+                                        .onFocusChanged {
+                                            isFocused = it.isFocused || it.hasFocus
+                                        },
+                            )
+                        }
+                        if (searchText.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                onClick = { submitQuery(searchText) },
+                                modifier = Modifier.clip(CircleShape),
+                            ) {
+                                Text(
+                                    text = "Go",
+                                    style =
+                                        PixelTypography.chipLabel(MaterialTheme.colorScheme.onPrimaryContainer).copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            val clearInteraction = remember { MutableInteractionSource() }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                onClick = {
+                                    searchText = ""
+                                    textFieldValue = TextFieldValue("")
+                                    isSearchSubmitted = false
+                                    focusRequester.requestFocus()
+                                },
+                                interactionSource = clearInteraction,
+                                modifier =
+                                    Modifier
+                                        .size(30.dp)
+                                        .pixelTapScale(clearInteraction, pressedScale = 0.86f),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = PulseIcons.Close,
+                                        contentDescription = "Clear search",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = searchUIType == SearchUIType.SEARCH_RESULTS || (searchText.isNotEmpty() && isFocused),
+                    enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(150)),
+                    exit = shrinkVertically(tween(140)) + fadeOut(tween(100)),
+                ) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .horizontalScroll(chipRowState)
+                                .padding(top = 10.dp)
+                                .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SearchType.entries.forEach { id ->
+                            val isSelected = id == searchScreenState.searchType
+                            val icon =
+                                when (id) {
+                                    SearchType.ALL -> PulseIcons.Search
+                                    SearchType.SONGS -> PulseIcons.GraphicEq
+                                    SearchType.VIDEOS -> PulseIcons.PlayCircle
+                                    SearchType.ALBUMS -> PulseIcons.Album
+                                    SearchType.ARTISTS -> PulseIcons.Groups
+                                    SearchType.PLAYLISTS -> PulseIcons.LibraryMusic
+                                    SearchType.FEATURED_PLAYLISTS -> PulseIcons.TrendingUp
+                                    SearchType.PODCASTS -> PulseIcons.RssFeed
+                                }
+                            Chip(
+                                isAnimated = uiState is SearchScreenUIState.Loading,
+                                isSelected = isSelected,
+                                text = stringResource(id.toStringRes()),
+                                leadingIcon = icon,
+                            ) {
+                                if (id != searchScreenState.searchType) {
+                                    searchViewModel.setSearchType(id)
+                                    val query = searchText.trim()
+                                    if (query.isNotEmpty()) {
+                                        isSearchSubmitted = true
+                                        runSearch(query, id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+        )
+
+        Box(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(Color.Transparent),
+        ) {
+            AnimatedContent(
+                targetState = searchUIType,
+                transitionSpec = { PixelMotion.fadeThroughContentTransform() },
+                modifier = Modifier.fillMaxSize(),
+                label = "searchUiTypeTransition",
+            ) {
+                when (it) {
+                    SearchUIType.SEARCH_SUGGESTIONS -> {
+                        LazyColumn(
+                            Modifier
+                                .padding(horizontal = 16.dp)
+                                .pixelVerticalOverscroll(),
+                            state = suggestionsState,
+                            contentPadding = PaddingValues(top = 12.dp, bottom = 120.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                         itemsIndexed(
                             items = searchScreenState.suggestYTItems,
                             key = { index, item ->
@@ -582,7 +811,7 @@ fun SearchScreen(
                         LazyColumn(
                             state = historyState,
                             modifier = Modifier.pixelVerticalOverscroll(),
-                            contentPadding = PaddingValues(top = searchBarHeight + 6.dp, bottom = 120.dp),
+                            contentPadding = PaddingValues(top = 12.dp, bottom = 120.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             item(key = "recent_searches_header") {
@@ -723,7 +952,7 @@ fun SearchScreen(
                                         .padding(horizontal = 16.dp)
                                         .pixelVerticalOverscroll(),
                                 state = moodGridState,
-                                contentPadding = PaddingValues(top = searchBarHeight + 8.dp),
+                                contentPadding = PaddingValues(top = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
@@ -859,13 +1088,7 @@ fun SearchScreen(
                                 PullToRefreshDefaults.Indicator(
                                     state = pullToRefreshState,
                                     isRefreshing = uiState is SearchScreenUIState.Loading,
-                                    // Anchored to the top of the box, which now starts under the
-                                    // bar — without this offset the spinner sits behind the bar
-                                    // and only its top sliver shows.
-                                    modifier =
-                                        Modifier
-                                            .align(Alignment.TopCenter)
-                                            .padding(top = searchBarHeight),
+                                    modifier = Modifier.align(Alignment.TopCenter),
                                     containerColor = PullToRefreshDefaults.indicatorContainerColor,
                                     color = PullToRefreshDefaults.indicatorColor,
                                     maxDistance = PullToRefreshDefaults.PositionalThreshold - 5.dp,
@@ -879,13 +1102,11 @@ fun SearchScreen(
                             ) { uiState ->
                                 when (uiState) {
                                     is SearchScreenUIState.Loading -> {
-                                        // Loading state — same top inset as the results list, or
-                                        // the first shimmer row hides behind the bar and chips.
                                         LazyColumn(
                                             contentPadding =
                                                 PaddingValues(
-                                                    top = searchBarHeight,
-                                                    bottom = 10.dp,
+                                                    top = 12.dp,
+                                                    bottom = 120.dp,
                                                 ),
                                         ) {
                                             items(10) {
@@ -925,7 +1146,7 @@ fun SearchScreen(
                                                             PaddingValues(
                                                                 start = 4.dp,
                                                                 end = 4.dp,
-                                                                top = searchBarHeight,
+                                                                top = 10.dp,
                                                                 bottom = 10.dp,
                                                             ),
                                                         state = resultsState,
@@ -1076,7 +1297,7 @@ fun SearchScreen(
                                                         title = stringResource(Res.string.no_results_found),
                                                         subtitle = stringResource(Res.string.search_for_songs_artists_albums_playlists_and_more),
                                                         actionLabel = stringResource(Res.string.what_do_you_want_to_listen_to),
-                                                        modifier = Modifier.fillMaxSize().padding(top = searchBarHeight, bottom = 120.dp, start = 24.dp, end = 24.dp),
+                                                        modifier = Modifier.fillMaxSize().padding(top = 16.dp, bottom = 120.dp, start = 24.dp, end = 24.dp),
                                                         onAction = {
                                                             searchText = ""
                                                             isSearchSubmitted = false
@@ -1096,7 +1317,7 @@ fun SearchScreen(
                                             contentColor = MaterialTheme.colorScheme.onErrorContainer,
                                             title = stringResource(Res.string.error_occurred),
                                             actionLabel = stringResource(Res.string.retry),
-                                            modifier = Modifier.fillMaxSize().padding(top = searchBarHeight, bottom = 120.dp, start = 24.dp, end = 24.dp),
+                                            modifier = Modifier.fillMaxSize().padding(top = 16.dp, bottom = 120.dp, start = 24.dp, end = 24.dp),
                                             onAction = {
                                                 if (searchText.isNotEmpty()) {
                                                     runSearch(searchText, searchScreenState.searchType)
@@ -1113,7 +1334,7 @@ fun SearchScreen(
                                             title = stringResource(Res.string.no_results_found),
                                             subtitle = stringResource(Res.string.search_for_songs_artists_albums_playlists_and_more),
                                             actionLabel = stringResource(Res.string.what_do_you_want_to_listen_to),
-                                            modifier = Modifier.fillMaxSize().padding(top = searchBarHeight, bottom = 120.dp, start = 24.dp, end = 24.dp),
+                                            modifier = Modifier.fillMaxSize().padding(top = 16.dp, bottom = 120.dp, start = 24.dp, end = 24.dp),
                                             onAction = {
                                                 searchText = ""
                                                 isSearchSubmitted = false
@@ -1129,207 +1350,8 @@ fun SearchScreen(
                 }
             }
         }
-        val topBarScrimColor by animateColorAsState(
-            targetValue =
-                if (isContentAtTop) {
-                    Color.Transparent
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainer.copy(
-                        alpha = if (enableHeaderBlur) 0.72f else 0.95f,
-                    )
-                },
-            animationSpec = tween(250),
-            label = "search_bar_scrim_color",
-        )
-        Column(
-            modifier =
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .onGloballyPositioned { searchBarHeightPx = it.size.height }
-                    .background(topBarScrimColor)
-                    .then(
-                        if (!isContentAtTop && enableHeaderBlur) {
-                            Modifier.hazeEffect(hazeState, style = HazeMaterials.ultraThin()) {
-                                blurEnabled = true
-                            }
-                        } else {
-                            Modifier
-                        },
-                    ).windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(vertical = 10.dp),
-        ) {
-        AnimatedVisibility(visible = selectionState.isActive) {
-            SongSelectionTopAppBar(
-                state = selectionState,
-                onSelectAll = {
-                    val visible =
-                        when (searchScreenState.searchType) {
-                            SearchType.SONGS -> searchScreenState.searchSongsResult.map { it.videoId }
-                            SearchType.VIDEOS -> searchScreenState.searchVideosResult.map { it.videoId }
-                            SearchType.ALL ->
-                                searchScreenState.searchAllResult.mapNotNull {
-                                    (it as? SongsResult)?.videoId ?: (it as? VideosResult)?.videoId
-                                }
-                            else -> emptyList()
-                        }
-                    selectionState.toggleSelectAll(visible)
-                },
-                onOpenActions = { showSelectionSheet = true },
-                containerColor = Color.Transparent,
-                windowInsets = WindowInsets(0),
-            )
-        }
-        // Pixel Pill Search Bar with Animated Placeholder
-        SearchBar(
-            inputField = {
-                SearchBarDefaults.InputField(
-                    query = searchText,
-                    onQueryChange = { newText ->
-                        searchText = newText
-                    },
-                    onSearch = { query ->
-                        val deepLink = query.toAppDeepLinkOrNull()
-                        if (deepLink != null) {
-                            focusManager.clearFocus()
-                            sharedViewModel.setIntent(GenericIntent(data = deepLink))
-                        } else if (query.isNotEmpty()) {
-                            isSearchSubmitted = true
-                            focusManager.clearFocus()
-                            searchViewModel.insertSearchHistory(query)
-                            runSearch(query, searchScreenState.searchType)
-                        }
-                    },
-                    expanded = false,
-                    onExpandedChange = {},
-                    enabled = true,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                            .onFocusChanged {
-                                isFocused = it.isFocused || it.hasFocus
-                            },
-                    placeholder = {
-                        AnimatedContent(
-                            targetState = currentPlaceholderIndex,
-                            transitionSpec = {
-                                PixelMotion.trackChangeTransition(forward = true)
-                            },
-                            label = "placeholder_animation",
-                        ) { index ->
-                            Text(
-                                text = placeholderTexts[index],
-                                style = PixelTypography.chipLabel(MaterialTheme.colorScheme.onSurfaceVariant).copy(
-                                    fontSize = 15.sp,
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = PulseIcons.Search,
-                            contentDescription = "Search",
-                            tint = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                    trailingIcon = {
-                        if (searchText.isNotEmpty()) {
-                            val clearInteraction = remember { MutableInteractionSource() }
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                onClick = {
-                                    searchText = ""
-                                    isSearchSubmitted = false
-                                },
-                                interactionSource = clearInteraction,
-                                modifier =
-                                    Modifier
-                                        .padding(end = 6.dp)
-                                        .size(32.dp)
-                                        .pixelTapScale(clearInteraction, pressedScale = 0.84f),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = PulseIcons.Close,
-                                        contentDescription = "Clear search",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
-                    },
-                )
-            },
-            expanded = false,
-            onExpandedChange = {},
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .border(
-                        width = 1.dp,
-                        color =
-                            if (isFocused) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
-                            },
-                        shape = CircleShape,
-                    ),
-            shape = CircleShape,
-            colors =
-                SearchBarDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ),
-            windowInsets = WindowInsets(0),
-            content = {},
-        )
-                AnimatedVisibility(visible = searchUIType == SearchUIType.SEARCH_RESULTS) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .horizontalScroll(chipRowState)
-                                .padding(top = 10.dp)
-                                .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SearchType.entries.forEach { id ->
-                            val isSelected = id == searchScreenState.searchType
-                            val icon =
-                                when (id) {
-                                    SearchType.ALL -> PulseIcons.Search
-                                    SearchType.SONGS -> PulseIcons.GraphicEq
-                                    SearchType.VIDEOS -> PulseIcons.PlayCircle
-                                    SearchType.ALBUMS -> PulseIcons.Album
-                                    SearchType.ARTISTS -> PulseIcons.Groups
-                                    SearchType.PLAYLISTS -> PulseIcons.LibraryMusic
-                                    SearchType.FEATURED_PLAYLISTS -> PulseIcons.TrendingUp
-                                    SearchType.PODCASTS -> PulseIcons.RssFeed
-                                }
-                            Chip(
-                                isAnimated = uiState is SearchScreenUIState.Loading,
-                                isSelected = isSelected,
-                                text = stringResource(id.toStringRes()),
-                                leadingIcon = icon,
-                            ) {
-                                if (id != searchScreenState.searchType) {
-                                    searchViewModel.setSearchType(id)
-                                    val query = searchText.trim()
-                                    if (query.isNotEmpty()) {
-                                        runSearch(query, id)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    }
+}
 }
 
 @Composable

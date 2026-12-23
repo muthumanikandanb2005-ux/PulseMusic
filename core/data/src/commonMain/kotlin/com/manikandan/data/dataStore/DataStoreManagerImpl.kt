@@ -28,6 +28,7 @@ import com.manikandan.domain.manager.DataStoreManager.Values.REPEAT_ONE
 import com.manikandan.domain.data.model.lyrics.RomanizationLanguage
 import com.manikandan.domain.manager.DataStoreManager.Values.BINI_LYRICS
 import com.manikandan.domain.manager.DataStoreManager.Values.LRCLIB
+import com.manikandan.domain.manager.DataStoreManager.Values.LYRICA
 import com.manikandan.domain.manager.DataStoreManager.Values.PULSEMUSIC
 import com.manikandan.domain.manager.DataStoreManager.Values.TRUE
 import com.manikandan.logger.Logger
@@ -605,7 +606,7 @@ internal class DataStoreManagerImpl(
 
     override val lyricsProvider =
         settingsDataStore.data.map { preferences ->
-            preferences[LYRICS_PROVIDER] ?: BINI_LYRICS
+            preferences[LYRICS_PROVIDER] ?: LYRICA
         }
 
     override suspend fun setLyricsProvider(provider: String) {

@@ -258,6 +258,41 @@ class PulseMusicLyrics {
             header(HttpHeaders.UserAgent, "PulseMusic/3.2.3")
         }
 
+    fun lyricaEndpointCandidates(customBaseUrl: String? = null): List<String> {
+        val custom = customBaseUrl?.trim()?.trimEnd('/')?.ifBlank { null }
+        return if (custom != null) {
+            listOf(custom)
+        } else {
+            // Vercel first (clean UTF-8 + full timed/translated payload), Netlify second as mirror.
+            listOf(
+                "https://pulsemusic-landing.vercel.app/api/lyrica",
+                "https://pulsemusic-75581-main.netlify.app/api/lyrica",
+            )
+        }
+    }
+
+    suspend fun searchLyricaFromEndpoint(
+        endpointUrl: String,
+        track: String,
+        artist: String,
+        timestamps: Boolean = true,
+        word: Boolean = true,
+        translate: Boolean = true,
+        romanize: Boolean = false,
+        language: String = "en",
+    ): HttpResponse =
+        httpClient.get(endpointUrl) {
+            header(HttpHeaders.Accept, "application/json")
+            header(HttpHeaders.UserAgent, "PulseMusic/4.2.13 (Lyrica Integration)")
+            parameter("song", track.trim())
+            parameter("artist", artist.trim())
+            if (timestamps) parameter("timestamps", "true")
+            if (word) parameter("word", "true")
+            if (translate) parameter("translate", "true")
+            if (romanize) parameter("romanize", "true")
+            parameter("language", normalizeLyricaLanguage(language))
+        }
+
     suspend fun searchLyricaLyrics(
         track: String,
         artist: String,
@@ -268,35 +303,21 @@ class PulseMusicLyrics {
         language: String = "en",
         customBaseUrl: String? = null,
     ): HttpResponse {
-        val custom = customBaseUrl?.trim()?.trimEnd('/')?.ifBlank { null }
-        val candidates =
-            if (custom != null) {
-                listOf(custom)
-            } else {
-                listOf(
-                    "https://pulsemusic-75581-main.netlify.app/api/lyrica",
-                    "https://pulsemusic-landing.vercel.app/api/lyrica",
-                )
-            }
-
-        suspend fun request(base: String): HttpResponse =
-            httpClient.get(base) {
-                header(HttpHeaders.Accept, "application/json")
-                header(HttpHeaders.UserAgent, "PulseMusic/4.2.13 (Lyrica Integration)")
-                parameter("song", track.trim())
-                parameter("artist", artist.trim())
-                if (timestamps) parameter("timestamps", "true")
-                if (word) parameter("word", "true")
-                if (translate) parameter("translate", "true")
-                if (romanize) parameter("romanize", "true")
-                parameter("language", language)
-            }
-
+        val candidates = lyricaEndpointCandidates(customBaseUrl)
         var lastResponse: HttpResponse? = null
         var lastError: Throwable? = null
         for (base in candidates) {
             try {
-                val res = request(base)
+                val res = searchLyricaFromEndpoint(
+                    endpointUrl = base,
+                    track = track,
+                    artist = artist,
+                    timestamps = timestamps,
+                    word = word,
+                    translate = translate,
+                    romanize = romanize,
+                    language = language,
+                )
                 if (res.status.value in 200..299) {
                     return res
                 }
@@ -307,6 +328,19 @@ class PulseMusicLyrics {
         }
         return lastResponse ?: throw (lastError ?: IllegalStateException("Lyrica request failed"))
     }
+
+    private fun normalizeLyricaLanguage(raw: String): String =
+        when (raw.trim().lowercase()) {
+            "", "english" -> "en"
+            "spanish" -> "es"
+            "french" -> "fr"
+            "german" -> "de"
+            "hindi" -> "hi"
+            "japanese" -> "ja"
+            "vietnamese" -> "vi"
+            "chinese" -> "zh"
+            else -> raw.trim().lowercase().take(2).ifBlank { "en" }
+        }
 
     suspend fun getSpotifyLyricsFromApi(
         endpoint: String,

@@ -1720,8 +1720,8 @@ fun SettingScreen(
                                 )
                                 PulseSettingDivider()
                                 PulseSettingRow(
-                                    title = "Animated cover art",
-                                    subtitle = "Plays looping artwork video when supported by releases",
+                                    title = "Animated cover art & video canvas",
+                                    subtitle = "Plays looping artwork and video canvas across all players without Spotify login",
                                     leadingIcon = PulseIcons.PlayCircle,
                                     switchState = (amAnimatedArtwork to { viewModel.setAMAnimatedArtwork(it) }),
                                 )
@@ -1734,8 +1734,8 @@ fun SettingScreen(
                                 )
                                 PulseSettingDivider()
                                 PulseSettingRow(
-                                    title = "Set up Spotify Canvas",
-                                    subtitle = if (spotifyCanvas) "Spotify video loop canvases active" else "Connect Spotify account for looping canvas videos",
+                                    title = "Set up Spotify Canvas (Optional)",
+                                    subtitle = if (spotifyCanvas) "Optional Spotify vertical canvas loop enabled (plays Apple & YouTube video canvas automatically without login)" else "Optional: connect Spotify for creator canvas loops",
                                     leadingIcon = PulseIcons.GraphicEq,
                                     showChevron = true,
                                     onClick = { navController.navigate(SpotifyLoginDestination) },
@@ -1821,18 +1821,18 @@ fun SettingScreen(
                                 PulseSettingRow(
                                     title = "Lyrics sources",
                                     subtitle = when (mainLyricsProvider) {
-                                        DataStoreManager.LYRICA -> "Lyrica (AI Synced)"
+                                        DataStoreManager.BINI_LYRICS -> "BiniLyrics (Rich Synced)"
                                         DataStoreManager.LRCLIB -> "LRCLIB"
                                         DataStoreManager.YOUTUBE -> "YouTube Captions"
                                         DataStoreManager.BETTER_LYRICS -> "Better Lyrics"
-                                        else -> "BiniLyrics (Rich Synced)"
+                                        else -> "Lyrica (Multi-Provider AI Synced)"
                                     },
                                     leadingIcon = PulseIcons.Help,
                                     showChevron = true,
                                     onClick = {
                                         val providers = listOf(
-                                            DataStoreManager.BINI_LYRICS to "BiniLyrics (High Priority Rich Synced)",
                                             DataStoreManager.LYRICA to "Lyrica (Multi-Provider AI Synced)",
+                                            DataStoreManager.BINI_LYRICS to "BiniLyrics (Rich Synced)",
                                             DataStoreManager.LRCLIB to "LRCLIB",
                                             DataStoreManager.YOUTUBE to "YouTube Captions",
                                             DataStoreManager.BETTER_LYRICS to "Better Lyrics",
@@ -1844,7 +1844,7 @@ fun SettingScreen(
                                                     listSelect = providers.map { (key, label) ->
                                                         val isSelected =
                                                             key == mainLyricsProvider ||
-                                                                (key == DataStoreManager.BINI_LYRICS &&
+                                                                (key == DataStoreManager.LYRICA &&
                                                                     providers.none { it.first == mainLyricsProvider })
                                                         isSelected to label
                                                     },
@@ -1853,7 +1853,7 @@ fun SettingScreen(
                                                     val selectedLabel = state.selectOne?.getSelected() ?: ""
                                                     val chosen =
                                                         providers.firstOrNull { it.second == selectedLabel }?.first
-                                                            ?: DataStoreManager.BINI_LYRICS
+                                                            ?: DataStoreManager.LYRICA
                                                     viewModel.setLyricsProvider(chosen)
                                                 },
                                                 dismiss = strCancel,
@@ -1864,20 +1864,54 @@ fun SettingScreen(
                                 PulseSettingDivider()
                                 PulseSettingRow(
                                     title = "Translation language",
-                                    subtitle = translationLanguage ?: "Follows the app language",
+                                    subtitle = when (translationLanguage?.trim()?.lowercase()) {
+                                        null, "", "en", "english" -> "English"
+                                        "es", "spanish" -> "Spanish"
+                                        "fr", "french" -> "French"
+                                        "de", "german" -> "German"
+                                        "hi", "hindi" -> "Hindi"
+                                        "ja", "japanese" -> "Japanese"
+                                        "vi", "vietnamese" -> "Vietnamese"
+                                        "zh", "chinese" -> "Chinese"
+                                        else -> translationLanguage
+                                    },
                                     leadingIcon = PulseIcons.Subtitles,
                                     showChevron = true,
                                     onClick = {
-                                        val langs = listOf("English", "Spanish", "French", "German", "Hindi", "Japanese", "Vietnamese", "Chinese")
+                                        val langs = listOf(
+                                            "en" to "English",
+                                            "es" to "Spanish",
+                                            "fr" to "French",
+                                            "de" to "German",
+                                            "hi" to "Hindi",
+                                            "ja" to "Japanese",
+                                            "vi" to "Vietnamese",
+                                            "zh" to "Chinese",
+                                        )
+                                        val curTranslationLang = translationLanguage
+                                        val normalizedCur =
+                                            when (curTranslationLang?.trim()?.lowercase()) {
+                                                null, "", "english" -> "en"
+                                                "spanish" -> "es"
+                                                "french" -> "fr"
+                                                "german" -> "de"
+                                                "hindi" -> "hi"
+                                                "japanese" -> "ja"
+                                                "vietnamese" -> "vi"
+                                                "chinese" -> "zh"
+                                                else -> curTranslationLang.trim().lowercase()
+                                            }
                                         viewModel.setAlertData(
                                             SettingAlertState(
                                                 title = "Lyrics Translation Language",
                                                 selectOne = SettingAlertState.SelectData(
-                                                    listSelect = langs.map { (it == translationLanguage) to it },
+                                                    listSelect = langs.map { (code, label) -> (code == normalizedCur) to label },
                                                 ),
                                                 confirm = strChange to { state ->
-                                                    state.selectOne?.getSelected()?.let {
-                                                        viewModel.setTranslationLanguage(it)
+                                                    val chosenLabel = state.selectOne?.getSelected()
+                                                    val chosenCode = langs.firstOrNull { it.second == chosenLabel }?.first
+                                                    if (chosenCode != null) {
+                                                        viewModel.setTranslationLanguage(chosenCode)
                                                     }
                                                 },
                                                 dismiss = strCancel,

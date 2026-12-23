@@ -31,6 +31,7 @@ import com.manikandan.spotify.Spotify
 import com.manikandan.domain.data.model.browse.album.Track
 import com.manikandan.domain.data.model.browse.playlist.Author
 import com.manikandan.domain.data.model.browse.playlist.PlaylistBrowse
+import com.manikandan.domain.data.model.home.IndianLanguagesCatalog
 import com.manikandan.domain.data.model.home.chart.ItemArtist
 import com.manikandan.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.manikandan.domain.data.model.searchResult.songs.Thumbnail
@@ -1441,6 +1442,55 @@ internal class PlaylistRepositoryImpl(
             }
         }.flowOn(Dispatchers.IO)
 
+    override fun getSpotifyIndianPlaylists(languageKey: String): Flow<List<PlaylistsResult>?> =
+        flow {
+            val selectedLang = IndianLanguagesCatalog.findByKey(languageKey)
+            val cacheSuffix = selectedLang?.code ?: IndianLanguagesCatalog.ALL_KEY.lowercase()
+            val cacheKey = "${CACHE_SP_INDIAN_PLAYLISTS_PREFIX}$cacheSuffix"
+            val cached = loadCachedPlaylists(cacheKey)
+            if (!cached.isNullOrEmpty()) {
+                emit(cached)
+            }
+            val spdc = dataStoreManager.spdc.first()
+            seedSpotifySessionFromDataStore(spdc)
+
+            val queryPairs =
+                if (selectedLang != null) {
+                    selectedLang.spotifyQueries.map { q -> selectedLang.displayName to q }
+                } else {
+                    IndianLanguagesCatalog.LANGUAGES.map { lang ->
+                        lang.displayName to lang.spotifyQueries.first()
+                    }
+                }
+            val perQueryLimit = if (selectedLang != null) 6 else 2
+
+            val res = spotify.fetchPlaylistsByQueriesWithSpdc(spdc, queryPairs, perQueryLimit = perQueryLimit)
+            if (res.isSuccess) {
+                val mapped =
+                    res.getOrNull().orEmpty().map { item ->
+                        val langLabel = item.owner?.displayName ?: item.description ?: "India"
+                        PlaylistsResult(
+                            author = if (langLabel.isNotBlank()) "Spotify · $langLabel" else "Spotify",
+                            browseId = "spotify:${item.id}",
+                            category = langLabel,
+                            itemCount = "${item.tracks?.total ?: 0}",
+                            resultType = "Playlist",
+                            thumbnails = bestSpotifyImagesToThumbnails(item.images),
+                            title = item.name,
+                        )
+                    }
+                if (mapped.isNotEmpty()) {
+                    saveCachedPlaylists(cacheKey, mapped)
+                    if (mapped != cached) emit(mapped)
+                } else if (cached.isNullOrEmpty()) {
+                    emit(emptyList())
+                }
+            } else {
+                Logger.w("Spotify", "getSpotifyIndianPlaylists($languageKey) failed: ${res.exceptionOrNull()?.message}")
+                if (cached.isNullOrEmpty()) emit(emptyList())
+            }
+        }.flowOn(Dispatchers.IO)
+
     override fun getSpotifyTrendingTracks(): Flow<List<com.manikandan.domain.data.model.spotify.SpotifyRecentTrack>?> =
         flow {
             val cached = loadCachedRecentTracks(CACHE_SP_TRENDING_TRACKS)
@@ -1657,6 +1707,7 @@ internal class PlaylistRepositoryImpl(
     companion object {
         private const val SPOTIFY_LIKED_THUMB_URL = "https://misc.scdn.co/liked-songs/liked-songs-640.png"
         private const val CACHE_SP_PLAYLISTS_PREFIX = "cache_sp_playlists_v1_"
+        private const val CACHE_SP_INDIAN_PLAYLISTS_PREFIX = "cache_sp_indian_playlists_v1_"
         private const val CACHE_SP_TRENDING_PLAYLISTS = "cache_sp_trending_playlists_v1"
         private const val CACHE_SP_TRENDING_TRACKS = "cache_sp_trending_tracks_v1"
         private const val CACHE_SP_TOP_ARTISTS = "cache_sp_top_artists_v1"

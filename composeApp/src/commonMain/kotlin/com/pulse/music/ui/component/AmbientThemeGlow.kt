@@ -147,6 +147,7 @@ fun MovingAmbientLightBackground(
     secondaryColor: Color = Color.Unspecified,
     modifier: Modifier = Modifier,
     alphaMultiplier: Float = 0.65f,
+    backgroundColor: Color = Color.Black,
 ) {
     val prim = if (primaryColor.isSpecified && primaryColor != Color.Transparent && primaryColor != Color.Black) {
         primaryColor
@@ -167,10 +168,11 @@ fun MovingAmbientLightBackground(
 
     // Fast static ambient gradient when reduced motion / high-performance mode is active or alpha is subtle.
     if (com.pulse.music.ui.theme.rememberReducedMotion() || alphaMultiplier < 0.45f) {
+        val tailColor = if (backgroundColor == Color.Transparent) Color.Transparent else backgroundColor
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(backgroundColor)
                 .drawBehind {
                     if (size.width <= 0f || size.height <= 0f) return@drawBehind
                     drawRect(
@@ -178,7 +180,7 @@ fun MovingAmbientLightBackground(
                             colors = listOf(
                                 animatedPrim.copy(alpha = 0.38f * alphaMultiplier),
                                 animatedSec.copy(alpha = 0.24f * alphaMultiplier),
-                                Color.Black,
+                                tailColor,
                             ),
                         ),
                     )
@@ -223,7 +225,7 @@ fun MovingAmbientLightBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(backgroundColor)
             .drawBehind {
                 if (size.width <= 0f || size.height <= 0f) return@drawBehind
 

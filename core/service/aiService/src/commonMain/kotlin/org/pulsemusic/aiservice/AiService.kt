@@ -102,56 +102,66 @@ class AiService(
 
         val inputJson = json.encodeToString(MapSerializer(String.serializer(), String.serializer()), indexToWords)
 
-        val request =
-            chatCompletionRequest {
-                this.model = this@AiService.model
-                responseFormat =
-                    if (aiHost == AIHost.GROQ || aiHost == AIHost.CUSTOM_OPENAI) {
-                        ChatResponseFormat.JsonObject
-                    } else {
-                        ChatResponseFormat.jsonSchema(aiResponseJsonSchema)
-                    }
-                messages {
-                    system {
-                        content =
-                            "You are a song lyrics translation assistant.\n" +
-                            "\n" +
-                            "TASK:\n" +
-                            "- You will receive a JSON object where keys are line indices and values are lyrics text.\n" +
-                            "- If target language is \"en\" (English), translate EVERY non-English line — including native scripts (Hindi, Tamil, Telugu, Korean, Japanese, Arabic, Spanish, etc.) AND romanized/transliterated non-English text (e.g. Tanglish, Hinglish, Romaji) — into natural, clear English.\n" +
-                            "- If the ENTIRE song is already idiomatic natural English (and target language is \"en\"), return an EMPTY \"translations\" object.\n" +
-                            "- For any other target language, if the input is already in that language return an EMPTY \"translations\" object.\n" +
-                            "- Otherwise, translate the lines cleanly, keeping ALL non-empty keys present, matching the exact key indices, without merging/splitting/removing lines, preserving song meaning, tone, and emotion.\n" +
-                            "\n" +
-                            "OUTPUT:\n" +
-                            "- A JSON object with the \"translations\" field mapping line index keys to translated strings."
-                    }
-                    user {
-                        content {
-                            text("Target language: $targetLanguage")
+        suspend fun executeTranslation(chosenModel: ModelId): Map<String, String> {
+            val request =
+                chatCompletionRequest {
+                    this.model = chosenModel
+                    responseFormat =
+                        if (aiHost == AIHost.GROQ || aiHost == AIHost.CUSTOM_OPENAI) {
+                            ChatResponseFormat.JsonObject
+                        } else {
+                            ChatResponseFormat.jsonSchema(aiResponseJsonSchema)
                         }
-                        content {
-                            text("Input lyrics: $inputJson")
+                    messages {
+                        system {
+                            content =
+                                "You are a song lyrics translation assistant.\n" +
+                                "\n" +
+                                "TASK:\n" +
+                                "- You will receive a JSON object where keys are line indices and values are lyrics text.\n" +
+                                "- If target language is \"en\" (English), translate EVERY non-English line — including native scripts (Hindi, Tamil, Telugu, Korean, Japanese, Arabic, Spanish, etc.) AND romanized/transliterated non-English text (e.g. Tanglish, Hinglish, Romaji) — into natural, clear English.\n" +
+                                "- If the ENTIRE song is already idiomatic natural English (and target language is \"en\"), return an EMPTY \"translations\" object.\n" +
+                                "- For any other target language, if the input is already in that language return an EMPTY \"translations\" object.\n" +
+                                "- Otherwise, translate the lines cleanly, keeping ALL non-empty keys present, matching the exact key indices, without merging/splitting/removing lines, preserving song meaning, tone, and emotion.\n" +
+                                "\n" +
+                                "OUTPUT:\n" +
+                                "- A JSON object with the \"translations\" field mapping line index keys to translated strings."
+                        }
+                        user {
+                            content {
+                                text("Target language: $targetLanguage")
+                            }
+                            content {
+                                text("Input lyrics: $inputJson")
+                            }
                         }
                     }
                 }
-            }
-        val completion: ChatCompletion = openAI.chatCompletion(request)
-        val jsonContent =
-            completion.choices
-                .firstOrNull()
-                ?.message
-                ?.content ?: throw IllegalStateException("No response from AI")
-        val jsonData =
-            Regex(
-                "```json\\s*([\\s\\S]*?)```",
-            ).find(jsonContent)
-                ?.groups
-                ?.firstOrNull()
-                ?.value ?: jsonContent
-        val cleanedJson = jsonData.replace("```json", "").replace("```", "")
-        val translationResponse = json.decodeFromString<TranslationResponse>(cleanedJson)
-        val translatedMap = translationResponse.translations
+            val completion: ChatCompletion = openAI.chatCompletion(request)
+            val jsonContent =
+                completion.choices
+                    .firstOrNull()
+                    ?.message
+                    ?.content ?: throw IllegalStateException("No response from AI")
+            val jsonData =
+                Regex("```json\\s*([\\s\\S]*?)```")
+                    .find(jsonContent)
+                    ?.groups
+                    ?.firstOrNull()
+                    ?.value ?: jsonContent
+            val cleanedJson = jsonData.replace("```json", "").replace("```", "").trim()
+            return json.decodeFromString<TranslationResponse>(cleanedJson).translations
+        }
+
+        val translatedMap =
+            runCatching { executeTranslation(this@AiService.model) }
+                .recoverCatching { primaryErr ->
+                    if (aiHost == AIHost.GROQ && customModelId.isNullOrEmpty()) {
+                        executeTranslation(ModelId("llama-3.3-70b-versatile"))
+                    } else {
+                        throw primaryErr
+                    }
+                }.getOrThrow()
         if (translatedMap.isEmpty()) {
             throw IllegalStateException(
                 "Input lyrics are already in the target language ($targetLanguage). Translation aborted.",

@@ -696,4 +696,9 @@ internal class HomeRepositoryImpl(
         flow {
             emit(JioSaavnService.getTrendingLaunchFeed(languageCode))
         }.flowOn(Dispatchers.IO)
+
+    override fun getJioSaavnIndianPlaylists(languageKey: String): Flow<List<PlaylistsResult>> =
+        flow {
+            emit(JioSaavnService.getIndianLanguagePlaylists(languageKey))
+        }.flowOn(Dispatchers.IO)
 }

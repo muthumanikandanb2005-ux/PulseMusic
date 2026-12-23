@@ -827,6 +827,8 @@ internal class CrossfadeExoPlayerAdapter(
                         if (isStalePause || player.playbackState == Player.STATE_IDLE || player.playerError != null) {
                             Logger.w(TAG, "Reloading track to recover fresh stream on resume (pause=${pauseDuration}ms, state=${player.playbackState}, error=${player.playerError?.errorCodeName})")
                             internalPlayWhenReady = true
+                            forwardingPlayer.suppressPlaybackEnded = false
+                            cachedIsLoading = false
                             if (localCurrentMediaItemIndex in playlist.indices) {
                                 val currentVideoId = playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId
                                 if (currentVideoId != null) {
@@ -842,6 +844,8 @@ internal class CrossfadeExoPlayerAdapter(
                                 return@launch
                             }
                         }
+                        forwardingPlayer.suppressPlaybackEnded = false
+                        cachedIsLoading = false
                         requestAudioFocusInternal(forceRequest = true)
                         if (internalState == InternalState.ENDED) {
                             Logger.d(TAG, "Play: replaying from the start after end of queue")
@@ -878,8 +882,20 @@ internal class CrossfadeExoPlayerAdapter(
 
                 InternalState.PREPARING -> {
                     internalPlayWhenReady = true
-                    currentPlayer?.playWhenReady = true
-                    Logger.d(TAG, "Play: During PREPARING - will auto-play when ready")
+                    forwardingPlayer.suppressPlaybackEnded = false
+                    if (currentLoadJob?.isActive != true) {
+                        Logger.w(TAG, "Play: PREPARING without active load job - reloading track")
+                        val pos = cachedPosition.coerceAtLeast(0L)
+                        if (localCurrentMediaItemIndex in playlist.indices) {
+                            loadAndPlayTrackInternal(localCurrentMediaItemIndex, pos, true)
+                        } else if (playlist.isNotEmpty()) {
+                            localCurrentMediaItemIndex = 0
+                            loadAndPlayTrackInternal(0, 0L, true)
+                        }
+                    } else {
+                        currentPlayer?.playWhenReady = true
+                        Logger.d(TAG, "Play: During PREPARING - will auto-play when ready")
+                    }
                 }
 
                 InternalState.PLAYING -> {
@@ -924,11 +940,20 @@ internal class CrossfadeExoPlayerAdapter(
                 InternalState.IDLE, InternalState.ERROR -> {
                     Logger.d(TAG, "Play: Called in $internalState - reloading current track")
                     internalPlayWhenReady = true
-                    if (localCurrentMediaItemIndex in playlist.indices) {
-                        loadAndPlayTrackInternal(localCurrentMediaItemIndex, cachedPosition.coerceAtLeast(0L), true)
-                    } else if (playlist.isNotEmpty()) {
-                        localCurrentMediaItemIndex = 0
-                        loadAndPlayTrackInternal(0, 0, true)
+                    forwardingPlayer.suppressPlaybackEnded = false
+                    cachedIsLoading = false
+                    val pauseDuration = if (lastPauseTimeMs > 0L) System.currentTimeMillis() - lastPauseTimeMs else Long.MAX_VALUE
+                    val idx = if (localCurrentMediaItemIndex in playlist.indices) localCurrentMediaItemIndex else if (playlist.isNotEmpty()) 0 else -1
+                    if (idx >= 0) {
+                        localCurrentMediaItemIndex = idx
+                        if (pauseDuration >= 120_000L || currentPlayer == null) {
+                            val currentVideoId = playlist.getOrNull(idx)?.mediaId
+                            if (currentVideoId != null) {
+                                streamRepository.invalidateFormat(currentVideoId)
+                                streamRepository.invalidateFormat("${com.manikandan.common.MERGING_DATA_TYPE.VIDEO}$currentVideoId")
+                            }
+                        }
+                        loadAndPlayTrackInternal(idx, cachedPosition.coerceAtLeast(0L), true)
                     }
                 }
             }
@@ -1777,7 +1802,9 @@ internal class CrossfadeExoPlayerAdapter(
     // ========== Listener Management ==========
 
     override fun addListener(listener: MediaPlayerListener) {
-        listeners.add(listener)
+        if (!listeners.contains(listener)) {
+            listeners.add(listener)
+        }
     }
 
     override fun removeListener(listener: MediaPlayerListener) {
@@ -1790,25 +1817,38 @@ internal class CrossfadeExoPlayerAdapter(
         internalPlayWhenReady = false
         currentPlayer?.playWhenReady = false
         currentPlayer?.pause()
-        // Cancel all ongoing jobs
+        // Cancel all ongoing transient playback jobs, keeping the Koin SERVICE_SCOPE alive
+        // so reopening the app in the same process never hits a permanently cancelled scope.
         currentLoadJob?.cancel()
+        currentLoadJob = null
         precacheJob?.cancel()
+        precacheJob = null
         positionUpdateJob?.cancel()
+        positionUpdateJob = null
         transientFocusPauseJob?.cancel()
+        transientFocusPauseJob = null
         duckRampJob?.cancel()
+        duckRampJob = null
         bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = null
         resumeRecoveryJob?.cancel()
+        resumeRecoveryJob = null
+        pauseFadeJob?.cancel()
+        pauseFadeJob = null
 
         // Cancel crossfade
         crossfadeJob?.cancel()
+        crossfadeJob = null
         secondaryPlayer?.release()
         secondaryPlayer = null
         secondaryPlayerFilter = null
         currentPlayerFilter = null
         isCrossfading = false
+        cachedIsLoading = false
+        forwardingPlayer.suppressPlaybackEnded = false
+        internalState = InternalState.IDLE
 
         abandonAudioFocusInternal()
-        coroutineScope.cancel()
         cleanupCurrentPlayerInternal()
         clearAllPrecacheInternal()
         listeners.clear()

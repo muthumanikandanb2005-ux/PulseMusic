@@ -235,12 +235,13 @@ private fun NowPlayingVibrantExpressiveLayout(
                     )
                 }
             }
-            // Multi-colour ambient glow overlay over video canvas
+            // Multi-colour ambient glow overlay over video canvas (transparent base so video remains visible)
             MovingAmbientLightBackground(
                 primaryColor = primaryAmbient,
                 secondaryColor = secondaryAmbient,
                 modifier = Modifier.fillMaxSize(),
                 alphaMultiplier = 0.35f,
+                backgroundColor = Color.Transparent,
             )
         } else {
             // Multi-color dynamic moving ambient light in the background according to album image

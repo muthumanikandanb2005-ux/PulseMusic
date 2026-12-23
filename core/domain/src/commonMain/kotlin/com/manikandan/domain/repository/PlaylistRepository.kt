@@ -96,6 +96,8 @@ interface PlaylistRepository {
 
     fun getSpotifyTrendingPlaylists(): Flow<List<PlaylistsResult>?>
 
+    fun getSpotifyIndianPlaylists(languageKey: String = "All"): Flow<List<PlaylistsResult>?> = kotlinx.coroutines.flow.emptyFlow()
+
     fun getSpotifyTrendingTracks(): Flow<List<com.manikandan.domain.data.model.spotify.SpotifyRecentTrack>?>
 
     fun getSpotifyRecentlyPlayed(): Flow<List<com.manikandan.domain.data.model.spotify.SpotifyRecentTrack>?>

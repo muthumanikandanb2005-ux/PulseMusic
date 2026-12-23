@@ -203,6 +203,7 @@ internal class SimpleMediaService :
                 )
         }
 
+        simpleMediaServiceHandler.ensureSessionActive()
         simpleMediaServiceHandler.onUpdateNotification = { list ->
             val commandButtonList = list.map { it.toCommandButton(this) }
             mediaSession?.setMediaButtonPreferences(
@@ -233,6 +234,7 @@ internal class SimpleMediaService :
         startId: Int,
     ): Int {
         Logger.w("Service", "Simple Media Service Received Action: ${intent?.action}")
+        simpleMediaServiceHandler.ensureSessionActive()
         super.onStartCommand(intent, flags, startId)
         return START_NOT_STICKY
     }

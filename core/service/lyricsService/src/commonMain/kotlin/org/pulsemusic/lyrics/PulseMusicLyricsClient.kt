@@ -353,66 +353,72 @@ class PulseMusicLyricsClient {
         customBaseUrl: String? = null,
     ): Result<org.pulsemusic.lyrics.domain.Lyrics?> =
         runCatching {
-            val response = lyricsService.searchLyricaLyrics(
-                track = q_track,
-                artist = q_artist,
-                timestamps = true,
-                word = true,
-                translate = !translateLanguage.isNullOrBlank(),
-                romanize = romanize,
-                language = translateLanguage ?: "en",
-                customBaseUrl = customBaseUrl,
-            )
-            if (response.status.value !in 200..299) {
-                return@runCatching null
-            }
-            val parsed = response.body<LyricaResponse>()
-            val data = parsed.data ?: return@runCatching null
-
-            // 1. Check raw lyrics first for rich sync / TTML
-            val raw = data.lyrics
-            if (!raw.isNullOrBlank()) {
-                if (raw.contains("<tt") || raw.contains("<p")) {
-                    return@runCatching org.pulsemusic.lyrics.parser.parseTtmlLyrics(raw)
-                }
-                if (raw.contains(Regex("""<\d{1,2}:\d{2}"""))) {
-                    return@runCatching org.pulsemusic.lyrics.parser.parseRichSyncLyrics(raw)
-                }
-            }
-
-            // 2. Process timed_lyrics
-            val timed = data.timed_lyrics
-            if (!timed.isNullOrEmpty()) {
-                val hasRichWords = timed.any { it.text?.contains(Regex("""<\d{1,2}:\d{2}""")) == true }
-                val lines = timed.mapNotNull { t ->
-                    val text = (t.text ?: "").trim()
-                    if (text.isNotBlank()) {
-                        org.pulsemusic.lyrics.domain.Lyrics.LyricsX.Line(
-                            startTimeMs = t.start_time.toString(),
-                            endTimeMs = t.end_time.toString(),
-                            words = text,
+            for (endpoint in lyricsService.lyricaEndpointCandidates(customBaseUrl)) {
+                val parsedLyrics =
+                    runCatching {
+                        val response = lyricsService.searchLyricaFromEndpoint(
+                            endpointUrl = endpoint,
+                            track = q_track,
+                            artist = q_artist,
+                            timestamps = true,
+                            word = true,
+                            translate = !translateLanguage.isNullOrBlank(),
+                            romanize = romanize,
+                            language = translateLanguage ?: "en",
                         )
-                    } else null
-                }
-                if (lines.isNotEmpty()) {
-                    return@runCatching org.pulsemusic.lyrics.domain.Lyrics(
-                        lyrics = org.pulsemusic.lyrics.domain.Lyrics.LyricsX(
-                            lines = lines,
-                            syncType = if (hasRichWords) "RICH_SYNCED" else "LINE_SYNCED",
-                        ),
-                    )
+                        if (response.status.value !in 200..299) return@runCatching null
+                        val parsed = response.body<LyricaResponse>()
+                        val data = parsed.data ?: return@runCatching null
+
+                        // 1. Check raw lyrics first for rich sync / TTML
+                        val raw = data.lyrics
+                        if (!raw.isNullOrBlank()) {
+                            if (raw.contains("<tt") || raw.contains("<p")) {
+                                return@runCatching org.pulsemusic.lyrics.parser.parseTtmlLyrics(raw)
+                            }
+                            if (raw.contains(Regex("""<\d{1,2}:\d{2}"""))) {
+                                return@runCatching org.pulsemusic.lyrics.parser.parseRichSyncLyrics(raw)
+                            }
+                        }
+
+                        // 2. Process timed_lyrics
+                        val timed = data.timed_lyrics
+                        if (!timed.isNullOrEmpty()) {
+                            val hasRichWords = timed.any { it.text?.contains(Regex("""<\d{1,2}:\d{2}""")) == true }
+                            val lines = timed.mapNotNull { t ->
+                                val text = (t.text ?: "").trim()
+                                if (text.isNotBlank()) {
+                                    org.pulsemusic.lyrics.domain.Lyrics.LyricsX.Line(
+                                        startTimeMs = t.start_time.toString(),
+                                        endTimeMs = t.end_time.toString(),
+                                        words = text,
+                                    )
+                                } else null
+                            }
+                            if (lines.isNotEmpty()) {
+                                return@runCatching org.pulsemusic.lyrics.domain.Lyrics(
+                                    lyrics = org.pulsemusic.lyrics.domain.Lyrics.LyricsX(
+                                        lines = lines,
+                                        syncType = if (hasRichWords) "RICH_SYNCED" else "LINE_SYNCED",
+                                    ),
+                                )
+                            }
+                        }
+
+                        // 3. Fallback to parsing raw LRC string
+                        if (!raw.isNullOrBlank()) {
+                            if (raw.contains(Regex("""\[\d+:\d+"""))) {
+                                return@runCatching parseSyncedLyrics(raw)
+                            } else {
+                                return@runCatching parseUnsyncedLyrics(raw)
+                            }
+                        }
+                        null
+                    }.getOrNull()
+                if (parsedLyrics != null && !parsedLyrics.lyrics?.lines.isNullOrEmpty()) {
+                    return@runCatching parsedLyrics
                 }
             }
-
-            // 3. Fallback to parsing raw LRC string
-            if (!raw.isNullOrBlank()) {
-                if (raw.contains(Regex("""\[\d+:\d+"""))) {
-                    return@runCatching parseSyncedLyrics(raw)
-                } else {
-                    return@runCatching parseUnsyncedLyrics(raw)
-                }
-            }
-
             null
         }
 
@@ -423,45 +429,54 @@ class PulseMusicLyricsClient {
         customBaseUrl: String? = null,
     ): Result<org.pulsemusic.lyrics.domain.Lyrics?> =
         runCatching {
-            val response = lyricsService.searchLyricaLyrics(
-                track = q_track,
-                artist = q_artist,
-                timestamps = true,
-                word = true,
-                translate = true,
-                language = targetLanguage,
-                customBaseUrl = customBaseUrl,
-            )
-            if (response.status.value !in 200..299) return@runCatching null
-            val parsed = response.body<LyricaResponse>()
-            val data = parsed.data ?: return@runCatching null
-            val timed = data.timed_lyrics
-            if (!timed.isNullOrEmpty()) {
-                val translatedLines = timed.mapNotNull { t ->
-                    val text = t.translated?.trim()?.ifBlank { null }
-                    if (text != null) {
-                        org.pulsemusic.lyrics.domain.Lyrics.LyricsX.Line(
-                            startTimeMs = t.start_time.toString(),
-                            endTimeMs = t.end_time.toString(),
-                            words = text,
+            for (endpoint in lyricsService.lyricaEndpointCandidates(customBaseUrl)) {
+                val parsedTranslation =
+                    runCatching {
+                        val response = lyricsService.searchLyricaFromEndpoint(
+                            endpointUrl = endpoint,
+                            track = q_track,
+                            artist = q_artist,
+                            timestamps = true,
+                            word = true,
+                            translate = true,
+                            language = targetLanguage,
                         )
-                    } else null
-                }
-                if (translatedLines.isNotEmpty()) {
-                    return@runCatching org.pulsemusic.lyrics.domain.Lyrics(
-                        lyrics = org.pulsemusic.lyrics.domain.Lyrics.LyricsX(
-                            lines = translatedLines,
-                            syncType = "LINE_SYNCED",
-                        ),
-                    )
-                }
-            }
-            val raw = data.translated_lyrics
-            if (!raw.isNullOrBlank()) {
-                if (raw.contains(Regex("""\[\d+:\d+"""))) {
-                    return@runCatching parseSyncedLyrics(raw)
-                } else {
-                    return@runCatching parseUnsyncedLyrics(raw)
+                        if (response.status.value !in 200..299) return@runCatching null
+                        val parsed = response.body<LyricaResponse>()
+                        val data = parsed.data ?: return@runCatching null
+                        val timed = data.timed_lyrics
+                        if (!timed.isNullOrEmpty()) {
+                            val translatedLines = timed.mapNotNull { t ->
+                                val text = t.translated?.trim()?.ifBlank { null }
+                                if (text != null) {
+                                    org.pulsemusic.lyrics.domain.Lyrics.LyricsX.Line(
+                                        startTimeMs = t.start_time.toString(),
+                                        endTimeMs = t.end_time.toString(),
+                                        words = text,
+                                    )
+                                } else null
+                            }
+                            if (translatedLines.isNotEmpty()) {
+                                return@runCatching org.pulsemusic.lyrics.domain.Lyrics(
+                                    lyrics = org.pulsemusic.lyrics.domain.Lyrics.LyricsX(
+                                        lines = translatedLines,
+                                        syncType = "LINE_SYNCED",
+                                    ),
+                                )
+                            }
+                        }
+                        val raw = data.translated_lyrics
+                        if (!raw.isNullOrBlank()) {
+                            if (raw.contains(Regex("""\[\d+:\d+"""))) {
+                                return@runCatching parseSyncedLyrics(raw)
+                            } else {
+                                return@runCatching parseUnsyncedLyrics(raw)
+                            }
+                        }
+                        null
+                    }.getOrNull()
+                if (parsedTranslation != null && !parsedTranslation.lyrics?.lines.isNullOrEmpty()) {
+                    return@runCatching parsedTranslation
                 }
             }
             null

@@ -199,6 +199,7 @@ import com.pulse.music.ui.navigation.destination.library.LibraryDynamicPlaylistD
 import com.pulse.music.ui.navigation.destination.list.ArtistDestination
 import com.pulse.music.ui.navigation.destination.list.PlaylistDestination
 import com.pulse.music.ui.navigation.destination.list.LocalPlaylistDestination
+import com.manikandan.domain.data.model.home.IndianLanguagesCatalog
 import com.manikandan.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.manikandan.domain.data.model.spotify.SpotifyRecentTrack
 import com.pulse.music.ui.screen.library.LibraryDynamicPlaylistType
@@ -290,8 +291,14 @@ fun HomeScreen(
     val activeVibePrompt by viewModel.activeVibePrompt.collectAsStateWithLifecycle()
     val loadingVibeMix by viewModel.loadingVibeMix.collectAsStateWithLifecycle()
     val primaryMusicSource by viewModel.primaryMusicSource.collectAsStateWithLifecycle()
+    val spotifyIndianPlaylists by viewModel.spotifyIndianPlaylists.collectAsStateWithLifecycle()
+    val selectedSpotifyIndianLanguage by viewModel.selectedSpotifyIndianLanguage.collectAsStateWithLifecycle()
+    val loadingSpotifyIndianPlaylists by viewModel.loadingSpotifyIndianPlaylists.collectAsStateWithLifecycle()
     val jioSaavnTrendingTracks by viewModel.jioSaavnTrendingTracks.collectAsStateWithLifecycle()
     val jioSaavnPlaylists by viewModel.jioSaavnPlaylists.collectAsStateWithLifecycle()
+    val jioSaavnIndianPlaylists by viewModel.jioSaavnIndianPlaylists.collectAsStateWithLifecycle()
+    val selectedJioSaavnIndianLanguage by viewModel.selectedJioSaavnIndianLanguage.collectAsStateWithLifecycle()
+    val loadingJioSaavnIndianPlaylists by viewModel.loadingJioSaavnIndianPlaylists.collectAsStateWithLifecycle()
     var selectedFeedFilter by rememberSaveable { mutableStateOf(HomeFeedFilter.ALL) }
 
     val openAppTime by sharedViewModel.openAppTime.collectAsStateWithLifecycle()
@@ -557,10 +564,13 @@ fun HomeScreen(
                             spotifyPlaylists.isNotEmpty() ||
                             spotifyTrending.isNotEmpty()
                         )) ||
+                        spotifyTrending.isNotEmpty() ||
+                        spotifyIndianPlaylists.isNotEmpty() ||
                         liveTopArtists.isNotEmpty() ||
                         aiRecommendedTracks.isNotEmpty() ||
                         jioSaavnTrendingTracks.isNotEmpty() ||
-                        jioSaavnPlaylists.isNotEmpty()
+                        jioSaavnPlaylists.isNotEmpty() ||
+                        jioSaavnIndianPlaylists.isNotEmpty()
                     if (homeData.isEmpty() && !hasSpotifyHome) {
                         OfflineErrorState(
                             onRetry = onRefresh,
@@ -694,8 +704,8 @@ fun HomeScreen(
                                     Spacer(Modifier.height(12.dp))
                                     BoardFeedFilterStrip(
                                         selected = selectedFeedFilter,
-                                        hasSpotify = isSpotifyLoggedIn,
-                                        hasJioSaavn = jioSaavnTrendingTracks.isNotEmpty() || jioSaavnPlaylists.isNotEmpty(),
+                                        hasSpotify = isSpotifyLoggedIn || spotifyTrending.isNotEmpty() || spotifyIndianPlaylists.isNotEmpty() || spotifyTrendingTracks.isNotEmpty(),
+                                        hasJioSaavn = jioSaavnTrendingTracks.isNotEmpty() || jioSaavnPlaylists.isNotEmpty() || jioSaavnIndianPlaylists.isNotEmpty(),
                                         onSelect = { selectedFeedFilter = it },
                                     )
                                 }
@@ -750,10 +760,11 @@ fun HomeScreen(
                             }
                         }
 
-                        if (isSpotifyLoggedIn &&
-                            (selectedFeedFilter == HomeFeedFilter.ALL || selectedFeedFilter == HomeFeedFilter.SPOTIFY)
-                        ) {
-                            if (spotifyRecentlyPlayed.isNotEmpty()) {
+                        val showSpotifySection =
+                            (selectedFeedFilter == HomeFeedFilter.ALL || selectedFeedFilter == HomeFeedFilter.SPOTIFY) &&
+                                (isSpotifyLoggedIn || spotifyTrendingTracks.isNotEmpty() || spotifyTrending.isNotEmpty() || spotifyIndianPlaylists.isNotEmpty())
+                        if (showSpotifySection) {
+                            if (isSpotifyLoggedIn && spotifyRecentlyPlayed.isNotEmpty()) {
                                 item(key = "sp_recent_shelf", contentType = "spotify_tracks") {
                                     Box(modifier = Modifier.padding(horizontal = 15.dp)) {
                                         SpotifyRecentlyPlayedSection(
@@ -773,7 +784,7 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                            if (spotifyPlaylists.isNotEmpty()) {
+                            if (isSpotifyLoggedIn && spotifyPlaylists.isNotEmpty()) {
                                 item(key = "sp_playlists_shelf", contentType = "spotify_playlists") {
                                     Box(modifier = Modifier.padding(horizontal = 15.dp)) {
                                         SpotifyPlaylistsSection(
@@ -807,6 +818,26 @@ fun HomeScreen(
                                     }
                                 }
                             }
+                            if (spotifyIndianPlaylists.isNotEmpty() || loadingSpotifyIndianPlaylists) {
+                                item(key = "sp_indian_lang_shelf", contentType = "spotify_playlists") {
+                                    Box(modifier = Modifier.padding(horizontal = 15.dp)) {
+                                        SpotifyIndianPlaylistsSection(
+                                            playlists = spotifyIndianPlaylists,
+                                            selectedLanguage = selectedSpotifyIndianLanguage,
+                                            isLoadingLanguage = loadingSpotifyIndianPlaylists,
+                                            onSelectLanguage = { viewModel.selectSpotifyIndianLanguage(it) },
+                                            onPlaylistClick = { pl ->
+                                                navController.navigate(
+                                                    PlaylistDestination(
+                                                        playlistId = pl.browseId,
+                                                        isYourYouTubePlaylist = false,
+                                                    ),
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         if (selectedFeedFilter == HomeFeedFilter.ALL || selectedFeedFilter == HomeFeedFilter.JIOSAAVN) {
@@ -825,6 +856,26 @@ fun HomeScreen(
                                     Box(modifier = Modifier.padding(horizontal = 15.dp)) {
                                         JioSaavnPlaylistsSection(
                                             playlists = jioSaavnPlaylists,
+                                            onPlaylistClick = { pl ->
+                                                navController.navigate(
+                                                    PlaylistDestination(
+                                                        playlistId = pl.browseId,
+                                                        isYourYouTubePlaylist = false,
+                                                    ),
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            if (jioSaavnIndianPlaylists.isNotEmpty() || loadingJioSaavnIndianPlaylists) {
+                                item(key = "jio_indian_lang_shelf", contentType = "jiosaavn_playlists") {
+                                    Box(modifier = Modifier.padding(horizontal = 15.dp)) {
+                                        JioSaavnIndianPlaylistsSection(
+                                            playlists = jioSaavnIndianPlaylists,
+                                            selectedLanguage = selectedJioSaavnIndianLanguage,
+                                            isLoadingLanguage = loadingJioSaavnIndianPlaylists,
+                                            onSelectLanguage = { viewModel.selectJioSaavnIndianLanguage(it) },
                                             onPlaylistClick = { pl ->
                                                 navController.navigate(
                                                     PlaylistDestination(
@@ -2561,6 +2612,10 @@ private fun PixelSpotifyPlaylistShelf(
     keyPrefix: String,
     useAuthorFallback: Boolean,
     onPlaylistClick: (PlaylistsResult) -> Unit,
+    languageOptions: List<String> = emptyList(),
+    selectedLanguage: String = IndianLanguagesCatalog.ALL_KEY,
+    onSelectLanguage: ((String) -> Unit)? = null,
+    isLoadingLanguage: Boolean = false,
 ) {
     PixelExpressiveSurfaceCard(
         cornerRadius = 28.dp,
@@ -2573,77 +2628,160 @@ private fun PixelSpotifyPlaylistShelf(
             accentColor = spotifyAccentColor(),
             modifier = Modifier.padding(horizontal = 4.dp),
         )
-        Spacer(modifier = Modifier.height(12.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp),
-        ) {
-            itemsIndexed(playlists, key = { idx, it -> "${keyPrefix}_${idx}_${it.browseId}" }) { _, pl ->
-                val thumbUrl =
-                    upgradeArtworkUrl(
-                        pl.thumbnails?.maxByOrNull { it.width.toLong() * it.height.toLong() }?.url
-                            ?: pl.thumbnails?.firstOrNull()?.url,
-                    )
-                Column(
-                    modifier =
-                        Modifier
-                            .width(142.dp)
-                            .animateItem()
-                            .clip(RoundedCornerShape(18.dp))
-                            .pixelClickable(pressedScale = 0.94f, hoveredScale = 1.03f) { onPlaylistClick(pl) },
-                ) {
-                    Box(
+        if (languageOptions.isNotEmpty() && onSelectLanguage != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+            ) {
+                items(languageOptions, key = { "${keyPrefix}_lang_$it" }) { lang ->
+                    val isSelected = lang == selectedLanguage
+                    Surface(
+                        shape = CircleShape,
+                        color =
+                            if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                            },
+                        contentColor =
+                            if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        border =
+                            BorderStroke(
+                                1.dp,
+                                if (isSelected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+                                },
+                            ),
                         modifier =
                             Modifier
-                                .size(142.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                                    RoundedCornerShape(20.dp),
-                                ).background(MaterialTheme.colorScheme.surfaceVariant),
+                                .clip(CircleShape)
+                                .pixelClickable(pressedScale = 0.94f, hoveredScale = 1.03f) {
+                                    onSelectLanguage(lang)
+                                },
                     ) {
-                        AsyncImage(
-                            model =
-                                ImageRequest
-                                    .Builder(LocalPlatformContext.current)
-                                    .data(thumbUrl)
-                                    .size(360, 360)
-                                    .crossfade(false)
-                                    .build(),
-                            contentDescription = pl.title,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
-                            placeholder = rememberHolderPainter(),
-                            error = rememberHolderPainter(),
+                        Text(
+                            text = if (lang == IndianLanguagesCatalog.ALL_KEY) "All India" else lang,
+                            style =
+                                typo().labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = pl.title,
-                        style = PixelTypography.cardTitle(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val count = pl.itemCount
-                    val secondaryText =
-                        when {
-                            !count.isNullOrEmpty() && count != "0" -> "$count tracks"
-                            useAuthorFallback -> pl.author
-                            else -> "Spotify Playlist"
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        if (isLoadingLanguage && playlists.isEmpty()) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(180.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                ExpressiveLoadingSpinner(modifier = Modifier.size(32.dp))
+            }
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+            ) {
+                itemsIndexed(playlists, key = { idx, it -> "${keyPrefix}_${idx}_${it.browseId}" }) { _, pl ->
+                    val thumbUrl =
+                        upgradeArtworkUrl(
+                            pl.thumbnails?.maxByOrNull { it.width.toLong() * it.height.toLong() }?.url
+                                ?: pl.thumbnails?.firstOrNull()?.url,
+                        )
+                    Column(
+                        modifier =
+                            Modifier
+                                .width(142.dp)
+                                .animateItem()
+                                .clip(RoundedCornerShape(18.dp))
+                                .pixelClickable(pressedScale = 0.94f, hoveredScale = 1.03f) { onPlaylistClick(pl) },
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(142.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                                        RoundedCornerShape(20.dp),
+                                    ).background(MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            AsyncImage(
+                                model =
+                                    ImageRequest
+                                        .Builder(LocalPlatformContext.current)
+                                        .data(thumbUrl)
+                                        .size(360, 360)
+                                        .crossfade(false)
+                                        .build(),
+                                contentDescription = pl.title,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                                placeholder = rememberHolderPainter(),
+                                error = rememberHolderPainter(),
+                            )
                         }
-                    Text(
-                        text = secondaryText,
-                        style = PixelTypography.cardSubtitle(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = pl.title,
+                            style = PixelTypography.cardTitle(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val count = pl.itemCount
+                        val secondaryText =
+                            when {
+                                !count.isNullOrEmpty() && count != "0" -> "$count tracks"
+                                useAuthorFallback -> pl.author
+                                else -> "Spotify Playlist"
+                            }
+                        Text(
+                            text = secondaryText,
+                            style = PixelTypography.cardSubtitle(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+@Composable
+fun SpotifyIndianPlaylistsSection(
+    playlists: List<PlaylistsResult>,
+    selectedLanguage: String,
+    isLoadingLanguage: Boolean,
+    onSelectLanguage: (String) -> Unit,
+    onPlaylistClick: (PlaylistsResult) -> Unit,
+) = PixelSpotifyPlaylistShelf(
+    eyebrow = "SPOTIFY INDIA · ALL LANGUAGES",
+    title = "Spotify • All Indian Languages",
+    subtitle = "Hindi, Tamil, Telugu, Punjabi, Malayalam, Kannada, Marathi, Bengali & regional hits",
+    playlists = playlists,
+    keyPrefix = "sp_ind_pl",
+    useAuthorFallback = true,
+    onPlaylistClick = onPlaylistClick,
+    languageOptions = IndianLanguagesCatalog.filterLabels(),
+    selectedLanguage = selectedLanguage,
+    onSelectLanguage = onSelectLanguage,
+    isLoadingLanguage = isLoadingLanguage,
+)
 
 @Composable
 fun SpotifyRecentlyPlayedSection(
@@ -3001,4 +3139,25 @@ fun JioSaavnPlaylistsSection(
     keyPrefix = "jio_pl",
     useAuthorFallback = true,
     onPlaylistClick = onPlaylistClick,
+)
+
+@Composable
+fun JioSaavnIndianPlaylistsSection(
+    playlists: List<PlaylistsResult>,
+    selectedLanguage: String,
+    isLoadingLanguage: Boolean,
+    onSelectLanguage: (String) -> Unit,
+    onPlaylistClick: (PlaylistsResult) -> Unit,
+) = PixelSpotifyPlaylistShelf(
+    eyebrow = "JIOSAAVN REGIONAL · 320KBPS",
+    title = "JioSaavn • All Indian Languages",
+    subtitle = "Hindi, Tamil, Telugu, Punjabi, Malayalam, Kannada, Marathi, Bengali, Gujarati, Bhojpuri & more",
+    playlists = playlists,
+    keyPrefix = "jio_ind_pl",
+    useAuthorFallback = true,
+    onPlaylistClick = onPlaylistClick,
+    languageOptions = IndianLanguagesCatalog.filterLabels(),
+    selectedLanguage = selectedLanguage,
+    onSelectLanguage = onSelectLanguage,
+    isLoadingLanguage = isLoadingLanguage,
 )

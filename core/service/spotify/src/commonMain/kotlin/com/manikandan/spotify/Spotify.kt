@@ -912,11 +912,15 @@ class Spotify {
         // Run searchDesktop viral/chart queries and editorial chart metadata concurrently
         val chartIds = listOf(
             "37i9dQZEVXbLZ52XmnySJg", // Top 50 - India
+            "37i9dQZF1DX0XUfTFmNBRM", // Hot Hits Hindi
+            "37i9dQZF1DX1i3bwztH5iU", // Hot Hits Tamil
+            "37i9dQZF1DX44t7uC33F1s", // Hot Hits Telugu
+            "37i9dQZF1DX5cZuAHLNjGz", // Hot Hits Punjabi
+            "37i9dQZF1DXdFesNN9TzXT", // Hot Hits Malayalam
             "37i9dQZEVXbMDoHDwVN2tF", // Top 50 - Global
             "37i9dQZEVXbNG2KDcFcKOF", // Top Songs - Global
             "37i9dQZEVXbLiRSasKsNU9", // Viral 50 - Global
             "37i9dQZF1DXcBWIGoYBM5M", // Today's Top Hits
-            "37i9dQZF1DX0XUfTFmNBRM", // Hot Hits Hindi
         )
 
         val (searchResults, chartResults) = coroutineScope {
@@ -1000,6 +1004,75 @@ class Spotify {
         }
 
         collected.values.take(limit)
+    }
+
+    /**
+     * Searches Spotify playlists across one or many curated (tag, query) pairs using Pathfinder
+     * (`allowAnonymous = true`) with REST search fallback when permitted.
+     */
+    suspend fun fetchPlaylistsByQueriesWithSpdc(
+        spdc: String,
+        queries: List<Pair<String, String>>,
+        perQueryLimit: Int = 4,
+    ): Result<List<SpotifyPlaylistItem>> = runCatching {
+        val cleanSpdc = spdc.removePrefix("sp_dc=").trim()
+        val collected = LinkedHashMap<String, SpotifyPlaylistItem>()
+
+        for (batch in queries.chunked(5)) {
+            val batchResults = coroutineScope {
+                batch.map { (tag, query) ->
+                    async {
+                        val data = executePathfinder(
+                            spdc = cleanSpdc,
+                            operationName = "searchDesktop",
+                            variables = searchDesktopVariables(query = query, limit = perQueryLimit),
+                            allowAnonymous = true,
+                        )
+                        val searchRoot = data?.obj("searchV2") ?: data?.obj("search")
+                        val pfItems = searchRoot?.obj("playlists")?.arr("items").orEmpty().mapNotNull { el ->
+                            val pData = (el as? JsonObject)?.obj("data") ?: return@mapNotNull null
+                            val uri = pData.str("uri") ?: return@mapNotNull null
+                            if (!uri.startsWith("spotify:playlist:")) return@mapNotNull null
+                            val plId = uri.removePrefix("spotify:playlist:")
+                            val name = pData.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                            parsePathfinderPlaylistSummary(plId, name, pData).let { summary ->
+                                summary.copy(
+                                    description = summary.description?.takeIf { it.isNotBlank() } ?: tag,
+                                    owner = summary.owner?.takeIf { !it.displayName.isNullOrBlank() }
+                                        ?: SpotifyOwner(displayName = tag),
+                                )
+                            }
+                        }
+                        if (pfItems.isNotEmpty()) {
+                            return@async pfItems.take(perQueryLimit)
+                        }
+                        val token = getValidAccessToken(cleanSpdc)
+                        if (!token.isNullOrBlank()) {
+                            runCatching {
+                                spotifyClient.searchSpotifyPlaylists(token, query, perQueryLimit)
+                                    .body<SpotifyFeaturedPlaylistsResponse>()
+                                    .playlists.items
+                                    .filterNotNull()
+                                    .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+                                    .map { item ->
+                                        item.copy(
+                                            description = item.description?.takeIf { it.isNotBlank() } ?: tag,
+                                            owner = item.owner?.takeIf { !it.displayName.isNullOrBlank() }
+                                                ?: SpotifyOwner(displayName = tag),
+                                        )
+                                    }
+                            }.getOrDefault(emptyList())
+                        } else {
+                            emptyList()
+                        }
+                    }
+                }.awaitAll()
+            }
+            batchResults.flatten().forEach { pl ->
+                collected.putIfAbsentCompat(pl.id, pl)
+            }
+        }
+        collected.values.toList()
     }
 
     // ========== Trending Songs (SpotAPI Pathfinder Charts & Search + REST fallback) ==========

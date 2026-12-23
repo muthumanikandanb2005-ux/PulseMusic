@@ -83,6 +83,15 @@ class HomeViewModel(
     private val _jioSaavnPlaylists: MutableStateFlow<List<PlaylistsResult>> = MutableStateFlow(emptyList())
     val jioSaavnPlaylists: StateFlow<List<PlaylistsResult>> = _jioSaavnPlaylists.asStateFlow()
 
+    private val _jioSaavnIndianPlaylists: MutableStateFlow<List<PlaylistsResult>> = MutableStateFlow(emptyList())
+    val jioSaavnIndianPlaylists: StateFlow<List<PlaylistsResult>> = _jioSaavnIndianPlaylists.asStateFlow()
+
+    private val _selectedJioSaavnIndianLanguage: MutableStateFlow<String> = MutableStateFlow("All")
+    val selectedJioSaavnIndianLanguage: StateFlow<String> = _selectedJioSaavnIndianLanguage.asStateFlow()
+
+    private val _loadingJioSaavnIndianPlaylists: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val loadingJioSaavnIndianPlaylists: StateFlow<Boolean> = _loadingJioSaavnIndianPlaylists.asStateFlow()
+
     private val _jioSaavnArtists: MutableStateFlow<List<ItemArtist>> = MutableStateFlow(emptyList())
 
     private val _spotifyRecentlyPlayed: MutableStateFlow<List<SpotifyRecentTrack>> = MutableStateFlow(emptyList())
@@ -93,6 +102,15 @@ class HomeViewModel(
 
     private val _spotifyTrending: MutableStateFlow<List<PlaylistsResult>> = MutableStateFlow(emptyList())
     val spotifyTrending: StateFlow<List<PlaylistsResult>> = _spotifyTrending.asStateFlow()
+
+    private val _spotifyIndianPlaylists: MutableStateFlow<List<PlaylistsResult>> = MutableStateFlow(emptyList())
+    val spotifyIndianPlaylists: StateFlow<List<PlaylistsResult>> = _spotifyIndianPlaylists.asStateFlow()
+
+    private val _selectedSpotifyIndianLanguage: MutableStateFlow<String> = MutableStateFlow("All")
+    val selectedSpotifyIndianLanguage: StateFlow<String> = _selectedSpotifyIndianLanguage.asStateFlow()
+
+    private val _loadingSpotifyIndianPlaylists: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val loadingSpotifyIndianPlaylists: StateFlow<Boolean> = _loadingSpotifyIndianPlaylists.asStateFlow()
 
     private val _spotifyTrendingTracks: MutableStateFlow<List<SpotifyRecentTrack>> = MutableStateFlow(emptyList())
     val spotifyTrendingTracks: StateFlow<List<SpotifyRecentTrack>> = _spotifyTrendingTracks.asStateFlow()
@@ -126,8 +144,10 @@ class HomeViewModel(
 
     private var homeJob: Job? = null
     private var spotifyLoadJob: Job? = null
+    private var spotifyIndianJob: Job? = null
     private var topArtistsJob: Job? = null
     private var jioSaavnLoadJob: Job? = null
+    private var jioSaavnIndianJob: Job? = null
     private var aiRecommendJob: Job? = null
 
     val showSnackBarErrorState = MutableSharedFlow<String>()
@@ -232,11 +252,9 @@ class HomeViewModel(
                 if (spdc.isNotBlank()) {
                     loadSpotifyHomeData(forceRefresh = true)
                 } else {
-                    spotifyLoadJob?.cancel()
                     _spotifyRecentlyPlayed.value = emptyList()
                     _spotifyPlaylists.value = emptyList()
-                    _spotifyTrending.value = emptyList()
-                    _spotifyTrendingTracks.value = emptyList()
+                    loadSpotifyHomeData(forceRefresh = false)
                 }
             }
         }
@@ -378,16 +396,43 @@ class HomeViewModel(
 
     fun loadJioSaavnTrending(forceRefresh: Boolean = false) {
         if (!forceRefresh && jioSaavnLoadJob?.isActive == true) return
-        if (!forceRefresh && _jioSaavnTrendingTracks.value.isNotEmpty()) return
+        if (!forceRefresh && _jioSaavnTrendingTracks.value.isNotEmpty() && _jioSaavnIndianPlaylists.value.isNotEmpty()) return
         jioSaavnLoadJob?.cancel()
         jioSaavnLoadJob =
             viewModelScope.launch {
                 val lang = runCatching { dataStoreManager.musicLanguage.first() }.getOrDefault("auto")
-                homeRepository.getJioSaavnTrendingFeed(lang).collect { (tracks, playlists, artists) ->
-                    if (tracks.isNotEmpty()) _jioSaavnTrendingTracks.value = tracks
-                    if (playlists.isNotEmpty()) _jioSaavnPlaylists.value = playlists
-                    if (artists.isNotEmpty()) _jioSaavnArtists.value = artists
+                launch {
+                    homeRepository.getJioSaavnTrendingFeed(lang).collect { (tracks, playlists, artists) ->
+                        if (tracks.isNotEmpty()) _jioSaavnTrendingTracks.value = tracks
+                        if (playlists.isNotEmpty()) _jioSaavnPlaylists.value = playlists
+                        if (artists.isNotEmpty()) _jioSaavnArtists.value = artists
+                    }
                 }
+                launch {
+                    loadJioSaavnIndianPlaylists(_selectedJioSaavnIndianLanguage.value)
+                }
+            }
+    }
+
+    fun selectJioSaavnIndianLanguage(language: String) {
+        if (_selectedJioSaavnIndianLanguage.value == language && _jioSaavnIndianPlaylists.value.isNotEmpty()) return
+        _selectedJioSaavnIndianLanguage.value = language
+        loadJioSaavnIndianPlaylists(language)
+    }
+
+    private fun loadJioSaavnIndianPlaylists(language: String) {
+        jioSaavnIndianJob?.cancel()
+        jioSaavnIndianJob =
+            viewModelScope.launch {
+                _loadingJioSaavnIndianPlaylists.value = true
+                runCatching {
+                    homeRepository.getJioSaavnIndianPlaylists(language).collect { list ->
+                        if (list.isNotEmpty() || _jioSaavnIndianPlaylists.value.isEmpty()) {
+                            _jioSaavnIndianPlaylists.value = list
+                        }
+                    }
+                }
+                _loadingJioSaavnIndianPlaylists.value = false
             }
     }
 
@@ -543,27 +588,26 @@ class HomeViewModel(
             if (spdc.isBlank()) {
                 _spotifyRecentlyPlayed.value = emptyList()
                 _spotifyPlaylists.value = emptyList()
-                _spotifyTrending.value = emptyList()
-                _spotifyTrendingTracks.value = emptyList()
-                return@launch
-            }
-            // Fetch all Spotify shelves concurrently; cached DataStore items emit first (~5ms) and reveal Home immediately
-            launch {
-                playlistRepository.getSpotifyPlaylists().collect { list ->
-                    if (list != null) {
-                        _spotifyPlaylists.value = list
-                        if (list.isNotEmpty()) loading.value = false
+            } else {
+                // Personal user shelves require authentication
+                launch {
+                    playlistRepository.getSpotifyPlaylists().collect { list ->
+                        if (list != null) {
+                            _spotifyPlaylists.value = list
+                            if (list.isNotEmpty()) loading.value = false
+                        }
+                    }
+                }
+                launch {
+                    playlistRepository.getSpotifyRecentlyPlayed().collect { list ->
+                        if (list != null) {
+                            _spotifyRecentlyPlayed.value = list
+                            if (list.isNotEmpty()) loading.value = false
+                        }
                     }
                 }
             }
-            launch {
-                playlistRepository.getSpotifyRecentlyPlayed().collect { list ->
-                    if (list != null) {
-                        _spotifyRecentlyPlayed.value = list
-                        if (list.isNotEmpty()) loading.value = false
-                    }
-                }
-            }
+            // Public editorial charts & all-Indian-language playlists work both logged-in and anonymously
             launch {
                 playlistRepository.getSpotifyTrendingPlaylists().collect { list ->
                     if (list != null) {
@@ -580,7 +624,32 @@ class HomeViewModel(
                     }
                 }
             }
+            launch {
+                loadSpotifyIndianPlaylists(_selectedSpotifyIndianLanguage.value)
+            }
         }
+    }
+
+    fun selectSpotifyIndianLanguage(language: String) {
+        if (_selectedSpotifyIndianLanguage.value == language && _spotifyIndianPlaylists.value.isNotEmpty()) return
+        _selectedSpotifyIndianLanguage.value = language
+        loadSpotifyIndianPlaylists(language)
+    }
+
+    private fun loadSpotifyIndianPlaylists(language: String) {
+        spotifyIndianJob?.cancel()
+        spotifyIndianJob =
+            viewModelScope.launch {
+                _loadingSpotifyIndianPlaylists.value = true
+                runCatching {
+                    playlistRepository.getSpotifyIndianPlaylists(language).collect { list ->
+                        if (list != null && (list.isNotEmpty() || _spotifyIndianPlaylists.value.isEmpty())) {
+                            _spotifyIndianPlaylists.value = list
+                        }
+                    }
+                }
+                _loadingSpotifyIndianPlaylists.value = false
+            }
     }
 
     private data class HomeTriggerState(

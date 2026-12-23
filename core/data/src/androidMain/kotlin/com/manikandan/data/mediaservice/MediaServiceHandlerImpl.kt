@@ -350,6 +350,7 @@ internal class MediaServiceHandlerImpl(
 
     @Volatile
     private var rpcSenderJob: Job? = null
+    private var listeningHealthJob: Job? = null
 
     private val json =
         Json {
@@ -1165,6 +1166,24 @@ internal class MediaServiceHandlerImpl(
         // said the opposite of what happened.
     }
 
+    override fun ensureSessionActive() {
+        player.addListener(this)
+        if (listeningHealthJob?.isActive != true) {
+            startListeningHealthTracking()
+        }
+        val actuallyPlaying = player.isPlaying
+        _controlState.update {
+            it.copy(
+                isPlaying = actuallyPlaying,
+                isNextAvailable = player.hasNextMediaItem(),
+                isPreviousAvailable = player.hasPreviousMediaItem(),
+            )
+        }
+        if (player.mediaItemCount == 0 && !restoreQueueMutex.isLocked) {
+            mayBeRestoreQueue()
+        }
+    }
+
     override suspend fun onPlayerEvent(playerEvent: PlayerEvent) {
         when (playerEvent) {
             is PlayerEvent.UpdateVolume -> {}
@@ -1178,22 +1197,35 @@ internal class MediaServiceHandlerImpl(
             }
 
             PlayerEvent.PlayPause -> {
-                val shouldPause = player.isPlaying || _controlState.value.isPlaying
-                _controlState.value = _controlState.value.copy(isPlaying = !shouldPause)
+                val shouldPause = player.isPlaying
                 if (shouldPause) {
+                    _controlState.value = _controlState.value.copy(isPlaying = false)
                     player.pause()
                     stopProgressUpdate()
                 } else {
                     consecutivePlayerErrors = 0
-                    player.play()
-                    startProgressUpdate()
+                    if (player.mediaItemCount == 0) {
+                        val restored = restoreQueueAndPlay()
+                        if (restored) {
+                            _controlState.value = _controlState.value.copy(isPlaying = true)
+                            startProgressUpdate()
+                        }
+                    } else {
+                        _controlState.value = _controlState.value.copy(isPlaying = true)
+                        player.play()
+                        startProgressUpdate()
+                    }
                 }
             }
 
             PlayerEvent.Next -> {
                 resetCrossfade()
                 consecutivePlayerErrors = 0
-        endlessBatchRetryCount = 0
+                endlessBatchRetryCount = 0
+                if (player.mediaItemCount == 0) {
+                    restoreQueueAndPlay()
+                    return
+                }
                 val currentIdx = player.currentMediaItemIndex
                 val totalItems = player.mediaItemCount
                 val tracks = queueData.value.data.listTracks
@@ -1203,6 +1235,9 @@ internal class MediaServiceHandlerImpl(
                 // Proactively buffer 10 tracks ahead so rapid skipping over 100+ songs never runs out
                 if (totalItems - currentIdx <= 10 || !player.hasNextMediaItem()) {
                     loadMore()
+                }
+                if (!player.hasNextMediaItem()) {
+                    fetchNextEndlessQueueBatch()
                 }
 
                 // If user is listening to a regional language song, skip forward strictly to a same-language song
@@ -1234,11 +1269,19 @@ internal class MediaServiceHandlerImpl(
 
             PlayerEvent.Previous -> {
                 resetCrossfade()
+                if (player.mediaItemCount == 0) {
+                    restoreQueueAndPlay()
+                    return
+                }
                 player.seekToPrevious()
             }
 
             PlayerEvent.SkipToPrevious -> {
                 resetCrossfade()
+                if (player.mediaItemCount == 0) {
+                    restoreQueueAndPlay()
+                    return
+                }
                 player.seekToPreviousMediaItem()
             }
 
@@ -2706,7 +2749,8 @@ internal class MediaServiceHandlerImpl(
         }
 
     private fun startListeningHealthTracking() {
-        coroutineScope.launch(Dispatchers.IO) {
+        listeningHealthJob?.cancel()
+        listeningHealthJob = coroutineScope.launch(Dispatchers.IO) {
             var pausedSeconds = 0
             while (isActive) {
                 delay(5000L)
@@ -2824,7 +2868,8 @@ internal class MediaServiceHandlerImpl(
             // Send close equalizer intent
             sendCloseEqualizerIntent()
 
-            // Cancel all jobs
+            // Cancel transient playback jobs, keeping Koin-injected coroutineScope / backgroundScope
+            // active so reopening the app after service termination never freezes on cancelled scopes.
             progressJob?.cancel()
             progressJob = null
             bufferedJob?.cancel()
@@ -2851,12 +2896,12 @@ internal class MediaServiceHandlerImpl(
             getDataOfNowPlayingTrackStateJob = null
             rpcSenderJob?.cancel()
             rpcSenderJob = null
+            playRequestedDuringRestore = false
+            restoreHasPrimedPlayer = false
+            _controlState.update { it.copy(isPlaying = false) }
+            _simpleMediaState.value = SimpleMediaState.Initial
 
-            // Cancel coroutine scope
-            coroutineScope.cancel()
-            backgroundScope.cancel()
-
-            Logger.w("ServiceHandler", "Handler released successfully. Scope active: ${coroutineScope.isActive}")
+            Logger.w("ServiceHandler", "Handler released cleanly. Scope active: ${coroutineScope.isActive}")
         } catch (e: Exception) {
             Logger.e("ServiceHandler", "Error during release ${e.message}")
         }

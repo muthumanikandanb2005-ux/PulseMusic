@@ -106,4 +106,21 @@ class LyricsMatchingAndParsingTest {
         assertTrue(richResult[0].words?.contains("<00:10.50>Hello") == true, "Word timestamp should shift +300ms")
         assertTrue(richResult[0].words?.contains("<00:11.00>world") == true, "Second word timestamp should shift +300ms")
     }
+
+    @Test
+    fun testLyricaEndpointCandidatesPrioritizeHealthyMirrorAndSupportCustomUrl() {
+        val lyricsApi = PulseMusicLyrics()
+        val defaults = lyricsApi.lyricaEndpointCandidates()
+        assertEquals(
+            listOf(
+                "https://pulsemusic-landing.vercel.app/api/lyrica",
+                "https://pulsemusic-75581-main.netlify.app/api/lyrica",
+            ),
+            defaults,
+        )
+        assertEquals(
+            listOf("https://custom.example.com/lyrica"),
+            lyricsApi.lyricaEndpointCandidates(" https://custom.example.com/lyrica/ "),
+        )
+    }
 }

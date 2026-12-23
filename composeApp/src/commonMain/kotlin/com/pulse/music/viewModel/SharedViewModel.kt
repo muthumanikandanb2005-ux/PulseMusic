@@ -783,85 +783,113 @@ class SharedViewModel(
                 Logger.d(tag, "Skipping canvas video over cellular (play_anim_cellular is false)")
                 return@launch
             }
-            // Both sources fill the same slot, so they are tried in order rather than raced:
-            // animated artwork first, and a Spotify canvas only if that found nothing AND the user
-            // has that switch on too. Neither switch touches the other — a track with no animated
-            // artwork still gets its canvas, and turning Spotify off still means no canvas at all.
             val currentSong = nowPlayingState.value?.songEntity
                 ?: nowPlayingState.value?.track?.toSongEntity()
                 ?: songRepository.getSongById(cleanVideoId).firstOrNull()
             val amEnabled = dataStoreManager.amAnimatedArtwork.first() != FALSE
             val spotifyEnabled = dataStoreManager.spotifyCanvas.first() != FALSE
-            val sources =
-                buildList {
-                    if (spotifyEnabled) {
-                        add(lyricsCanvasRepository.getCanvas(dataStoreManager, cleanVideoId, duration, currentSong))
-                    }
-                    if (amEnabled) {
-                        add(lyricsCanvasRepository.getAMAnimatedArtwork(cleanVideoId, currentSong))
-                    }
-                }
-            if (sources.isEmpty()) return@launch
+            if (!amEnabled && !spotifyEnabled) return@launch
 
-            var resolved = false
-            try {
-                coroutineScope {
-                    val deferreds = sources.map { source ->
-                        async {
-                            var candidate: CanvasResult? = null
-                            try {
-                                source.cancellable().collect { response ->
-                                    if (response is Resource.Success && response.data != null) {
-                                        candidate = response.data
-                                    }
-                                }
-                            } catch (e: Exception) {
-                                Logger.d(tag, "Canvas source exception: ${e.message}")
-                            }
-                            candidate
+            suspend fun collectFirstSuccess(flow: Flow<Resource<CanvasResult>>): CanvasResult? {
+                var candidate: CanvasResult? = null
+                try {
+                    flow.cancellable().collect { response ->
+                        if (response is Resource.Success && response.data != null) {
+                            candidate = response.data
                         }
                     }
+                } catch (e: Exception) {
+                    Logger.d(tag, "Canvas source exception: ${e.message}")
+                }
+                return candidate
+            }
+
+            fun publishCanvas(candidate: CanvasResult): Boolean {
+                val currentId = nowPlayingState.value?.mediaItem?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)
+                if (currentId != cleanVideoId) return false
+                _canvas.value = candidate
+                _nowPlayingScreenData.update {
+                    it.copy(
+                        canvasData =
+                            NowPlayingScreenData.CanvasData(
+                                isVideo = candidate.isVideo,
+                                url = candidate.canvasUrl,
+                            ),
+                    )
+                }
+                val isEphemeralUrl = candidate.canvasUrl.contains("googlevideo.com", ignoreCase = true)
+                if (candidate.isVideo && !isEphemeralUrl) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        lyricsCanvasRepository.updateCanvasUrl(cleanVideoId, candidate.canvasUrl)
+                    }
+                }
+                candidate.canvasThumbUrl?.let { thumb ->
+                    viewModelScope.launch(Dispatchers.IO) {
+                        lyricsCanvasRepository.updateCanvasThumbUrl(cleanVideoId, thumb)
+                    }
+                }
+                return true
+            }
+
+            // Try Apple Music editorial canvas & Spotify Canvas (when enabled) concurrently, then
+            // always fall back to accountless YouTube video canvas so canvas playback works in
+            // all player styles even with zero Spotify login.
+            var resolved = false
+            try {
+                val hasSpdc = runCatching { dataStoreManager.spdc.first().removePrefix("sp_dc=").trim().isNotBlank() }.getOrDefault(false)
+                val primarySources =
+                    buildList {
+                        if (spotifyEnabled && hasSpdc) {
+                            add(lyricsCanvasRepository.getCanvas(dataStoreManager, cleanVideoId, duration, currentSong))
+                        }
+                        if (amEnabled) {
+                            add(lyricsCanvasRepository.getAMAnimatedArtwork(cleanVideoId, currentSong))
+                        }
+                        if (spotifyEnabled && !hasSpdc) {
+                            add(lyricsCanvasRepository.getCanvas(dataStoreManager, cleanVideoId, duration, currentSong))
+                        }
+                    }
+                coroutineScope {
+                    val deferreds = primarySources.map { source -> async { collectFirstSuccess(source) } }
                     for (deferred in deferreds) {
                         val candidate = deferred.await()
-                        val currentId = nowPlayingState.value?.mediaItem?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)
-                        if (candidate != null && currentId == cleanVideoId) {
+                        if (candidate != null && publishCanvas(candidate)) {
                             resolved = true
-                            _canvas.value = candidate
-                            _nowPlayingScreenData.update {
-                                it.copy(
-                                    canvasData =
-                                        NowPlayingScreenData.CanvasData(
-                                            isVideo = candidate.isVideo,
-                                            url = candidate.canvasUrl,
-                                        ),
-                                )
-                            }
-                            if (candidate.isVideo) lyricsCanvasRepository.updateCanvasUrl(cleanVideoId, candidate.canvasUrl)
-                            candidate.canvasThumbUrl?.let { lyricsCanvasRepository.updateCanvasThumbUrl(cleanVideoId, it) }
                             break
                         }
                     }
                 }
-            } catch (e: Exception) {
-                Logger.e(tag, "Parallel canvas fetch error: ${e.message}")
-            }
 
-            if (!resolved) {
-                val currentId = nowPlayingState.value?.mediaItem?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)
-                val cachedUrl = nowPlayingState.value?.songEntity?.canvasUrl
-                    ?: songRepository.getSongById(cleanVideoId).firstOrNull()?.canvasUrl
-                if (cachedUrl != null && currentId == cleanVideoId) {
-                    resolved = true
-                    _nowPlayingScreenData.update {
-                        it.copy(
-                            canvasData =
-                                NowPlayingScreenData.CanvasData(
-                                    isVideo = cachedUrl.isCanvasVideoUrl(),
-                                    url = cachedUrl,
-                                ),
-                        )
+                if (!resolved) {
+                    val cachedUrl =
+                        (nowPlayingState.value?.songEntity?.canvasUrl
+                            ?: songRepository.getSongById(cleanVideoId).firstOrNull()?.canvasUrl)
+                            ?.takeUnless { it.contains("googlevideo.com", ignoreCase = true) }
+                    val currentId = nowPlayingState.value?.mediaItem?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)
+                    if (cachedUrl != null && currentId == cleanVideoId) {
+                        resolved = true
+                        _nowPlayingScreenData.update {
+                            it.copy(
+                                canvasData =
+                                    NowPlayingScreenData.CanvasData(
+                                        isVideo = cachedUrl.isCanvasVideoUrl(),
+                                        url = cachedUrl,
+                                    ),
+                            )
+                        }
                     }
                 }
+
+                if (!resolved) {
+                    val ytCandidate = collectFirstSuccess(
+                        lyricsCanvasRepository.getYouTubeVideoCanvas(cleanVideoId, currentSong),
+                    )
+                    if (ytCandidate != null) {
+                        resolved = publishCanvas(ytCandidate)
+                    }
+                }
+            } catch (e: Exception) {
+                Logger.e(tag, "Canvas fetch error: ${e.message}")
             }
 
             // Only genuinely available canvas (Spotify Canvas or Apple Music Animated Artwork)
@@ -1592,9 +1620,9 @@ class SharedViewModel(
                 Logger.d(tag, "fetchSmartLyrics: parallel race for $targetVideoId (${song.title}), preferred=$preferredProvider")
 
                 val applyMutex = kotlinx.coroutines.sync.Mutex()
-                // 0 = none, 1 = UNSYNCED, 2 = LINE_SYNCED, 3 = RICH_SYNCED (top priority!)
-                var bestAppliedTier =
-                    _nowPlayingScreenData.value.lyricsData?.lyrics?.resolvedSyncTier() ?: 0
+                // Start online race from 0 so cached DB entries never block fresher/higher-priority
+                // Lyrica or rich-synced online lyrics, while cached lyrics remain visible until replaced.
+                var bestAppliedTier = 0
                 var bestAppliedProvider: LyricsProvider? = null
                 var translationJob: Job? = null
 
@@ -1638,7 +1666,7 @@ class SharedViewModel(
                 }
 
                 val targetTranslationLang =
-                    dataStoreManager.translationLanguage.first().ifBlank { "en" }
+                    normalizeTranslationLanguageCode(dataStoreManager.translationLanguage.first())
 
                 // Launch ALL synced & rich-synced providers concurrently!
                 // BetterLyrics (TTML word-sync), BiniLyrics (word-sync), Lyrica (word/line + English),
@@ -2241,21 +2269,34 @@ class SharedViewModel(
                 dataStoreManager.enableTranslateLyric.first() == TRUE
         if (!translationEnabled) return
 
-        val targetLanguage = dataStoreManager.translationLanguage.first().ifBlank { "en" }
+        val targetLanguage = normalizeTranslationLanguageCode(dataStoreManager.translationLanguage.first())
         val savedTranslatedLyrics =
             lyricsCanvasRepository
                 .getSavedTranslatedLyrics(
                     videoId,
                     targetLanguage,
                 ).firstOrNull()
-        if (savedTranslatedLyrics != null && !savedTranslatedLyrics.lines.isNullOrEmpty()) {
+        val origLinesForDiff = lyrics.lines.orEmpty()
+        val savedLinesForDiff = savedTranslatedLyrics?.lines.orEmpty()
+        val savedChangedRatio =
+            if (origLinesForDiff.isNotEmpty() && origLinesForDiff.size == savedLinesForDiff.size) {
+                origLinesForDiff.indices.count { i ->
+                    origLinesForDiff[i].words.stripRichSyncTimestampsLocal().trim().lowercase() !=
+                        savedLinesForDiff[i].words.trim().lowercase()
+                }.toFloat() / origLinesForDiff.size.toFloat()
+            } else if (savedLinesForDiff.isNotEmpty()) {
+                1f
+            } else {
+                0f
+            }
+        if (savedTranslatedLyrics != null && !savedTranslatedLyrics.lines.isNullOrEmpty() && savedChangedRatio > 0.10f) {
             Logger.d(tag, "Get Saved Translated Lyrics ($targetLanguage)")
             updateLyrics(
                 videoId,
                 0,
                 savedTranslatedLyrics.toLyrics(),
                 true,
-                LyricsProvider.AI,
+                LyricsProvider.LYRICA,
             )
             return
         }
@@ -2350,6 +2391,19 @@ class SharedViewModel(
 
     private fun String.stripRichSyncTimestampsLocal(): String =
         replace(Regex("<\\d{1,2}:\\d{2}(?:\\.\\d{1,3})?>"), "").trim()
+
+    private fun normalizeTranslationLanguageCode(raw: String?): String =
+        when (raw?.trim()?.lowercase()) {
+            null, "", "english" -> "en"
+            "spanish" -> "es"
+            "french" -> "fr"
+            "german" -> "de"
+            "hindi" -> "hi"
+            "japanese" -> "ja"
+            "vietnamese" -> "vi"
+            "chinese" -> "zh"
+            else -> raw.trim().lowercase().take(2).ifBlank { "en" }
+        }
 
     private fun getSpotifyLyrics(
         track: Track,
@@ -3045,4 +3099,8 @@ sealed class VoteState {
  * reads this is the one that restores a *cached* url, the failure only appears from the second play
  * of a track onwards.
  */
-private fun String.isCanvasVideoUrl(): Boolean = contains(".mp4") || contains(".m3u8")
+internal fun String.isCanvasVideoUrl(): Boolean =
+    contains(".mp4", ignoreCase = true) ||
+        contains(".m3u8", ignoreCase = true) ||
+        contains("mime=video", ignoreCase = true) ||
+        contains("googlevideo.com", ignoreCase = true)

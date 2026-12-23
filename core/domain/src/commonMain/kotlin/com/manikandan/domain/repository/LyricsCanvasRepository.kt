@@ -55,6 +55,7 @@ interface LyricsCanvasRepository {
      */
     fun getYouTubeVideoCanvas(
         videoId: String,
+        fallbackSong: SongEntity? = null,
     ): Flow<Resource<CanvasResult>>
 
     suspend fun updateCanvasUrl(

@@ -4,6 +4,7 @@ import com.manikandan.data.mediaservice.TrackLanguageFilter
 import com.manikandan.domain.data.model.browse.album.Track
 import com.manikandan.domain.data.model.browse.playlist.Author
 import com.manikandan.domain.data.model.browse.playlist.PlaylistBrowse
+import com.manikandan.domain.data.model.home.IndianLanguagesCatalog
 import com.manikandan.domain.data.model.home.chart.ItemArtist
 import com.manikandan.domain.data.model.searchResult.SearchSuggestions
 import com.manikandan.domain.data.model.searchResult.playlists.PlaylistsResult
@@ -22,6 +23,9 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -53,11 +57,12 @@ object JioSaavnService {
         isLenient = true
     }
 
-    // Memory caches for stream URLs, Track metadata, normalized languages, and radio stations
+    // Memory caches for stream URLs, Track metadata, normalized languages, regional playlists, and radio stations
     private val streamUrlCache = createSynchronizedMap<String, String>()
     private val trackCache = createSynchronizedMap<String, Track>()
     private val trackLanguageCache = createSynchronizedMap<String, String>()
     private val stationIdCache = createSynchronizedMap<String, String>()
+    private val indianPlaylistsCache = createSynchronizedMap<String, List<PlaylistsResult>>()
 
     fun getCachedTrack(videoId: String): Track? {
         val cleanId = videoId.removePrefix("saavn:")
@@ -407,9 +412,116 @@ object JioSaavnService {
     suspend fun searchPlaylists(query: String): List<PlaylistsResult> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         val cleanQuery = query.trim()
+        val results = searchPlaylistResultsDirect(cleanQuery)
+        if (results.isNotEmpty()) return@withContext results
         val direct = searchPlaylistsDirect(cleanQuery)
         if (direct.isNotEmpty()) return@withContext direct
         searchPlaylistsSaavnDev(cleanQuery)
+    }
+
+    private suspend fun searchPlaylistResultsDirect(
+        query: String,
+        limit: Int = 10,
+        languageLabel: String? = null,
+    ): List<PlaylistsResult> {
+        return try {
+            val encoded = query.encodeURLParameter()
+            val url =
+                "https://www.jiosaavn.com/api.php?__call=search.getPlaylistResults&p=1&n=$limit&q=$encoded&_format=json&_marker=0&api_version=4&ctx=web6dot0"
+            val response = client.get(url) {
+                header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+            }
+            if (response.status.value !in 200..299) return emptyList()
+            val root = json.parseToJsonElement(response.bodyAsText()).jsonObject
+            val results = root["results"]?.jsonArray ?: return emptyList()
+            results.mapNotNull { element ->
+                val obj = element.jsonObject
+                val id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                val title = (obj["title"]?.jsonPrimitive?.content ?: "").unescapeHtml()
+                if (title.isBlank()) return@mapNotNull null
+                val moreInfo = obj["more_info"]?.jsonObject
+                val rawImg = obj["image"]?.jsonPrimitive?.content ?: ""
+                val highResImg = rawImg.replace("50x50", "500x500").replace("150x150", "500x500")
+                val thumbnails = if (highResImg.isNotBlank()) listOf(Thumbnail(url = highResImg, width = 500, height = 500)) else emptyList()
+                val songCount = moreInfo?.get("song_count")?.jsonPrimitive?.content
+                    ?: obj["numsongs"]?.jsonPrimitive?.content
+                    ?: ""
+                val resolvedLang =
+                    languageLabel
+                        ?: moreInfo?.get("language")?.jsonPrimitive?.content
+                            ?.replaceFirstChar { it.uppercase() }
+                        ?: "JioSaavn"
+                PlaylistsResult(
+                    author = if (resolvedLang == "JioSaavn") "JioSaavn" else "JioSaavn · $resolvedLang",
+                    browseId = "saavn_pl:$id",
+                    category = resolvedLang,
+                    itemCount = songCount,
+                    resultType = "Playlist",
+                    thumbnails = thumbnails,
+                    title = title,
+                )
+            }
+        } catch (e: Exception) {
+            Logger.d(TAG, "searchPlaylistResultsDirect error: ${e.message}")
+            emptyList()
+        }
+    }
+
+    /**
+     * Fetches JioSaavn curated playlists across ALL Indian languages or filtered to one specific
+     * [languageKey] (e.g., "Hindi", "Tamil", "Gujarati", "Bhojpuri", etc.).
+     */
+    suspend fun getIndianLanguagePlaylists(
+        languageKey: String = IndianLanguagesCatalog.ALL_KEY,
+        perLanguageLimit: Int = 8,
+    ): List<PlaylistsResult> = withContext(Dispatchers.IO) {
+        val normalizedKey =
+            IndianLanguagesCatalog.findByKey(languageKey)?.displayName ?: IndianLanguagesCatalog.ALL_KEY
+        indianPlaylistsCache[normalizedKey]?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+
+        val targetLang = IndianLanguagesCatalog.findByKey(normalizedKey)
+        val collected = LinkedHashMap<String, PlaylistsResult>()
+
+        if (targetLang != null) {
+            val batches = coroutineScope {
+                targetLang.saavnQueries.map { q ->
+                    async {
+                        val direct = searchPlaylistResultsDirect(q, limit = perLanguageLimit, languageLabel = targetLang.displayName)
+                        if (direct.isNotEmpty()) direct else searchPlaylists(q).map {
+                            it.copy(author = "JioSaavn · ${targetLang.displayName}", category = targetLang.displayName)
+                        }
+                    }
+                }.awaitAll().flatten()
+            }
+            batches.forEach { pl ->
+                if (!collected.containsKey(pl.browseId)) collected[pl.browseId] = pl
+            }
+        } else {
+            // Fetch 2 playlists from every Indian language in staggered batches so "All" shows rich India-wide variety
+            for (batch in IndianLanguagesCatalog.LANGUAGES.chunked(5)) {
+                val perLang = coroutineScope {
+                    batch.map { lang ->
+                        async {
+                            val primaryQuery = lang.saavnQueries.first()
+                            searchPlaylistResultsDirect(
+                                query = primaryQuery,
+                                limit = 3,
+                                languageLabel = lang.displayName,
+                            ).take(2)
+                        }
+                    }.awaitAll()
+                }
+                perLang.flatten().forEach { pl ->
+                    if (!collected.containsKey(pl.browseId)) collected[pl.browseId] = pl
+                }
+            }
+        }
+
+        val finalList = collected.values.toList()
+        if (finalList.isNotEmpty()) {
+            indianPlaylistsCache[normalizedKey] = finalList
+        }
+        finalList
     }
 
     private suspend fun searchPlaylistsDirect(query: String): List<PlaylistsResult> {
@@ -494,18 +606,12 @@ object JioSaavnService {
     suspend fun getTrendingLaunchFeed(languageCode: String = "auto"): Triple<List<Track>, List<PlaylistsResult>, List<ItemArtist>> =
         withContext(Dispatchers.IO) {
             try {
-                val langCookie = when (languageCode.lowercase()) {
-                    "ta" -> "tamil"
-                    "hi" -> "hindi"
-                    "te" -> "telugu"
-                    "ml" -> "malayalam"
-                    "kn" -> "kannada"
-                    "pa" -> "punjabi"
-                    "mr" -> "marathi"
-                    "bn" -> "bengali"
-                    "en" -> "english"
-                    else -> ""
-                }
+                val langCookie =
+                    IndianLanguagesCatalog.findByKey(languageCode)?.saavnCookie
+                        ?: when (languageCode.lowercase()) {
+                            "en" -> "english"
+                            else -> ""
+                        }
                 val url = "https://www.jiosaavn.com/api.php?__call=webapi.getLaunchData&_format=json&_marker=0&api_version=4&ctx=web6dot0"
                 val response = client.get(url) {
                     header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")

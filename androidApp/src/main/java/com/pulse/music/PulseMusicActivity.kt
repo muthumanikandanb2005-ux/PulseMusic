@@ -80,11 +80,18 @@ class PulseMusicActivity : AppCompatActivity(), EasyPermissions.PermissionCallba
                 setServiceActivitySession(this@PulseMusicActivity, PulseMusicActivity::class.java, service)
                 Logger.w("PulseMusicActivity", "onServiceConnected: ")
                 mBound = true
+                mediaPlayerHandler.ensureSessionActive()
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 Logger.w("PulseMusicActivity", "onServiceDisconnected: ")
                 mBound = false
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                Logger.w("PulseMusicActivity", "onBindingDied: rebinding media service")
+                mBound = false
+                startMusicService()
             }
         }
 
@@ -92,6 +99,8 @@ class PulseMusicActivity : AppCompatActivity(), EasyPermissions.PermissionCallba
         super.onStart()
         if (!mBound) {
             startMusicService()
+        } else {
+            mediaPlayerHandler.ensureSessionActive()
         }
     }
 

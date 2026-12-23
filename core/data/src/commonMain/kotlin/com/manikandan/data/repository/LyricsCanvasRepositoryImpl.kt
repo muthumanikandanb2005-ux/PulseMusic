@@ -6,6 +6,7 @@ import com.manikandan.common.MERGING_DATA_TYPE
 import com.manikandan.data.db.datasource.LocalDataSource
 import com.manikandan.data.mapping.toCanvasResult
 import com.manikandan.data.mapping.toLyrics
+import com.manikandan.data.parser.search.parseSearchVideo
 import com.manikandan.data.service.SpotifyTrackCache
 import com.manikandan.data.service.TrackMatcher
 import com.manikandan.domain.data.entities.LyricsEntity
@@ -32,6 +33,7 @@ import com.manikandan.domain.utils.toRichSyncLrcString
 import com.manikandan.domain.utils.toSyncedLrcString
 import com.manikandan.domain.utils.toSyncedLyrics
 import com.manikandan.kotlinytmusicscraper.YouTube
+import com.manikandan.kotlinytmusicscraper.models.response.PlayerResponse
 import com.manikandan.logger.Logger
 import com.manikandan.spotify.Spotify
 import kotlinx.coroutines.Dispatchers
@@ -461,44 +463,91 @@ internal class LyricsCanvasRepositoryImpl(
         }
 
     /**
-     * Fallback high-resolution video canvas directly from the track's YouTube video/stream,
-     * ensuring 100% compulsory full-screen video loop playback across all songs without requiring any login.
+     * Fallback video canvas resolved from the track's YouTube video or matching official video,
+     * ensuring accountless canvas playback across YouTube, Spotify, and JioSaavn tracks without
+     * requiring a Spotify session.
      */
-    override fun getYouTubeVideoCanvas(videoId: String): Flow<Resource<CanvasResult>> =
+    override fun getYouTubeVideoCanvas(
+        videoId: String,
+        fallbackSong: SongEntity?,
+    ): Flow<Resource<CanvasResult>> =
         flow {
             runCatching {
-                Logger.d(AM_ARTWORK_TAG, "Querying YouTube video canvas fallback for $videoId")
-                val playerResult = youTube.player(videoId).getOrNull()
-                val streamingData = playerResult?.second?.streamingData
-                val hlsUrl = streamingData?.hlsManifestUrl
-                val adaptiveFormats = streamingData?.adaptiveFormats.orEmpty()
-                val formats = streamingData?.formats.orEmpty()
+                val cleanId = videoId.removePrefix(MERGING_DATA_TYPE.VIDEO).trim()
+                Logger.d(AM_ARTWORK_TAG, "Querying YouTube video canvas fallback for $cleanId")
 
-                // Find highest resolution MP4 video stream with valid URL
-                val bestMp4Format =
-                    adaptiveFormats
-                        .filter {
-                            it.mimeType.contains("video/mp4", ignoreCase = true) &&
-                                !it.url.isNullOrBlank()
-                        }.maxByOrNull { it.height ?: 0 }
-                        ?: formats.filter { !it.url.isNullOrBlank() }.maxByOrNull { it.height ?: 0 }
-
-                val canvasVideoUrl = bestMp4Format?.url ?: hlsUrl
-                if (!canvasVideoUrl.isNullOrBlank()) {
-                    val thumbUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-                    Logger.d(AM_ARTWORK_TAG, "Resolved YouTube canvas fallback for $videoId -> $canvasVideoUrl")
-                    emit(
-                        Resource.Success(
-                            CanvasResult(
-                                isVideo = true,
-                                canvasUrl = canvasVideoUrl,
-                                canvasThumbUrl = thumbUrl,
-                            ),
-                        ),
+                suspend fun resolveDirectVideoCanvas(ytVideoId: String): CanvasResult? {
+                    if (ytVideoId.isBlank() || ytVideoId.startsWith("sp_track:") || ytVideoId.startsWith("saavn:")) {
+                        return null
+                    }
+                    val playerResult = youTube.player(ytVideoId).getOrNull()
+                    val streamingData = playerResult?.second?.streamingData
+                    val canvasVideoUrl = selectBestYouTubeCanvasStreamUrl(streamingData) ?: return null
+                    val thumbUrl = "https://i.ytimg.com/vi/$ytVideoId/hqdefault.jpg"
+                    Logger.d(AM_ARTWORK_TAG, "Resolved YouTube canvas for $ytVideoId -> $canvasVideoUrl")
+                    return CanvasResult(
+                        isVideo = true,
+                        canvasUrl = canvasVideoUrl,
+                        canvasThumbUrl = thumbUrl,
                     )
-                } else {
-                    emit(Resource.Error<CanvasResult>("No video stream available for $videoId"))
                 }
+
+                // Step 1: Direct YouTube video/stream (succeeds when the current ID itself carries video frames).
+                val directResult = resolveDirectVideoCanvas(cleanId)
+                if (directResult != null) {
+                    emit(Resource.Success(directResult))
+                    return@flow
+                }
+
+                // Step 2: Audio-only ATV, Spotify (sp_track:), or JioSaavn (saavn:) track — match its music video.
+                val song = localDataSource.getSong(cleanId) ?: fallbackSong
+                if (song != null && song.title.isNotBlank()) {
+                    val cleanTitle = TrackMatcher.titleVariants(song.title).firstOrNull()
+                        ?: cleanTrackTitleForLyrics(song.title)
+                    val rawArtist = song.artistName?.joinToString(", ")?.ifBlank { null }
+                    val cleanArtist = cleanArtistForLyrics(song.artistName?.firstOrNull().orEmpty())
+                    val albumHint = song.albumName?.takeIf { it.isNotBlank() && it != PLACEHOLDER_ALBUM_NAME }
+                    val query = "$cleanTitle $cleanArtist".trim().ifBlank { song.title }
+
+                    val videoCandidates =
+                        runCatching {
+                            youTube.search(query, YouTube.SearchFilter.FILTER_VIDEO).getOrNull()?.let { res ->
+                                parseSearchVideo(res)
+                            }
+                        }.getOrNull().orEmpty()
+
+                    val rankedIds =
+                        videoCandidates
+                            .asSequence()
+                            .filter { it.videoId.isNotBlank() && it.videoId != cleanId }
+                            .map { cand ->
+                                cand.videoId to TrackMatcher.scoreCandidate(
+                                    expectedTitle = song.title,
+                                    expectedArtist = rawArtist,
+                                    candidateTitle = cand.title,
+                                    candidateArtists = cand.artists?.joinToString(", ") { it.name },
+                                    expectedDurationSec = song.durationSeconds,
+                                    candidateDurationSec = cand.durationSeconds?.takeIf { it > 0 },
+                                    expectedAlbum = albumHint,
+                                )
+                            }
+                            .filter { (_, score) -> TrackMatcher.isAcceptableMatch(score) || score >= 0.42 }
+                            .sortedByDescending { it.second }
+                            .map { it.first }
+                            .distinct()
+                            .take(2)
+                            .toList()
+
+                    for (candId in rankedIds) {
+                        val matched = resolveDirectVideoCanvas(candId)
+                        if (matched != null) {
+                            emit(Resource.Success(matched))
+                            return@flow
+                        }
+                    }
+                }
+
+                emit(Resource.Error<CanvasResult>("No video stream available for $cleanId"))
             }.onFailure { throwable ->
                 Logger.e(AM_ARTWORK_TAG, "YouTube canvas fallback failed for $videoId: ${throwable.message}")
                 emit(Resource.Error<CanvasResult>(throwable.message ?: "Failed to resolve stream"))
@@ -1349,3 +1398,46 @@ private fun AMAlbumResource.hasAnimatedArtwork(): Boolean =
 private fun AMEditorialVideo.preferredRendition(): AMMotionVideo? =
     listOfNotNull(motionDetailTall, motionTallVideo3x4, motionDetailSquare, motionSquareVideo1x1)
         .firstOrNull { it.video != null }
+
+/**
+ * Picks a hardware-safe looping video stream URL from YouTube [PlayerResponse.StreamingData] for
+ * canvas backgrounds:
+ *  1. H.264 (`avc1`) MP4 between 360p and 720p (highest resolution <= 720p), or lowest > 720p
+ *  2. Any non-AV1 MP4 between 240p and 1080p
+ *  3. Any remaining `video/` stream (excluding AV1 when non-AV1 exists)
+ *  4. `hlsManifestUrl` fallback
+ *
+ * Choosing H.264 360p-720p avoids 4K/AV1 decoder stalls and black TextureView frames inside
+ * composited Now Playing screens on mobile hardware.
+ */
+internal fun selectBestYouTubeCanvasStreamUrl(streamingData: PlayerResponse.StreamingData?): String? {
+    if (streamingData == null) return null
+    val hlsUrl = streamingData.hlsManifestUrl?.takeIf { it.isNotBlank() }
+    val candidates =
+        (streamingData.adaptiveFormats + streamingData.formats.orEmpty())
+            .filter { !it.url.isNullOrBlank() && it.mimeType.contains("video/", ignoreCase = true) }
+
+    if (candidates.isEmpty()) return hlsUrl
+
+    fun pickIdealHeight(list: List<PlayerResponse.StreamingData.Format>, maxCap: Int): String? {
+        if (list.isEmpty()) return null
+        val capped = list.filter { (it.height ?: 0) in 240..maxCap }
+        val chosen =
+            capped.maxByOrNull { it.height ?: 0 }
+                ?: list.filter { (it.height ?: 0) > maxCap }.minByOrNull { it.height ?: Int.MAX_VALUE }
+                ?: list.maxByOrNull { it.height ?: 0 }
+        return chosen?.url
+    }
+
+    val mp4Formats = candidates.filter { it.mimeType.contains("video/mp4", ignoreCase = true) }
+    val h264Mp4 = mp4Formats.filter { it.mimeType.contains("avc1", ignoreCase = true) }
+    pickIdealHeight(h264Mp4, maxCap = 720)?.let { return it }
+
+    val nonAv1Mp4 = mp4Formats.filterNot { it.mimeType.contains("av01", ignoreCase = true) }
+    pickIdealHeight(nonAv1Mp4, maxCap = 720)?.let { return it }
+
+    val nonAv1Video = candidates.filterNot { it.mimeType.contains("av01", ignoreCase = true) }
+    pickIdealHeight(nonAv1Video, maxCap = 720)?.let { return it }
+
+    return hlsUrl ?: pickIdealHeight(candidates, maxCap = 720)
+}

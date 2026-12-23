@@ -51,4 +51,6 @@ interface HomeRepository {
     fun getMoodData(params: String): Flow<Resource<MoodsMomentObject>>
 
     fun getJioSaavnTrendingFeed(languageCode: String = "auto"): Flow<Triple<List<Track>, List<PlaylistsResult>, List<ItemArtist>>> = emptyFlow()
+
+    fun getJioSaavnIndianPlaylists(languageKey: String = "All"): Flow<List<PlaylistsResult>> = emptyFlow()
 }
