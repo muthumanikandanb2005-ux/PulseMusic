@@ -1783,14 +1783,56 @@ class YouTube {
 
     suspend fun getAccountListWithPageId(customCookie: String): Result<List<AccountInfo>> =
         runCatching {
-            val res =
-                ytMusic
-                    .getAccountSwitcherEndpoint(customCookie)
-                    .bodyAsText()
-                    .removePrefix(")]}'\n")
-            val accountSwitcherEndpointResponse = ytMusic.normalJson.decodeFromString<AccountSwitcherEndpointResponse>(res)
-            Logger.d(TAG, "Account List Response: $accountSwitcherEndpointResponse")
-            accountSwitcherEndpointResponse.toListAccountInfo()
+            val switcherAccounts =
+                runCatching {
+                    val res =
+                        ytMusic
+                            .getAccountSwitcherEndpoint(customCookie)
+                            .bodyAsText()
+                            .removePrefix(")]}'\n")
+                    val accountSwitcherEndpointResponse =
+                        ytMusic.normalJson.decodeFromString<AccountSwitcherEndpointResponse>(res)
+                    Logger.d(TAG, "Account List Response: $accountSwitcherEndpointResponse")
+                    accountSwitcherEndpointResponse.toListAccountInfo()
+                }.getOrDefault(emptyList())
+
+            if (switcherAccounts.isNotEmpty()) {
+                return@runCatching switcherAccounts
+            }
+
+            // Fallback 1: Standard account_menu endpoint when switcher JSON lacks brand channels
+            val menuAccount = accountInfo(customCookie).getOrNull()
+            if (menuAccount != null) {
+                return@runCatching listOf(menuAccount)
+            }
+
+            // Fallback 2: If cookie carries SAPISID/__Secure-3PAPISID auth tokens and browse responds
+            // HTTP 2xx, accept session cleanly rather than blocking desktop login on profile UI shape.
+            val lower = customCookie.lowercase()
+            val hasAuth =
+                lower.contains("sapisid=") ||
+                    lower.contains("__secure-3papisid=") ||
+                    lower.contains("__secure-1papisid=")
+            if (hasAuth) {
+                val prevCookie = ytMusic.cookie
+                try {
+                    ytMusic.cookie = customCookie
+                    val probeStatus = ytMusic.browse(WEB_REMIX, "FEmusic_liked_playlists", setLogin = true).status.value
+                    if (probeStatus in 200..299) {
+                        return@runCatching listOf(
+                            AccountInfo(
+                                name = "YouTube Music",
+                                email = "",
+                                pageId = null,
+                                thumbnails = emptyList(),
+                            ),
+                        )
+                    }
+                } finally {
+                    ytMusic.cookie = prevCookie
+                }
+            }
+            emptyList()
         }
 
     suspend fun pipeStream(

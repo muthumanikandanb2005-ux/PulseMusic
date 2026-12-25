@@ -351,7 +351,10 @@ class SharedViewModel(
                 )
             }
             dataStoreManager.openApp()
-            checkForAppUpdate(silent = true)
+            launch {
+                kotlinx.coroutines.delay(3_000L)
+                checkForAppUpdate(silent = true)
+            }
             val timeLineJob =
                 launch {
                     nowPlayingState

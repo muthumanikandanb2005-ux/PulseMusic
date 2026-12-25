@@ -779,9 +779,18 @@ class HomeViewModel(
         }
         _homeListState.value = ListState.LOADING
         loadSpotifyHomeData(forceRefresh = forceRefreshSpotify)
-        loadSpotifyTopArtists(forceRefresh = forceRefreshSpotify)
-        loadJioSaavnTrending(forceRefresh = forceRefreshSpotify)
-        loadAiRecommendations(forceRefresh = forceRefreshSpotify)
+        viewModelScope.launch {
+            delay(350L)
+            loadSpotifyTopArtists(forceRefresh = forceRefreshSpotify)
+        }
+        viewModelScope.launch {
+            delay(600L)
+            loadJioSaavnTrending(forceRefresh = forceRefreshSpotify)
+        }
+        viewModelScope.launch {
+            delay(850L)
+            loadAiRecommendations(forceRefresh = forceRefreshSpotify)
+        }
         homeJob?.cancel()
         homeJob =
             viewModelScope.launch {

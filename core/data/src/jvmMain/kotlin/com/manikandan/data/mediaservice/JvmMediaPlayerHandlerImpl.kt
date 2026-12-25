@@ -615,6 +615,22 @@ class JvmMediaPlayerHandlerImpl(
                         },
                     )
                     nypc = created
+                    val existingSong = _nowPlayingState.value.songEntity
+                    if (existingSong != null) {
+                        created.setNowPlaying(
+                            existingSong.title,
+                            existingSong.artistName?.joinToString(", ") ?: "Pulse Music",
+                            existingSong.albumName ?: "",
+                            existingSong.thumbnails,
+                        )
+                    } else {
+                        created.setNowPlaying(
+                            "Pulse Music",
+                            "Ready to play",
+                            "Pulse Music",
+                            null,
+                        )
+                    }
                     updateNotification()
                 }
             }
@@ -1139,11 +1155,13 @@ class JvmMediaPlayerHandlerImpl(
                 // faster made it worse. The smoothed value is derived from the wall clock, so it
                 // differs on every tick and nothing is swallowed. Rate is now free to choose, and
                 // twice as many even steps reads better than half as many.
-                val tickIntervalMs = 33L
+                val tickIntervalMs = 50L
                 var sinceLastPositionSaveMs = 0L
                 while (true) {
                     delay(tickIntervalMs)
-                    _simpleMediaState.value = SimpleMediaState.Progress(smoothedPosition(player.currentPosition))
+                    if (!player.isPlaying) continue
+                    val pos = player.currentPosition
+                    _simpleMediaState.value = SimpleMediaState.Progress(smoothedPosition(pos))
                     sinceLastPositionSaveMs += tickIntervalMs
                     if (sinceLastPositionSaveMs >= positionPersistIntervalMs) {
                         sinceLastPositionSaveMs = 0
@@ -1154,7 +1172,7 @@ class JvmMediaPlayerHandlerImpl(
                         // Riding the existing 5s tick instead of adding one: the scrobble point is
                         // half the track or four minutes, so five seconds of granularity is plenty
                         // and the 100ms loop stays as cheap as it was.
-                        lastfmScrobbler.onProgress(player.currentPosition)
+                        lastfmScrobbler.onProgress(pos)
                     }
                 }
             }

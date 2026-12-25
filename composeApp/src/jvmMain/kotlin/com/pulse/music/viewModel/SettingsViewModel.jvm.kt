@@ -116,7 +116,8 @@ actual suspend fun backupNative(
 
 actual fun getPackageName(): String = ""
 
-actual fun getFileDir(): String = ""
+actual fun getFileDir(): String =
+    File(getHomeFolderPath(listOf(".pulsemusic"))).apply { mkdirs() }.absolutePath
 
 actual fun changeLanguageNative(code: String) {
     Locale.setDefault(

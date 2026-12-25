@@ -1,65 +1,64 @@
 {
-  "version": "4.2.14",
-  "versionCode": 134,
-  "downloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.14/PulseMusic-Universal.apk",
-  "download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.14/PulseMusic-Universal.apk",
-  "mirrorDownloadUrl": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.14/PulseMusic-Universal.apk",
-  "mirror_download_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.14/PulseMusic-Universal.apk",
-  "url": "https://api.github.com/repos/muthumanikandanb2005-ux/PulseMusic/releases/tags/v4.2.14",
-  "mirror_url": "https://api.github.com/repos/muthumanikandanb2005-ux/Pulse-Music/releases/tags/v4.2.14",
-  "html_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/tag/v4.2.14",
-  "mirror_html_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/tag/v4.2.14",
-  "tag_name": "v4.2.14",
-  "name": "Pulse Music v4.2.14 - Non-Overlapping Song Search, Indian Language Playlists, Xiaomi Lyrica & Canvas Fixes",
+  "version": "4.2.15",
+  "versionCode": 135,
+  "downloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.15/PulseMusic-Universal.apk",
+  "download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.15/PulseMusic-Universal.apk",
+  "mirrorDownloadUrl": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.15/PulseMusic-Universal.apk",
+  "mirror_download_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/download/v4.2.15/PulseMusic-Universal.apk",
+  "url": "https://api.github.com/repos/muthumanikandanb2005-ux/PulseMusic/releases/tags/v4.2.15",
+  "mirror_url": "https://api.github.com/repos/muthumanikandanb2005-ux/Pulse-Music/releases/tags/v4.2.15",
+  "html_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/tag/v4.2.15",
+  "mirror_html_url": "https://github.com/muthumanikandanb2005-ux/Pulse-Music/releases/tag/v4.2.15",
+  "tag_name": "v4.2.15",
+  "name": "Pulse Music v4.2.15 - Instant Windows Startup (<1s), Low-RAM Engine, Crystal-Clear Audio DSP, YouTube/Spotify Login & Fullscreen Canvas",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-12-23T13:32:15Z",
-  "body": "# Pulse Music v4.2.14 - Non-Overlapping Song Search, Indian Language Playlists, Xiaomi Lyrica & Canvas Fixes\n\nOfficial multi-platform release and global OTA update for **Android**, **Desktop (Windows)**, **Orion Store**, **F-Droid**, **Obtainium**, and **Web**.\n\n---\n\n### BoardUI Song Search Bar & Layout Fix\n- Replaced the floating search bar overlay with a pinned, cursor-preserving `BasicTextField` pill bar and crisp hairline separator inside a dedicated top layout slot so search results, suggestions, history, and filter chips never overlap.\n\n### Spotify & JioSaavn Playlists in All Indian Languages\n- Added interactive Home screen shelves for both **Spotify** and **JioSaavn** spanning 15 Indian languages: **Hindi, Tamil, Telugu, Punjabi, Malayalam, Kannada, Marathi, Bengali, Gujarati, Bhojpuri, Haryanvi, Rajasthani, Odia, Assamese, and Urdu**.\n- Public Spotify trending & Indian language playlists now appear automatically even without logging in.\n\n### Lyrica AI Consistency Across Smartphones (Xiaomi HyperOS, RealmeUI & All Devices)\n- Disabled OEM Force-Dark override (`android:forceDarkAllowed=false`), added IPv4-first DNS + strict timeouts on Android OkHttp, switched Lyrica to healthy UTF-8 Vercel-first failover, normalized language codes (`English` -> `en`), prioritized Lyrica on fresh/unoverridden devices, and added Groq AI fallback model resilience.\n\n### 1-Hour Idle Playback Recovery & Accountless Canvas Video\n- Fixed post-close session lockups by preserving service coroutine scopes, re-arming `ensureSessionActive()`, and reading live ExoPlayer playback state on Play/Pause/Next/Previous.\n- Removed the solid black overlay blocking Canvas video in Vibrant Expressive and enabled automatic H.264 YouTube video canvas playback across all 5 player styles without requiring a Spotify login.\n",
+  "published_at": "2026-12-25T16:36:41Z",
+  "body": "# Pulse Music v4.2.15 - Instant Windows Startup (<1s), Low-RAM Engine, Crystal-Clear Audio DSP, YouTube/Spotify Login & Fullscreen Canvas\n\nOfficial multi-platform release and global OTA update for **Windows (x64)**, **Android**, **Orion Store**, **F-Droid**, **Obtainium**, and **Web**.\n\n---\n\n### Instant Windows Startup, Low RAM & Windows SMTC Identity\n- Removed blocking VM probes and unnecessary desktop probes during launch, disabled layered per-pixel transparency overhead on Windows, and staggered background feed refreshes so the window opens cleanly in under 1 second.\n- Tuned JVM G1GC parameters (`-Xms16m -Xmx256m`, `G1PeriodicGCInvokesConcurrent`), Coil memory/disk caches, OkHttp pool sizes, and libmpv demuxer buffers for lightweight CPU and RAM usage.\n- Initialized Windows SMTC (`SystemMediaTransportControls`) metadata immediately on player setup so Windows volume/media flyouts display **Pulse Music** instead of `Unknown`.\n\n### Crackling-Free Normal, Studio EQ & 8D Spatial Audio\n- Eliminated distortion and buffer underruns across Normal, Cinematic, and 8D audio modes via safe `extrastereo`, `-2.85 dB` pre-attenuation headroom, `alimiter` peak protection, automatic negative EQ preamp compensation, and `0.8 s` Windows WASAPI float audio buffering.\n\n### Smooth Fullscreen Canvas Video\n- Enabled live Canvas video loops in the desktop **Fullscreen Player** backed by muted secondary libmpv handles (`aid=no`, `ao=null`) capped to 720p and paced at ~30 fps.\n\n### YouTube Music Login & Spotify Playlist Content Fixes\n- Restored desktop YouTube Music login (`Origin` header, nullable `channelHandle`, cookie sanitizer improvements, and fallback channel resolution) and fixed Spotify Rspack bundle discovery plus `/embed/playlist/{id}` fallback so Spotify playlists and library shelves load reliably.\n",
   "changelog": [
-    "BoardUI Song Search Bar Fix: Replaced the floating search overlay with a pinned cursor-preserving pill search bar and hairline header separator so results never overlap",
-    "All-Indian-Language Playlists (Spotify & JioSaavn): Added live Home shelves with interactive language filters across Hindi, Tamil, Telugu, Punjabi, Malayalam, Kannada, Marathi, Bengali, Gujarati, Bhojpuri, Haryanvi, Rajasthani, Odia, Assamese, and Urdu",
-    "Lyrica AI Cross-Phone Consistency (Xiaomi 14 Civi & All Android): Fixed Force-Dark interference, IPv4-first OkHttp DNS, healthy Vercel-first mirror failover, ISO translation language normalization, and Groq AI fallback model",
-    "1-Hour Idle Playback & Button Recovery: Fixed Koin service coroutine scope cancellation and stale player state so Play/Pause/Next/Previous always work immediately after reopening the app",
-    "Accountless Canvas Video Across All Players: Fixed Vibrant Expressive black backdrop occlusion and enabled hardware-safe H.264 YouTube & Apple Music canvas loops without requiring Spotify login"
+    "Instant Windows Startup & Low RAM: Removed startup blocking probes and Windows layered transparency overhead, added SMTC immediate metadata so Windows never displays 'Unknown' player, and tuned G1GC heap/image/OkHttp caches for lightweight memory usage",
+    "Crystal-Clear Normal & 8D Audio DSP: Eliminated clipping and crackling with safe extrastereo coefficients, -2.85 dB pre-attenuation, soft limiter (alimiter), auto negative EQ preamp, 0.8s WASAPI float buffering, and muteAudio isolation on Canvas video handles",
+    "Smooth Fullscreen Canvas Video Playback: Rendered animated canvas loops in Fullscreen Player with 720p target sizing and ~30fps frame pacing for fluid, low-CPU playback",
+    "YouTube Login & Spotify Content Restoration: Fixed YouTube Music account menu Origin header and channelHandle parsing plus cookie parsing/timeout recovery, and repaired Spotify Rspack chunk discovery and embed playlist fallback so logged-in and public playlists always load"
   ],
   "assets": [
     {
       "name": "PulseMusic-Universal.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.14/PulseMusic-Universal.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.15/PulseMusic-Universal.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 58415974
+      "size": 58420814
     },
     {
       "name": "PulseMusic-arm64-v8a.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.14/PulseMusic-arm64-v8a.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.15/PulseMusic-arm64-v8a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 30546866
+      "size": 30551693
     },
     {
       "name": "PulseMusic-armeabi-v7a.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.14/PulseMusic-armeabi-v7a.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.15/PulseMusic-armeabi-v7a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 30510986
+      "size": 30515829
     },
     {
       "name": "PulseMusic-x86_64.apk",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.14/PulseMusic-x86_64.apk",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.15/PulseMusic-x86_64.apk",
       "content_type": "application/vnd.android.package-archive",
-      "size": 32012338
+      "size": 32017174
     },
     {
       "name": "PulseMusic-Windows-x64-Setup.exe",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.14/PulseMusic-Windows-x64-Setup.exe",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.15/PulseMusic-Windows-x64-Setup.exe",
       "content_type": "application/vnd.microsoft.portable-executable",
-      "size": 217248520
+      "size": 217259904
     },
     {
       "name": "PulseMusic-Windows-x64-Setup.zip",
-      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.14/PulseMusic-Windows-x64-Setup.zip",
+      "browser_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.15/PulseMusic-Windows-x64-Setup.zip",
       "content_type": "application/zip",
-      "size": 216797731
+      "size": 216808150
     }
   ],
-  "windowsDownloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.14/PulseMusic-Windows-x64-Setup.exe",
-  "windows_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.14/PulseMusic-Windows-x64-Setup.exe"
+  "windowsDownloadUrl": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.15/PulseMusic-Windows-x64-Setup.exe",
+  "windows_download_url": "https://github.com/muthumanikandanb2005-ux/PulseMusic/releases/download/v4.2.15/PulseMusic-Windows-x64-Setup.exe"
 }

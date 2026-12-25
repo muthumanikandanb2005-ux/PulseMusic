@@ -122,11 +122,11 @@ private val DEEP_LINK_ARG = Regex("^[A-Za-z][A-Za-z0-9+.\\-]*://.+")
 
 private val sharedDesktopOkHttpClient: OkHttpClient by lazy {
     val httpCacheDir = java.io.File(System.getProperty("java.io.tmpdir"), "pulse_coil_http_cache")
-    val httpCache = runCatching { okhttp3.Cache(httpCacheDir, 32L * 1024 * 1024) }.getOrNull()
-    val pool = okhttp3.ConnectionPool(10, 5, java.util.concurrent.TimeUnit.MINUTES)
+    val httpCache = runCatching { okhttp3.Cache(httpCacheDir, 16L * 1024 * 1024) }.getOrNull()
+    val pool = okhttp3.ConnectionPool(5, 3, java.util.concurrent.TimeUnit.MINUTES)
     val dispatcher = okhttp3.Dispatcher().apply {
-        maxRequests = 64
-        maxRequestsPerHost = 12
+        maxRequests = 32
+        maxRequestsPerHost = 8
     }
     OkHttpClient.Builder()
         .connectionPool(pool)
@@ -148,6 +148,8 @@ private fun setWindowsAppUserModelId(appId: String = "com.pulse.music") {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 fun runDesktopApp(args: Array<String> = emptyArray()) {
+    // Identify process to Windows Shell & SMTC immediately before any UI/audio subsystem touches it
+    setWindowsAppUserModelId()
     val isMacOS = System.getProperty("os.name", "").contains("Mac", ignoreCase = true)
     val isWindowsOS = System.getProperty("os.name", "").contains("Windows", ignoreCase = true)
 
@@ -158,9 +160,6 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         System.setProperty("apple.awt.application.appearance", "system")
         System.setProperty("apple.laf.useScreenMenuBar", "true")
     }
-
-    // Explicitly identify process to Windows Shell & SMTC
-    setWindowsAppUserModelId()
 
     // Install crash dialog handler first — catches all uncaught exceptions
     CrashDialog.install()
@@ -185,7 +184,9 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
     // This is a workaround, not the cure: the real fix is to stop bundling glib in
     // scripts/mpv-linux/stage.sh, which needs the Linux mpv tarball rebuilt and
     // republished. Keep this call until that lands.
-    java.awt.Desktop.isDesktopSupported()
+    if (!isWindowsOS) {
+        java.awt.Desktop.isDesktopSupported()
+    }
 
     System.setProperty("compose.swing.render.on.graphics", "true")
     System.setProperty("compose.interop.blending", "true")
@@ -269,18 +270,22 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
     // Start Koin, DataStore/Room, libmpv, and SharedViewModel immediately off the EDT so
     // backend initialization runs in parallel with Swing/AWT/Skiko window construction.
     val desktopBootstrapScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val isVmDeferred = desktopBootstrapScope.async(Dispatchers.IO) { detectDesktopVirtualMachine() }
     val runtimeDeferred = desktopBootstrapScope.async { buildDesktopRuntime(desktopBootstrapScope) }
 
     application {
-        // Open the main Compose window immediately on the first frame so Windows startup feels
-        // instant, while any remaining backend warm-up finishes off the EDT.
+        // Open the main Compose window immediately on the first frame without blocking on
+        // registry/ProcessBuilder VM detection so Windows startup feels instantaneous.
         val windowState =
             rememberWindowState(
-                size = DpSize(1500.dp, 860.dp),
+                size = DpSize(1360.dp, 800.dp),
             )
         var isVisible by remember { mutableStateOf(true) }
         var lastVolumeBeforeMute by remember { mutableFloatStateOf(0.7f) }
+        var isVM by remember {
+            mutableStateOf(
+                System.getProperty("compose.window.no-transparent", "false").toBooleanStrictOrNull() == true,
+            )
+        }
         var runtime by remember {
             mutableStateOf(
                 if (runtimeDeferred.isCompleted) {
@@ -292,6 +297,12 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         }
 
         LaunchedEffect(Unit) {
+            launch(Dispatchers.IO) {
+                val detectedVm = detectDesktopVirtualMachine()
+                if (detectedVm && !isVM) {
+                    isVM = true
+                }
+            }
             val initializedRuntime = runtime ?: runtimeDeferred.await()
             runtime = initializedRuntime
 
@@ -353,7 +364,6 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                 closeMiniPlayer = closeMiniPlayer,
             )
         }
-        val isVM = remember { runBlocking { isVmDeferred.await() } }
         // Publish whether the custom title bar will be mounted so getScreenSizeInfo() can
         // subtract the 40dp strip it occupies above the content (see DesktopWindowChrome).
         LaunchedEffect(isVM) {
@@ -366,7 +376,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
             title = stringResource(Res.string.app_name),
             icon = painterResource(Res.drawable.circle_app_icon),
             undecorated = !isVM,
-            transparent = !isVM,
+            transparent = !isVM && !isWindowsOS,
             state = windowState,
             visible = isVisible,
             onKeyEvent = { keyEvent ->
@@ -502,7 +512,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .memoryCache {
                             MemoryCache.Builder()
-                                .maxSizePercent(context, 0.12)
+                                .maxSizePercent(context, 0.06)
                                 .build()
                         }
                         .diskCachePolicy(CachePolicy.ENABLED)
@@ -511,7 +521,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                             DiskCache
                                 .Builder()
                                 .directory(FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "image_cache")
-                                .maxSizeBytes(256L * 1024 * 1024)
+                                .maxSizeBytes(96L * 1024 * 1024)
                                 .build(),
                         )
                         .crossfade(false)
@@ -524,7 +534,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                         .fillMaxSize()
                         .background(Color.Black)
                         .then(
-                            if (!isVM) {
+                            if (!isVM && !isWindowsOS) {
                                 Modifier.clip(RoundedCornerShape(12.dp))
                             } else {
                                 Modifier
@@ -578,10 +588,10 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                                 )
                                 Spacer(Modifier.height(14.dp))
                                 Text(
-                                    text = "Starting Pulse Music...",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
+                                    text = "Pulse Music",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             }
                         }
@@ -696,7 +706,9 @@ private fun buildDesktopRuntime(toastScope: CoroutineScope): DesktopAppRuntime {
     }
 
     val desktopNotificationManager = getKoin().get<DesktopNotificationManager>()
-    runCatching { desktopNotificationManager.initialize() }
+    CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+        runCatching { desktopNotificationManager.initialize() }
+    }
 
     val dataStoreManager = getKoin().get<DataStoreManager>()
     val commonRepository = getKoin().get<CommonRepository>()

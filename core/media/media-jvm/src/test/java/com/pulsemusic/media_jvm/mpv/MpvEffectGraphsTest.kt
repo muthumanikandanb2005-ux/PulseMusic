@@ -59,6 +59,9 @@ class MpvEffectGraphsTest {
             File("../../desktopApp/build/compose/tmp/prepareAppResources/libmpv-2.dll"),
             File("../../../desktopApp/build/compose/tmp/prepareAppResources/libmpv-2.dll"),
             File("desktopApp/build/compose/tmp/prepareAppResources/libmpv-2.dll"),
+            File("../../../mpv-natives/windows-x64/libmpv-2.dll"),
+            File("../../mpv-natives/windows-x64/libmpv-2.dll"),
+            File("mpv-natives/windows-x64/libmpv-2.dll"),
         )
         val dll = candidates.firstOrNull { it.exists() } ?: return
         System.setProperty("jna.library.path", dll.parentFile.absolutePath)

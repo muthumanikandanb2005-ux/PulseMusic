@@ -31,16 +31,16 @@ data class AccountMenuResponse(
                     ) {
                         @Serializable
                         data class ActiveAccountHeaderRenderer(
-                            val accountName: Runs,
-                            val accountPhoto: Thumbnails,
-                            val channelHandle: Runs,
+                            val accountName: Runs? = null,
+                            val accountPhoto: Thumbnails? = null,
+                            val channelHandle: Runs? = null,
                         ) {
                             fun toAccountInfo() =
                                 AccountInfo(
-                                    accountName.runs!!.first().text,
-                                    channelHandle.runs!!.first().text,
+                                    name = accountName?.runs?.firstOrNull()?.text ?: "YouTube Music",
+                                    email = channelHandle?.runs?.firstOrNull()?.text ?: "",
                                     pageId = null,
-                                    accountPhoto.thumbnails,
+                                    thumbnails = accountPhoto?.thumbnails.orEmpty(),
                                 )
                         }
                     }

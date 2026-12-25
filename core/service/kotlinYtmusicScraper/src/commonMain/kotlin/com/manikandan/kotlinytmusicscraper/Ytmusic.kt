@@ -244,6 +244,9 @@ class Ytmusic {
                 append("X-Goog-Pageid", it)
             }
             append("x-origin", "https://music.youtube.com")
+            if (setLogin || client.referer?.contains("music.youtube.com") == true) {
+                append(HttpHeaders.Origin, "https://music.youtube.com")
+            }
             if (client.referer != null && isUsingReferer) {
                 append("Referer", client.referer)
             }

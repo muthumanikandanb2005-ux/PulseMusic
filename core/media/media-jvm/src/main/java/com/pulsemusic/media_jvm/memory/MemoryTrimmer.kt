@@ -59,7 +59,7 @@ object MemoryTrimmer {
      * Floor between two heap walks. Playback state flips far more often than this — pause/resume,
      * track changes, buffering — and trimming on each one would cost more than it reclaims.
      */
-    private const val MIN_INTERVAL_MS = 60_000L
+    private const val MIN_INTERVAL_MS = 25_000L
 
     /** `HEAP_INFORMATION_CLASS.HeapOptimizeResources`, winnt.h. */
     private const val HEAP_OPTIMIZE_RESOURCES = 3

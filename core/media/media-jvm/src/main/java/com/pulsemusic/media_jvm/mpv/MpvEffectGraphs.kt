@@ -147,12 +147,15 @@ internal fun cinematicAudioGraph(effect: CinematicAudioEffect): String? {
     val depth = if (rawDepth.isNaN()) CinematicAudioEffect.DEFAULT_DEPTH else rawDepth.coerceIn(0f, 1f)
     if (depth <= 0.01f && effect.speedSeconds <= 0) return null
 
-    val widen = 1f + 0.55f * depth
-    val early1 = (0.12f * depth).coerceIn(0.01f, 0.25f)
-    val early2 = (0.06f * depth).coerceIn(0.005f, 0.15f)
+    val widen = 1f + 0.50f * depth
+    val early1 = (0.10f * depth).coerceIn(0.01f, 0.22f)
+    val early2 = (0.05f * depth).coerceIn(0.005f, 0.12f)
+    // Pre-attenuate (-2.85 dB) and disable hard clipping in extrastereo (c=0) so orbital + echo
+    // peaks never distort or crackle on loud-mastered tracks.
     val stages = mutableListOf(
-        "extrastereo=m=${mpvNumber(widen)}:c=1",
-        "aecho=0.88:0.86:14|24:${mpvNumber(early1)}|${mpvNumber(early2)}",
+        "volume=0.7200",
+        "extrastereo=m=${mpvNumber(widen)}:c=0",
+        "aecho=0.85:0.84:14|24:${mpvNumber(early1)}|${mpvNumber(early2)}",
     )
     val speed = effect.speedSeconds.coerceIn(0, CinematicAudioEffect.MAX_SPEED_SECONDS)
     if (speed > 0 && depth > 0.01f) {
@@ -160,12 +163,13 @@ internal fun cinematicAudioGraph(effect: CinematicAudioEffect): String? {
         val amount = depth.coerceIn(0.05f, 1.0f)
         stages += "apulsator=mode=sine:hz=${mpvNumber(hz)}:amount=${mpvNumber(amount)}:width=1:offset_l=0:offset_r=0.5"
     }
+    stages += "alimiter=limit=0.95:attack=5:release=60:level=disabled"
     return stages.joinToString(",")
 }
 
 /**
  * Fallback 8D orbital graph using `apulsator` + `extrastereo` only, in case a slim libavfilter
- * build omits one of the optional ambient stages.
+ * build omits `aecho` or `alimiter`.
  */
 internal fun cinematicMinimalOrbitGraph(effect: CinematicAudioEffect): String? {
     val rawDepth = effect.depth
@@ -174,9 +178,9 @@ internal fun cinematicMinimalOrbitGraph(effect: CinematicAudioEffect): String? {
     return if (speed > 0 && depth > 0.01f) {
         val hz = (1f / speed.toFloat()).coerceIn(0.02f, 2.0f)
         val amount = depth.coerceIn(0.05f, 1.0f)
-        "apulsator=mode=sine:hz=${mpvNumber(hz)}:amount=${mpvNumber(amount)}:width=1:offset_l=0:offset_r=0.5"
+        "volume=0.7800,extrastereo=m=${mpvNumber(1f + 0.45f * depth)}:c=0,apulsator=mode=sine:hz=${mpvNumber(hz)}:amount=${mpvNumber(amount)}:width=1:offset_l=0:offset_r=0.5"
     } else if (depth > 0.01f) {
-        "extrastereo=m=${mpvNumber(1f + 0.55f * depth)}:c=1"
+        "volume=0.8200,extrastereo=m=${mpvNumber(1f + 0.50f * depth)}:c=0"
     } else {
         null
     }
@@ -184,13 +188,12 @@ internal fun cinematicMinimalOrbitGraph(effect: CinematicAudioEffect): String? {
 
 /**
  * Dolby Atmos spatial virtualization `lavfi` graph matching `DolbyAtmosKernel` profiles on Android.
- * Applies profile-specific acoustic EQ sculpting (`lowshelf`/`equalizer`/`highshelf`), stereo
- * soundstage expansion (`extrastereo`), and `-1.0 dB` headroom (`volume=0.8913`) to avoid clipping.
+ * Applies safe multi-stage headroom so lowshelf/equalizer/highshelf boosts never clip.
  */
 internal fun dolbyAtmosGraph(effect: DolbyAtmosEffect): String {
     val rawStrength = effect.surroundStrength
     val strength = if (rawStrength.isNaN()) DolbyAtmosEffect.DEFAULT_SURROUND_STRENGTH else rawStrength.coerceIn(0f, 1f)
-    val stages = mutableListOf("volume=0.8913")
+    val stages = mutableListOf("volume=0.8913", "volume=0.8200")
     val widen =
         when (effect.profile) {
             DolbyAtmosProfile.DYNAMIC -> 1f + 0.42f * strength
@@ -198,7 +201,7 @@ internal fun dolbyAtmosGraph(effect: DolbyAtmosEffect): String {
             DolbyAtmosProfile.CINEMA -> 1f + 0.55f * strength
             DolbyAtmosProfile.VOICE -> 0.85f + 0.10f * strength
         }
-    stages += "extrastereo=m=${mpvNumber(widen)}:c=1"
+    stages += "extrastereo=m=${mpvNumber(widen)}:c=0"
     when (effect.profile) {
         DolbyAtmosProfile.DYNAMIC -> {
             stages += "lowshelf=f=55:g=1.8:t=s:w=0.71"

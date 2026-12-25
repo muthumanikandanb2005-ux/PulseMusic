@@ -100,14 +100,32 @@ fun sanitizeYouTubeCookie(raw: String): String {
             .replace("^%", "%")
     if (trimmed.isEmpty()) return ""
 
-    // 1. If it's a cURL command, extract the cookie header
+    // 1. Support cURL -b '...' / --cookie '...' in addition to -H 'cookie: ...'
+    val curlBMatch = Regex("""(?:-b|--cookie)\s+['"]([^'"]+)['"]""").find(trimmed)
+    if (curlBMatch != null) {
+        return curlBMatch.groupValues[1].trim()
+    }
+
     val curlCookieRegex = Regex("""(?:-H|--header)\s+['"][Cc]ookie:\s*([^'"]+)['"]""")
     val curlMatch = curlCookieRegex.find(trimmed)
     if (curlMatch != null) {
         return curlMatch.groupValues[1].trim()
     }
 
-    // 2. If it contains a "cookie:" header line in multi-line headers
+    // 2. If it's a JSON cookie export array: [{"name":"SAPISID","value":"..."},...]
+    if (trimmed.startsWith("[") && trimmed.contains("\"name\"") && trimmed.contains("\"value\"")) {
+        val pairMatches = Regex(""""name"\s*:\s*"([^"]+)"[\s\S]*?"value"\s*:\s*"([^"]*)"""").findAll(trimmed)
+        val pairs = pairMatches.mapNotNull { m ->
+            val k = m.groupValues[1].trim()
+            val v = m.groupValues[2].trim()
+            if (k.isNotEmpty()) "$k=$v" else null
+        }.toList()
+        if (pairs.isNotEmpty()) {
+            return pairs.joinToString("; ")
+        }
+    }
+
+    // 3. If it contains a "cookie:" or `"cookie": "..."` header line in DevTools/Fetch copy
     val lines = trimmed.lines()
     for (line in lines) {
         val lineTrimmed = line.trim()
@@ -116,6 +134,10 @@ fun sanitizeYouTubeCookie(raw: String): String {
             if (extracted.isNotEmpty()) {
                 return extracted
             }
+        }
+        val jsonHeaderMatch = Regex("""["']cookie["']\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(lineTrimmed)
+        if (jsonHeaderMatch != null) {
+            return jsonHeaderMatch.groupValues[1].trim()
         }
     }
 
@@ -238,6 +260,16 @@ actual fun PlatformWebView(
     var cookieInput by remember { mutableStateOf("") }
     var isConnecting by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(isConnecting) {
+        if (isConnecting) {
+            kotlinx.coroutines.delay(12_000L)
+            if (isConnecting) {
+                isConnecting = false
+                errorText = "Connection timed out or rejected. Please verify your pasted cookies and try again."
+            }
+        }
+    }
 
     val sanitizedCookie = remember(cookieInput, isSpotify) {
         if (isSpotify) sanitizeSpotifyCookie(cookieInput) else sanitizeYouTubeCookie(cookieInput)

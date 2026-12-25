@@ -72,7 +72,7 @@ fun MediaPlayerViewWithUrl(
         var createdPlayer: MpvPlayer? = null
         val job =
             mpvCleanupScope.launch {
-                val player = MpvPlayer.create(audioOnly = false)
+                val player = MpvPlayer.create(audioOnly = false, muteAudio = true)
                 if (player != null) {
                     if (disposed) {
                         player.release()
@@ -128,6 +128,7 @@ fun MediaPlayerViewWithUrl(
         frameSource?.let { source ->
             MpvVideoFrames(
                 source = source,
+                cropToBounds = cropToBounds,
                 modifier =
                     Modifier
                         .fillMaxSize()
@@ -143,6 +144,7 @@ fun MediaPlayerViewWithUrl(
 @Composable
 private fun MpvVideoFrames(
     source: MpvVideoFrameSource,
+    cropToBounds: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var frame by remember(source) { mutableStateOf<ImageBitmap?>(null) }
@@ -157,7 +159,6 @@ private fun MpvVideoFrames(
     }
     Box(
         modifier
-            .background(Color.Black)
             .onSizeChanged { source.setTargetSize(it.width, it.height) },
         contentAlignment = Alignment.Center,
     ) {
@@ -166,7 +167,7 @@ private fun MpvVideoFrames(
                 bitmap = it,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit,
+                contentScale = if (cropToBounds) ContentScale.Crop else ContentScale.Fit,
             )
         }
     }

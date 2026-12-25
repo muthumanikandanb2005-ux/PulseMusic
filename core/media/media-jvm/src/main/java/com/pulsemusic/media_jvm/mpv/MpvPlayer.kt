@@ -182,6 +182,7 @@ class MpvPlayer private constructor(
         fun create(
             audioOnly: Boolean = true,
             networkCacheSeconds: Int = if (audioOnly) 60 else 120,
+            muteAudio: Boolean = false,
         ): MpvPlayer? {
             val lib = MpvLibrary.INSTANCE ?: return null
             val ctx = lib.mpv_create()
@@ -270,33 +271,36 @@ class MpvPlayer private constructor(
             // there. Accepted trade-offs: delayed mute (mpv#15014) and audio desync when
             // playback speed changes (mpv#14483). The trailing comma keeps mpv's normal
             // auto-probe as a fallback so a failure here means degraded audio, not silence.
-            if (com.sun.jna.Platform.isMac()) {
+            if (muteAudio) {
+                option("aid", "no")
+                optionalOption("ao", "null")
+            } else if (com.sun.jna.Platform.isMac()) {
                 option("ao", "avfoundation,")
             } else if (com.sun.jna.Platform.isWindows()) {
                 // Shared WASAPI prevents exclusive device locks and popping when switching apps/notifications.
                 optionalOption("ao", "wasapi,sdl,")
                 optionalOption("audio-exclusive", "no")
+                optionalOption("audio-format", "float")
             }
 
-            // High-fidelity bit-perfect audio output with resilient multitasking buffer
+            // High-fidelity audio output with resilient multitasking buffer to avoid WASAPI/8D crackles
             option("audio-pitch-correction", "yes")
             option("gapless-audio", "yes")
             option("audio-samplerate", "0")
-            optionalOption("audio-buffer", "0.5")
+            optionalOption("audio-buffer", "0.8")
             optionalOption("audio-stream-silence", "yes")
-            optionalOption("audio-wait-open", "0.15")
+            optionalOption("audio-wait-open", "0.2")
             optionalOption("audio-fallback-to-null", "yes")
 
-            // VLC "--network-caching=10000" / ":network-caching=15000".
+            // Keep readahead and demuxer RAM footprint lean on Desktop.
             option("cache", "yes")
-            option("cache-secs", networkCacheSeconds.toString())
-            // Balanced readahead prevents transient network stalls without multi-hundred-MB native RSS.
-            option("demuxer-readahead-secs", if (audioOnly) "25" else "30")
+            option("cache-secs", minOf(networkCacheSeconds, if (audioOnly) 30 else 45).toString())
+            option("demuxer-readahead-secs", "15")
             option("demuxer-hysteresis-secs", "1")
 
-            // Sized to keep concurrent primary + crossfade + precache handles memory-efficient.
-            val demuxerBytes = if (audioOnly) 12 * 1024 * 1024 else 48 * 1024 * 1024
-            val demuxerBackBytes = if (audioOnly) 4 * 1024 * 1024 else 12 * 1024 * 1024
+            // Sized cleanly to keep concurrent primary + crossfade + precache handles very low RAM.
+            val demuxerBytes = if (audioOnly) 6 * 1024 * 1024 else 16 * 1024 * 1024
+            val demuxerBackBytes = if (audioOnly) 2 * 1024 * 1024 else 4 * 1024 * 1024
             option("demuxer-max-bytes", demuxerBytes.toString())
             option("demuxer-max-back-bytes", demuxerBackBytes.toString())
 
@@ -891,6 +895,8 @@ class MpvPlayer private constructor(
             if (flat) {
                 null
             } else {
+                val maxBoostDb = bandsDb.maxOrNull()?.coerceAtLeast(0f) ?: 0f
+                val safePreamp = minOf(preampDb, -maxBoostDb * 0.45f).coerceIn(-12f, 6f)
                 val stages =
                     EQ_BANDS_HZ.mapIndexed { index, hz ->
                         val gain = bandsDb.getOrElse(index) { 0f }
@@ -898,7 +904,7 @@ class MpvPlayer private constructor(
                     }
                 // Wrapped in [ ] for the same reason the crossfade sweep is: the graph contains
                 // `,` and `=`, which mpv's own filter-list parser would otherwise consume.
-                "@$EQ_LABEL:lavfi=[volume=${mpvNumber(preampDb)}dB,${stages.joinToString(",")}]"
+                "@$EQ_LABEL:lavfi=[volume=${mpvNumber(safePreamp)}dB,${stages.joinToString(",")}]"
             }
         return applyAudioFilters()
     }

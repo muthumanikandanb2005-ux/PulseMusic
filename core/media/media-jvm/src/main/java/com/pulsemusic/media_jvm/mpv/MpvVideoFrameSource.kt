@@ -288,6 +288,8 @@ class MpvVideoFrameSource {
     // ================= render thread =================
 
     private fun renderLoop(library: MpvLibrary) {
+        var lastPublishAtNs = 0L
+        val minFrameIntervalNs = 32_000_000L // ~30 fps cap eliminates redundant Compose/Skia copies
         while (running) {
             try {
                 // Bounded wait so `running = false` is noticed promptly even with no frames.
@@ -296,6 +298,14 @@ class MpvVideoFrameSource {
                 // want to draw the newest one, not run the loop once per missed frame.
                 frameSignal.drainPermits()
                 if (!running) return
+
+                val nowNs = System.nanoTime()
+                val remainingNs = minFrameIntervalNs - (nowNs - lastPublishAtNs)
+                if (remainingNs > 2_000_000L) {
+                    Thread.sleep(remainingNs / 1_000_000L)
+                    frameSignal.drainPermits()
+                    if (!running) return
+                }
 
                 val ctx = renderCtx ?: continue
 
@@ -343,6 +353,7 @@ class MpvVideoFrameSource {
                         target.width,
                     )
                 }
+                lastPublishAtNs = System.nanoTime()
                 _frames.value = snapshot
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
@@ -354,16 +365,23 @@ class MpvVideoFrameSource {
     }
 
     /**
-     * Allocate or reallocate the render target to match the requested size.
+     * Allocate or reallocate the render target to match the requested size, capped at 720px on
+     * its longest side and snapped to 8px increments so Canvas/fullscreen video stays sharp with
+     * minimal CPU pixel copy and native RAM usage.
      *
      * Runs on the render thread so all native allocation stays off the UI.
      *
      * @return true when a new surface was allocated this call.
      */
     private fun ensureSurface(): Boolean {
-        val w = requestedWidth
-        val h = requestedHeight
-        if (w <= 0 || h <= 0) return false
+        val rawW = requestedWidth
+        val rawH = requestedHeight
+        if (rawW <= 0 || rawH <= 0) return false
+
+        val maxDim = 720.0
+        val scale = minOf(1.0, maxDim / maxOf(rawW, rawH).toDouble())
+        val w = ((rawW * scale).toInt() and 0x7FFFFFF8).coerceAtLeast(64)
+        val h = ((rawH * scale).toInt() and 0x7FFFFFF8).coerceAtLeast(64)
 
         val existing = surface
         if (existing != null && existing.width == w && existing.height == h) return false

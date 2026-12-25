@@ -1185,12 +1185,80 @@ class Spotify {
                 runCatching { it.body<SpotifyPlaylistDetailResponse>() }.getOrNull()
             }
         if (restDetail != null && (restDetail.tracks.items.isNotEmpty() || pfDetail == null)) {
-            restDetail
-        } else if (pfDetail != null) {
-            pfDetail
-        } else {
-            throw Exception("Playlist response empty (HTTP ${restResp?.status?.value ?: -1})")
+            return@runCatching restDetail
         }
+        if (pfDetail != null && pfDetail.tracks.items.isNotEmpty()) {
+            return@runCatching pfDetail
+        }
+
+        // 3. Fallback: Spotify public embed __NEXT_DATA__ HTML works reliably without OAuth scopes
+        val embedDetail = runCatching { fetchEmbedPlaylist(cleanId) }.getOrNull()
+        if (embedDetail != null && embedDetail.tracks.items.isNotEmpty()) {
+            return@runCatching embedDetail
+        }
+
+        pfDetail ?: restDetail ?: throw Exception("Playlist response empty (HTTP ${restResp?.status?.value ?: -1})")
+    }
+
+    private suspend fun fetchEmbedPlaylist(playlistId: String): SpotifyPlaylistDetailResponse? {
+        val html = spotifyClient.getPublicText("https://open.spotify.com/embed/playlist/$playlistId")
+        val nextDataMatch =
+            Regex("""<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)</script>""")
+                .find(html)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?: return null
+        val root = json.parseToJsonElement(nextDataMatch).jsonObject
+        val entity =
+            root["props"]?.let { it as? JsonObject }
+                ?.get("pageProps")?.let { it as? JsonObject }
+                ?.get("state")?.let { it as? JsonObject }
+                ?.get("data")?.let { it as? JsonObject }
+                ?.get("entity")?.let { it as? JsonObject }
+                ?: return null
+
+        val name = entity.str("name")?.takeIf { it.isNotBlank() } ?: entity.str("title") ?: "Spotify Playlist"
+        val subtitle = entity.str("subtitle")
+        val coverUrl =
+            entity.obj("visualIdentity")?.arr("image")?.firstOrNull()?.let { (it as? JsonObject)?.str("url") }
+                ?: entity.obj("coverArt")?.arr("sources")?.lastOrNull()?.let { (it as? JsonObject)?.str("url") }
+        val images =
+            coverUrl?.let { listOf(SpotifyImage(url = upgradeSpotifyCdnUrl(it), width = 640, height = 640)) }.orEmpty()
+
+        val rawTracks = entity.arr("trackList").orEmpty()
+        val entries =
+            rawTracks.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val title = obj.str("title")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val uri = obj.str("uri") ?: ""
+                val trackId = uri.substringAfterLast(":").takeIf { it.isNotBlank() } ?: ""
+                val artistStr = obj.str("subtitle").orEmpty()
+                val artists =
+                    artistStr
+                        .split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .map { SpotifyArtistItem(name = it) }
+                val durationMs = obj.long("duration") ?: 0L
+                SpotifyPlaylistTrackEntry(
+                    track =
+                        SpotifyTrackItem(
+                            id = trackId,
+                            name = title,
+                            durationMs = durationMs,
+                            artists = artists,
+                            album = images.takeIf { it.isNotEmpty() }?.let { SpotifyAlbumItem(images = it) },
+                        ),
+                )
+            }
+        return SpotifyPlaylistDetailResponse(
+            id = playlistId,
+            name = name,
+            description = subtitle,
+            images = images,
+            owner = SpotifyOwner(displayName = subtitle ?: "Spotify"),
+            tracks = SpotifyPlaylistTracksPage(items = entries, total = entries.size),
+        )
     }
 
     suspend fun fetchAlbumByIdWithSpdc(

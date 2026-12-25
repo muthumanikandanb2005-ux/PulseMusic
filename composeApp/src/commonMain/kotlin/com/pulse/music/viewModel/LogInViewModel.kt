@@ -48,9 +48,11 @@ class LogInViewModel(
             if (spdcValue.isNotEmpty()) {
                 dataStoreManager.setSpdc(spdcValue)
                 dataStoreManager.setSpotifyCanvas(true)
-                // Sync Spotify playlists and profile
-                playlistRepository.syncSpotifyPlaylists(spdcValue)
                 _spotifyStatus.value = true
+                // Sync Spotify playlists and profile in background so login closes cleanly
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()).launch {
+                    runCatching { playlistRepository.syncSpotifyPlaylists(spdcValue) }
+                }
             }
         }
     }

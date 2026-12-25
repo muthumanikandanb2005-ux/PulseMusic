@@ -123,9 +123,11 @@ internal class SpotApiBundleSession(
         }
         lastHtmlWarmMark = TimeSource.Monotonic.markNow()
 
-        val primaryUrls = discoveredLinks
-            .filter { it.contains("/web-player.") }
-            .ifEmpty { discoveredLinks.take(2) }
+        val candidateLinks = html?.let { extractHtmlJsLinks(it) }.orEmpty()
+        val primaryUrls =
+            candidateLinks
+                .filter { it.contains("/web-player.") }
+                .ifEmpty { candidateLinks.take(2) }
 
         if (primaryUrls.isNotEmpty()) {
             val bundles = fetchBundleTexts(primaryUrls.take(2))
@@ -172,7 +174,7 @@ internal class SpotApiBundleSession(
                     .sortedByDescending { chunkRelevanceScore(it, operationName) }
                 // Scan top relevant chunks in bounded batches so route queries (playlist/library/home/search)
                 // resolve cleanly without downloading dozens of unrelated locale/UI chunks.
-                val candidateBatches = pending.take(12).chunked(6)
+                val candidateBatches = pending.take(30).chunked(6)
                 for (batch in candidateBatches) {
                     val fetched = fetchBundleTexts(batch)
                     fetched.forEach { (url, src) ->
@@ -261,31 +263,35 @@ internal class SpotApiBundleSession(
     }
 
     internal fun extractWebpackChunkLinks(jsCode: String): List<String> {
-        val loaderMatch = WEBPACK_LOADER_REGEX.find(jsCode) ?: return emptyList()
-        val mapMatches = CHUNK_MAP_REGEX.findAll(jsCode, loaderMatch.range.last + 1).take(3).toList()
-        if (mapMatches.size < 2) return emptyList()
+        for (loaderMatch in WEBPACK_LOADER_REGEX.findAll(jsCode)) {
+            val windowEnd = (loaderMatch.range.last + 40_000).coerceAtMost(jsCode.length)
+            val slice = jsCode.substring(loaderMatch.range.last + 1, windowEnd)
+            val mapMatches = CHUNK_MAP_REGEX.findAll(slice).take(3).toList()
+            if (mapMatches.size < 2) continue
 
-        val parsedMaps = mapMatches.map { m ->
-            CHUNK_ENTRY_REGEX.findAll(m.value).associate { entry ->
-                entry.groupValues[1] to entry.groupValues[2]
+            val parsedMaps = mapMatches.map { m ->
+                CHUNK_ENTRY_REGEX.findAll(m.value).associate { entry ->
+                    entry.groupValues[1] to entry.groupValues[2]
+                }
+            }.filter { it.isNotEmpty() }
+            if (parsedMaps.size < 2) continue
+
+            val hashMap = parsedMaps.maxByOrNull { map ->
+                map.values.count { HEX_HASH_REGEX.matches(it) }
+            } ?: continue
+            if (hashMap.values.none { HEX_HASH_REGEX.matches(it) }) continue
+
+            val nameMap = parsedMaps
+                .filter { it !== hashMap }
+                .maxByOrNull { map -> (map.keys intersect hashMap.keys).size }
+                ?: emptyMap()
+
+            return hashMap.entries.map { (chunkId, chunkHash) ->
+                val chunkName = nameMap[chunkId] ?: chunkId
+                "${CDN_PREFIX}${chunkName}.${chunkHash}.js"
             }
-        }.filter { it.isNotEmpty() }
-        if (parsedMaps.size < 2) return emptyList()
-
-        val hashMap = parsedMaps.maxByOrNull { map ->
-            map.values.count { HEX_HASH_REGEX.matches(it) }
-        } ?: return emptyList()
-        if (hashMap.values.none { HEX_HASH_REGEX.matches(it) }) return emptyList()
-
-        val nameMap = parsedMaps
-            .filter { it !== hashMap }
-            .maxByOrNull { map -> (map.keys intersect hashMap.keys).size }
-            ?: emptyMap()
-
-        return hashMap.entries.map { (chunkId, chunkHash) ->
-            val chunkName = nameMap[chunkId] ?: chunkId
-            "${CDN_PREFIX}${chunkName}.${chunkHash}.js"
         }
+        return emptyList()
     }
 
     private fun chunkRelevanceScore(url: String, operationName: String): Int {

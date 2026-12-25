@@ -64,8 +64,14 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import androidx.compose.ui.layout.ContentScale
 import com.manikandan.common.Config.MAIN_PLAYER
 import com.manikandan.domain.manager.DataStoreManager
+import com.pulse.music.expect.ui.MediaPlayerView
 import com.pulse.music.expect.ui.MediaPlayerViewWithSubtitle
 import com.pulse.music.extension.artworkScrimBrush
 import com.pulse.music.extension.formatDuration
@@ -225,13 +231,17 @@ fun FullscreenPlayer(
                         ),
             )
         }
+        val fullscreenCanvas = nowPlayingState.canvasData
+        val fullscreenCanvasUrl = fullscreenCanvas?.url?.takeIf { it.isNotBlank() }
+        val showFullscreenCanvas = fullscreenCanvasUrl != null && !nowPlayingState.isVideo
+
         MediaPlayerViewWithSubtitle(
             playerName = MAIN_PLAYER,
             modifier =
                 Modifier
                     .fillMaxSize(),
             shouldPip = true,
-            shouldShowSubtitle = shouldShowSubtitle,
+            shouldShowSubtitle = shouldShowSubtitle && !showFullscreenCanvas,
             timelineState = timelineState,
             lyricsData = nowPlayingState.lyricsData?.lyrics,
             translatedLyricsData = nowPlayingState.lyricsData?.translatedLyrics?.first,
@@ -239,6 +249,60 @@ fun FullscreenPlayer(
             mainTextStyle = typo().bodyLarge,
             translatedTextStyle = typo().bodyMedium,
         )
+        if (showFullscreenCanvas && fullscreenCanvasUrl != null) {
+            if (fullscreenCanvas?.isVideo == true) {
+                MediaPlayerView(
+                    url = fullscreenCanvasUrl,
+                    modifier = Modifier.fillMaxSize(),
+                    cropToBounds = true,
+                )
+            } else {
+                AsyncImage(
+                    model =
+                        ImageRequest
+                            .Builder(LocalPlatformContext.current)
+                            .data(fullscreenCanvasUrl)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (shouldShowSubtitle && nowPlayingState.lyricsData?.lyrics != null) {
+                val activeLyrics = nowPlayingState.lyricsData?.lyrics
+                val lyricsLines = activeLyrics?.lines
+                val activeLine =
+                    remember(lyricsLines, timelineState.current) {
+                        if (lyricsLines.isNullOrEmpty() || timelineState.current <= 0L) {
+                            ""
+                        } else {
+                            lyricsLines.lastOrNull {
+                                (it.startTimeMs.toLongOrNull() ?: Long.MAX_VALUE) <= timelineState.current
+                            }?.words.orEmpty()
+                        }
+                    }
+                if (activeLine.isNotBlank()) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 32.dp, vertical = 40.dp),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Text(
+                            text = activeLine,
+                            style = typo().bodyLarge,
+                            color = Color.White,
+                            modifier =
+                                Modifier
+                                    .background(Color.Black.copy(alpha = 0.48f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
         if (!isInPipMode) {
             Row(Modifier.fillMaxSize()) {
                 // Left side
